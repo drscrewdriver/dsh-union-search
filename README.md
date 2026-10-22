@@ -9,8 +9,8 @@
 ## 中文
 
 <div align="center">
-  <a href="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-free1.png">
-    <img src="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-free1.png" alt="免费引擎设置 (Bing)" width="820" />
+  <a href="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-free1.png">
+    <img src="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-free1.png" alt="免费引擎设置 (Bing)" width="820" />
   </a>
   <br>
   <sub>▲ 免费引擎（以Bing为例）</sub>
@@ -51,7 +51,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 - **SearXNG 返回语言可锁定** —— 设置项 `searxngLanguage`（默认 `auto`）：自动档按 query 文字检测（假名→ja、谚文→ko、西里尔→ru、汉字→zh-CN，判不出落设置页语言兜底）；选具体值（zh-CN/zh-TW/en/ja/ko/ru/de/fr/es/all）则锁定不随 query 变化；非法 locale 自动归一防 400
 - **SearXNG 多实例综合** —— 自定义列表配置 ≥2 个端点时，自动向前两个端点并发双发请求，等两份请求都返回后按 URL 合并去重，双实例共同命中的条目优先；两个都失败才顺序回退剩余实例
 
-如果这个插件帮到了你，欢迎给仓库点个 ⭐（[GitHub](https://github.com/DDDMUC/dsh-union-search)）——星标是开发者继续维护的最大动力，感谢支持！
+如果这个插件帮到了你，欢迎给仓库点个 ⭐（[GitHub](https://github.com/drscrewdriver/dsh-union-search)）——星标是开发者继续维护的最大动力，感谢支持！
 
 ### 引擎列表
 
@@ -140,7 +140,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 dsh plugin --profile web add @drscrewdriver/dsh-union-search
 
 # 或从源码/本地 tgz 安装
-git clone https://github.com/DDDMUC/dsh-union-search.git
+git clone https://github.com/drscrewdriver/dsh-union-search.git
 dsh plugin --profile web add /path/to/dsh-union-search
 ```
 
@@ -187,16 +187,6 @@ Error: configured web provider "ddg" is not registered
 - `fetchProvider: http` —— 官方网页抓取（web-fetch-http），手动声明时必须保留。
 - 想改用官方搜索：在插件管理器里停用本插件条目即可，不需要改配置。
 
-#### 姊妹插件：dsh-preset-workbench（预设工作台）
-
-同作者的**姊妹插件**：在设置页里可视化创建/编辑 Agent 预设——分段提示词、15 项能力开关、内置「鲸鱼娘 / 梁神模式」模板，不用手写 YAML。两者搭配：**union-search 解决"AI 联网搜索"、preset-workbench 解决"AI 人设能力编排"**，都是纯免费、开箱即用。
-
-- 仓库：<https://github.com/DDDMUC/dsh-preset-workbench>
-- 安装：`dsh plugin --profile web add github:DDDMUC/dsh-preset-workbench`
-- 用法：设置 → 预设工作台
-
-如果你觉得 preset-workbench 也有用，同样欢迎给它的仓库点个 ⭐。🙏
-
 #### 依赖说明
 
 插件对 `@deepseek-ai/dsh-settings` 和 `@deepseek-ai/dsh-tools` 使用 `peerDependencies`，这是刻意的：DSH 运行时必须使用安装树中的唯一实例。请通过 `dsh plugin --profile <profile> add ...` 安装插件，不要把 DSH 核心包复制进 profile 的本地 `node_modules`；重复副本会导致工具调度器失效。
@@ -222,15 +212,15 @@ Error: configured web provider "ddg" is not registered
 <table align="center" style="border: none; border-collapse: collapse;">
   <tr style="border: none;">
     <td align="center" width="50%" style="border: none; padding: 6px;">
-      <a href="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-free.png">
-        <img src="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-free.png" alt="免费引擎设置" width="100%" />
+      <a href="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-free.png">
+        <img src="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-free.png" alt="免费引擎设置" width="100%" />
       </a>
       <br>
       <sub>▲ <b>免费引擎</b>（显示绿色 FREE 徽章与官网链接）</sub>
     </td>
     <td align="center" width="50%" style="border: none; padding: 6px;">
-      <a href="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-apikey.png">
-        <img src="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-apikey.png" alt="付费引擎设置" width="100%" />
+      <a href="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-apikey.png">
+        <img src="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-apikey.png" alt="付费引擎设置" width="100%" />
       </a>
       <br>
       <sub>▲ <b>付费/API Key 引擎</b>（显示橙色 API KEY 徽章与获取链接）</sub>
@@ -420,8 +410,8 @@ Windows 用户：桌面快捷方式已内置此配置（`set NODE_USE_ENV_PROXY=
 ## English
 
 <div align="center">
-  <a href="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-free1.png">
-    <img src="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-free1.png" alt="Free Engine Settings (Bing)" width="820" />
+  <a href="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-free1.png">
+    <img src="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-free1.png" alt="Free Engine Settings (Bing)" width="820" />
   </a>
   <br>
   <sub>▲ Free engine (using Bing as an example)</sub>
@@ -462,7 +452,7 @@ This plugin combines multiple free search engines with many professional paid se
 - **Lockable SearXNG response language** — `searxngLanguage` (default `auto`): auto detects from the query script (kana→ja, hangul→ko, cyrillic→ru, CJK→zh-CN, falling back to the settings language); picking a concrete value (zh-CN/zh-TW/en/ja/ko/ru/de/fr/es/all) locks it regardless of query; invalid locales are normalized to avoid HTTP 400
 - **SearXNG multi-instance union** — with 2+ custom endpoints configured, the first two are queried concurrently; the plugin waits for both responses, merges and deduplicates by URL, and ranks items hit by both instances first; only when both fail does it fall through to the remaining instances sequentially
 
-If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/DDDMUC/dsh-union-search) would mean a lot — it's the biggest motivation for the developer to keep maintaining it. Thank you!
+If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdriver/dsh-union-search) would mean a lot — it's the biggest motivation for the developer to keep maintaining it. Thank you!
 
 ### Supported Engines
 
@@ -543,7 +533,7 @@ Peak hours are 01:00–04:00 and 06:00–10:00 UTC Monday–Friday (excluding Ch
 dsh plugin --profile web add @drscrewdriver/dsh-union-search
 
 # or from source / a packed tgz
-git clone https://github.com/DDDMUC/dsh-union-search.git
+git clone https://github.com/drscrewdriver/dsh-union-search.git
 dsh plugin --profile web add /path/to/dsh-union-search
 ```
 
@@ -591,16 +581,6 @@ Without that override, a disabled plugin leaves `web.searchProvider` at the ship
 - `fetchProvider: http` — the official web-fetch provider; keep it when declaring the row by hand.
 - To go back to official search: disable this plugin's entry in the plugin manager — no config edit needed.
 
-#### Sister Plugin: dsh-preset-workbench
-
-A **sister plugin** by the same author: a **visual workbench for creating/editing agent presets** right inside Settings — sectioned prompts, 15 capability toggles, and built-in "Whale Girl / Liangshen Mode" templates, no YAML needed. Pair them up: **union-search gives your AI web search, preset-workbench shapes its persona & capabilities** — both free and zero-config.
-
-- Repo: <https://github.com/DDDMUC/dsh-preset-workbench>
-- Install: `dsh plugin --profile web add github:DDDMUC/dsh-preset-workbench`
-- Usage: Settings → Preset Workbench
-
-If preset-workbench is useful to you too, a ⭐ on its repo is always welcome. 🙏
-
 #### Dependency Note
 
 This plugin intentionally specifies `@deepseek-ai/dsh-settings` and `@deepseek-ai/dsh-tools` as `peerDependencies`: the DSH runtime must use a single instance from the installation tree. Always install the plugin using `dsh plugin --profile <profile> add ...`. Do **not** copy DSH core packages into a profile-local `node_modules`, as duplicate copies can break the tool scheduler.
@@ -626,15 +606,15 @@ The config page provides:
 <table align="center" style="border: none; border-collapse: collapse;">
   <tr style="border: none;">
     <td align="center" width="50%" style="border: none; padding: 6px;">
-      <a href="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-free.png">
-        <img src="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-free.png" alt="Free Engine Settings" width="100%" />
+      <a href="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-free.png">
+        <img src="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-free.png" alt="Free Engine Settings" width="100%" />
       </a>
       <br>
       <sub>▲ <b>Free Engine</b> (shows green FREE badge and official website link)</sub>
     </td>
     <td align="center" width="50%" style="border: none; padding: 6px;">
-      <a href="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-apikey.png">
-        <img src="https://raw.githubusercontent.com/DDDMUC/dsh-union-search/master/assets/settings-apikey.png" alt="Paid/API Key Engine Settings" width="100%" />
+      <a href="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-apikey.png">
+        <img src="https://raw.githubusercontent.com/drscrewdriver/dsh-union-search/master/assets/settings-apikey.png" alt="Paid/API Key Engine Settings" width="100%" />
       </a>
       <br>
       <sub>▲ <b>Paid / API Key Engine</b> (shows orange API KEY badge and link to get an API key)</sub>
@@ -828,3 +808,13 @@ MIT
 - 全新配置项 `safeSearch`：`off`（引擎默认，不加参数）/ `moderate` / `strict`
 - 作用于 Bing（adlt）、DuckDuckGo HTML（adlt）、DuckDuckGo Lite（adlt）
 - 默认 `off`：不额外过滤，保持引擎自身默认行为；需要时在「设置 > 插件 > Union Search」切换
+
+---
+
+## 致谢 / Credits
+
+本插件的前身是 [dsh-free-search](https://github.com/DDDMUC/dsh-free-search)（作者 [DDDMUC](https://github.com/DDDMUC)）。当前的 `dsh-union-search` 是在其代码基础上继续演进的结果：免费引擎骨架、引擎回退链、设置页与缓存等早期设计均源自该项目，后续新增了付费引擎接入、SearXNG 多实例、advance_fetch 等能力。上游仓库中大量历史提交的作者署名保留在 git 历史里（`dddmuc@users.noreply.github.com` 等）。
+
+一并感谢曾向上游提交 PR 的贡献者：暮迟、DDDMUCe、qikairo7、Soulize、linsmc、Serply、dvcuong、mouseparker123，以及 `dingqihui7`、`repair` 等。
+
+原姊妹插件 [dsh-preset-workbench](https://github.com/DDDMUC/dsh-preset-workbench)（设置页里可视化编辑 Agent 预设，与本插件搭配使用）同样出自 DDDMUC，推荐一并安装。
