@@ -1,7 +1,7 @@
 // 360 网页搜索（段 1 · rc.1）：直连稳定（实测 findings 段 1：www.so.com/s 10/10、9-11 条 li.res-list）。
 // 关键事实：落地 URL 在 data-mdurl，a[href] 是 so.com/link?m=… 跳转壳，绝不可直给。
 // 结果容器 <li class="res-list">（非 div），标题 h3.res-title>a，摘要 p.res-desc 或 span.res-list-summary，<cite> 内含日期。
-import { SO360_WEB_URL, SO360_BAIKE_URL, uniqueSources, fetchHtmlWithRetry } from "../common";
+import { SO360_WEB_URL, SO360_BAIKE_URL, SO360_IMAGE_URL, uniqueSources, fetchHtmlWithRetry } from "../common";
 import { stripTags, decodeEntities } from "../../util/text";
 import { guardRelevance } from "../../util/relevance";
 
@@ -81,5 +81,32 @@ export async function searchSo360Baike(query, maxResults, options, signal?) {
   const params = new URLSearchParams({ q: query });
   const html = await fetchHtmlWithRetry(`${SO360_BAIKE_URL}?${params}`, signal);
   const sources = extractSo360Web(html, true).filter((s) => /baike\.so\.com\/doc\//.test(s.url));
+  return { sources: uniqueSources(sources, maxResults ?? 10), truncated: false };
+}
+
+// 导出的纯图片 JSON 抽取器（供离线 fixture 单测）：image.so.com/j 直返 {list:[{title,thumb,width,height,imgsize,imgtype,site,link}]}。
+export function extractSo360Image(jsonText: string): any[] {
+  let data: any;
+  try {
+    data = JSON.parse(jsonText);
+  } catch {
+    throw new Error("360 image returned invalid json");
+  }
+  const list = Array.isArray(data?.list) ? data.list : [];
+  return list
+    .map((it) => {
+      const url = it?.link || it?.img || it?.thumb;
+      if (!url) return null;
+      const dims = [it.width && it.height ? `${it.width}x${it.height}` : "", it.imgsize, it.imgtype].filter(Boolean).join(" · ");
+      return { url, ...(it.title ? { title: stripTags(it.title) } : {}), ...(dims ? { snippet: dims } : {}) };
+    })
+    .filter(Boolean);
+}
+
+// so360-image（段 1 · rc.3）：360 图片走 JSON 通道，最省事。
+export async function searchSo360Image(query, maxResults, options, signal?) {
+  const params = new URLSearchParams({ q: query, pn: "0", rn: String(Math.min(Math.max(maxResults ?? 10, 1), 30)) });
+  const raw = await fetchHtmlWithRetry(`${SO360_IMAGE_URL}?${params}`, signal);
+  const sources = extractSo360Image(raw);
   return { sources: uniqueSources(sources, maxResults ?? 10), truncated: false };
 }

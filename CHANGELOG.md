@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0-rc.3 (2026-11-30)
+
+**段 1 · rc.3：新增 `searchSo360Image`（360 图片，JSON 通道）。**
+
+- `image.so.com/j?q=&pn=&rn=` 直返 `{list:[{title,thumb,width,height,imgsize,imgtype,site,link}]}`；
+  新增 `extractSo360Image`，映射 url=`link`/`img`/`thumb`、title、snippet=宽高·体积·格式。
+- 注册：`so360-image` 入 `ALL_ENGINES`（尾）+ provider 分发 + `runEngineTest` + 设置卡（中英）。
+- 导出面 **125 → 127**（+`searchSo360Image` / +`extractSo360Image`），baseline 同 commit 更新。
+- 门禁：build ✓ / typecheck ✓ / test ✓（fixture 解 ≥3 项、无 undefined）。
+
 ## 0.20.0-rc.2 (2026-11-30)
 
 **段 1 · rc.2：派生 `searchSo360Baike`（360 百科）。**

@@ -46,6 +46,7 @@ detectSearxngLanguage
 enabledEngines
 engineCooldowns
 extractBySelector
+extractSo360Image
 extractSo360Web
 firstTouchGuidance
 formatKeenableRelative
@@ -108,6 +109,7 @@ searchSerpbase
 searchSerply
 searchSo360
 searchSo360Baike
+searchSo360Image
 searchStackOverflow
 searchTavily
 searchV2ex

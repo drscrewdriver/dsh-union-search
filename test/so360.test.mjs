@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractSo360Web, routeEngines, normalizeDisabledEngines, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
+import { extractSo360Web, extractSo360Image, routeEngines, normalizeDisabledEngines, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fix = (f) => readFileSync(path.join(here, "fixtures", "engines", f), "utf8");
@@ -35,4 +35,14 @@ test("rc.2 so360 baike: 链接全部命中 baike.so.com/doc/", () => {
   const sources = extractSo360Web(fix("so360-baike.html"), true);
   assert.ok(sources.length >= 4, `期望 >=4 条，实际 ${sources.length}`);
   for (const s of sources) assert.match(s.url, /baike\.so\.com\/doc\//, `百科链接异常: ${s.url}`);
+});
+
+test("rc.3 so360 image: JSON 通道解析 >=3 项，字段无 undefined", () => {
+  assert.ok(ALL_ENGINES.includes("so360-image"));
+  const sources = extractSo360Image(fix("so360-image.json"));
+  assert.ok(sources.length >= 3, `期望 >=3 项，实际 ${sources.length}`);
+  for (const s of sources) {
+    assert.ok(s.url && s.title, `字段缺失: ${JSON.stringify(s)}`);
+    assert.ok(!Object.values(s).some((v) => v === undefined), "存在 undefined 字段");
+  }
 });
