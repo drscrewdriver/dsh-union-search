@@ -76,6 +76,7 @@ parseFieldSpecs
 parseProxy
 parseTimeRange
 providerTextFrom
+proxyEgressVerdict
 queryOverlapTokens
 requiresBrowser
 resolveDeepSeekToolsEndpoint

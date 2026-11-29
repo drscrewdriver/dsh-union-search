@@ -117,6 +117,16 @@ export function resolveEgress(cfg: any, engine: string): { proxy?: { host: strin
   return proxy ? { proxy } : undefined;
 }
 
+// 段 2 rc.3：代理健康三态判定。probes=[{url,directOk,proxyOk}] → 汇总哪些端点直连可达/代理可达。
+// state：both / direct-only / proxy-only / none（都不达）。
+export function proxyEgressVerdict(probes: { url: string; directOk: boolean; proxyOk: boolean }[]): { state: string; direct: string[]; proxy: string[] } {
+  const list = Array.isArray(probes) ? probes : [];
+  const direct = list.filter((p) => p && p.directOk).map((p) => p.url);
+  const proxy = list.filter((p) => p && p.proxyOk).map((p) => p.url);
+  const state = direct.length > 0 ? (proxy.length > 0 ? "both" : "direct-only") : proxy.length > 0 ? "proxy-only" : "none";
+  return { state, direct, proxy };
+}
+
 export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: { host: string; port: number } }) {
   // 单次请求超时 12s，避免挂起被当成 Connection error（0.11.5 起走 ALPN https 基元）
   let result;

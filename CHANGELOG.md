@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.0-rc.3 (2026-11-30)
+
+**段 2 · rc.3：`proxyProbe` 桥路由（三态出口健康）。**
+
+- 新增设置桥路由 `POST /proxy-probe`（仿 `searxng-probe`，共 13 条路由）：对 3 个代表端点（ddg / google / bing）各打
+  直连与隧道（若 `proxy` 已配）一次，回报每端点 `{ok,latencyMs,status}` 与汇总三态。
+- `common.ts` 新增纯函数 `proxyEgressVerdict(probes)` → `state: both | direct-only | proxy-only | none`（都不达）。
+- 导出面 **136 → 137**（+`proxyEgressVerdict`），baseline 同 commit 更新。
+- 门禁：build ✓ / typecheck ✓ / test ✓（新增 3 条 verdict 三态断言，离线）。设置卡按钮（client React）待 rc.4/收口接入。
+
 ## 0.21.0-rc.2 (2026-11-30)
 
 **段 2 · rc.2：出口配置面 + `fetchHtml` 第 4 参（签名向后兼容）。**

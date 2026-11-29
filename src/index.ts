@@ -43,7 +43,7 @@ import { searchAliyun } from "./engines/keyed/aliyun";
 import { zhihuMcpHeaders, zhihuToSources, searchZhihuGlobal, searchZhihuSite } from "./engines/mcp";
 import { REL_TO_ONE, searchZhipu, searchBocha, searchMetaso } from "./engines/keyed/domestic";
 import { doubaoTimeRange, DOUBAO_ERROR_HINTS, searchDoubao } from "./engines/keyed/doubao";
-import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES } from "./engines/common";
+import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, proxyEgressVerdict } from "./engines/common";
 import { OUR_LEGACY_PROVIDER_IDS, classifyPin, computeTakeoverState, rollbackPinnedFields } from "./provider-takeover";
 import { PLUGIN_VERSION, NPM_REGISTRY_URL, PLUGIN_NPM_URL, PLUGIN_REPO_URL, fetchLatestVersion, verifyInstalledVersion, compareVersions, detectInstallMode } from "./provider-update";
 import { ADVANCE_FETCH_TIMEOUT_MS, ADVANCE_FETCH_MAX_CHARS_DEFAULT, ADVANCE_FETCH_MAX_CHARS_LIMIT, buildHostTwinTurndown, hostTwinTurndown, repairBrokenLinks, TRACKING_PARAM_PATTERN, absolutizeRelativeLinks, postprocessMarkdown, normalizeHeadings, smartTruncate, htmlToMarkdownGfm, parseFieldSpecs, extractBySelector, isPrivateIpCase, isPrivateHost, assertFetchTargetAllowed, CHALLENGE_PAGE_PATTERN, parseCookieMap, matchCookieEntry, advanceFetch } from "./advance";
@@ -437,6 +437,36 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
       );
       return { ok: true, value: { results } };
     },
+    // 段 2 rc.3：代理健康探测——对代表端点各打直连/隧道一次，回报三态出口健康（直连/代理/都不达 + 延迟）。
+    // request = { proxy?: "host:port", urls?: string[] }；proxy 缺省由调用方（设置卡）传 cfg.httpsProxy。
+    async proxyProbe(request) {
+      const args = request !== null && typeof request === "object" ? request : {};
+      const proxy = parseProxy(typeof args.proxy === "string" ? args.proxy : "");
+      const targets = (Array.isArray(args.urls) && args.urls.length
+        ? args.urls
+        : ["https://html.duckduckgo.com/html/?q=ping", "https://www.google.com", "https://www.bing.com/search?q=ping"]).slice(0, 5);
+      const probeOne = async (url, viaProxy) => {
+        const startedAt = Date.now();
+        try {
+          const headers = { "user-agent": USER_AGENT };
+          const r = viaProxy && proxy
+            ? await httpsViaProxy(url, proxy, { headers, timeoutMs: 6000 })
+            : await httpsFetchText(url, { headers, timeoutMs: 6000 });
+          return { ok: r.status >= 200 && r.status < 400, latencyMs: Date.now() - startedAt, status: r.status };
+        } catch (error) {
+          return { ok: false, latencyMs: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) };
+        }
+      };
+      const probes = await Promise.all(
+        targets.map(async (url) => {
+          const direct = await probeOne(url, false);
+          const proxyRes = proxy ? await probeOne(url, true) : null;
+          return { url, direct, proxy: proxyRes };
+        })
+      );
+      const verdict = proxyEgressVerdict(probes.map((p) => ({ url: p.url, directOk: p.direct.ok, proxyOk: !!p.proxy?.ok })));
+      return { ok: true, value: { proxyConfigured: !!proxy, probes, verdict } };
+    },
     // 全引擎测试(原 free_search_test 工具逻辑):仅供设置卡「测试全部引擎」按钮调用,不再进模型工具列表。
     async testEngines(request) {
       if (typeof runEngineTests !== "function") {
@@ -455,7 +485,7 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
     },
   };
 
-  // 0.18.0：12 条路由的准入统一由 createBridgeGate 产出（宿主鉴权优先、回环可选加固），
+  // 0.18.0：13 条路由的准入统一由 createBridgeGate 产出（宿主鉴权优先、回环可选加固），
   // 由注册点按宿主代次注入，路由本身保持裸 route（不带 auth 字段）。
   return [
     {
@@ -561,6 +591,19 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
           return;
         }
         writeJson(res, 200, await handlers.searxngProbe(body));
+      },
+    },
+    {
+      kind: "exact",
+      path: `${BRIDGE_PREFIX}/proxy-probe`,
+      handler: async (req, res) => {
+        if (!gate(req, res)) return;
+        const body = await readJsonBody(req);
+        if (body === undefined) {
+          writeJson(res, 400, { ok: false, code: "probe-rejected", message: "malformed JSON body" });
+          return;
+        }
+        writeJson(res, 200, await handlers.proxyProbe(body));
       },
     },
     {
@@ -2649,6 +2692,7 @@ export {
   parseProxy,
   resolveEgress,
   NEVER_PROXY_ENGINES,
+  proxyEgressVerdict,
   REQUIRES_BROWSER_ENGINES,
   requiresBrowser,
   searchKimi,

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import zlib from "node:zlib";
-import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES } from "../lib/index.js";
+import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, proxyEgressVerdict } from "../lib/index.js";
 
 // 本地目标：/ok 长文、/gzip gz 压缩、/missing 404、/redirect 302→/ok
 function startTarget() {
@@ -144,4 +144,26 @@ test("rc.2 resolveEgress: 国内引擎即便被误标 proxy 也永不隧道（EC
   const cfg = { httpsProxy: "127.0.0.1:7890", engineEgress: { baidu: "proxy", so360: "proxy" } };
   assert.equal(resolveEgress(cfg, "baidu"), undefined, "百度不得走代理");
   assert.equal(resolveEgress(cfg, "so360"), undefined, "360 不得走代理");
+});
+
+// ── rc.3：proxyEgressVerdict 三态判定（纯函数，离线） ──
+test("rc.3 proxyEgressVerdict: 直连与代理都可达 → both", () => {
+  const v = proxyEgressVerdict([
+    { url: "a", directOk: true, proxyOk: true },
+    { url: "b", directOk: true, proxyOk: true },
+  ]);
+  assert.equal(v.state, "both");
+  assert.deepEqual(v.direct, ["a", "b"]);
+  assert.deepEqual(v.proxy, ["a", "b"]);
+});
+
+test("rc.3 proxyEgressVerdict: 仅直连 → direct-only；仅代理 → proxy-only", () => {
+  assert.equal(proxyEgressVerdict([{ url: "a", directOk: true, proxyOk: false }]).state, "direct-only");
+  assert.equal(proxyEgressVerdict([{ url: "a", directOk: false, proxyOk: true }]).state, "proxy-only");
+});
+
+test("rc.3 proxyEgressVerdict: 都不达 → none；空入参不炸", () => {
+  assert.equal(proxyEgressVerdict([{ url: "a", directOk: false, proxyOk: false }]).state, "none");
+  assert.equal(proxyEgressVerdict([]).state, "none");
+  assert.equal(proxyEgressVerdict(undefined).state, "none");
 });
