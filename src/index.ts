@@ -36,6 +36,7 @@ import { SERPBASE_LOCALE, searchSerpbase } from "./engines/keyed/serpbase";
 import { searchSerply } from "./engines/keyed/serply";
 import { searchYoucom } from "./engines/keyed/youcom";
 import { searchBaidu } from "./engines/keyed/baidu";
+import { searchSo360, extractSo360Web } from "./engines/free/so360";
 import { searchKimi } from "./engines/keyed/kimi";
 import { DEEPSEEK_TOOLS_DEFAULT_ENDPOINT, resolveDeepSeekToolsEndpoint, searchDeepSeekTools } from "./engines/keyed/deepseek-tools";
 import { searchAliyun } from "./engines/keyed/aliyun";
@@ -913,6 +914,8 @@ function apply(ctx, config) {
           } else if (engine === "anysearch") {
             const key = await resolveApiKey("ANYSEARCH_API_KEY", "anysearchApiKey");
             result = await searchAnysearch(request.query, request.maxResults, effSignal, key);
+          } else if (engine === "so360") {
+            result = await searchSo360(request.query, request.maxResults, cfg, effSignal);
           } else if (engine === "exa") {
             // exa：有 key 走 REST，无 key 走 keyless MCP（免费）
             const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
@@ -1629,6 +1632,8 @@ function apply(ctx, config) {
           const key = await resolveApiKey("ANYSEARCH_API_KEY", "anysearchApiKey");
           return await searchAnysearch(q, n, undefined, key);
         }
+        case "so360":
+          return await searchSo360(q, n, cfg);
         case "exa": {
           const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
           if (key) return await searchExa(q, n, key, tr);
@@ -2614,6 +2619,8 @@ export {
   searchGemini,
   searchClaude,
   searchBaidu,
+  searchSo360,
+  extractSo360Web,
   searchKimi,
   searchBing,
   searchBilibili,

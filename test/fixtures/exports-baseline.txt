@@ -46,6 +46,7 @@ detectSearxngLanguage
 enabledEngines
 engineCooldowns
 extractBySelector
+extractSo360Web
 firstTouchGuidance
 formatKeenableRelative
 guardRelevance
@@ -105,6 +106,7 @@ searchReddit
 searchSearxng
 searchSerpbase
 searchSerply
+searchSo360
 searchStackOverflow
 searchTavily
 searchV2ex

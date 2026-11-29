@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.0-rc.1 (2026-11-30)
+
+**段 1 · 国内直连启动：新增 `searchSo360`（360 网页搜索）。**
+
+- 新增 `src/engines/free/so360.ts`：`li.res-list` 开标签切块（对嵌套 `<li>` 稳健），落地 URL
+  **优先 `data-mdurl`**、拒绝 `so.com/link?m=` 跳转壳；标题 `h3.res-title>a`，摘要 `p.res-desc`
+  退化到 richsum 卡 `span.res-list-summary`，`<cite>` 内 `YYYY-MM-DD` 作 `publishedAt`。
+- 注册：`so360` 入 `FREE_ENGINES` + `ALL_ENGINES` + CJK 路由头（`bing, baidu, so360, aliyun, anysearch`）；
+  provider 分发 + `runEngineTest` + 设置卡 `ENGINES`（中英）同步。
+- 导出面 **122 → 124**（+`searchSo360` / +`extractSo360Web`），`exports-baseline.txt` 同 commit 更新。
+- 门禁：build ✓ / typecheck ✓ / test ✓（新增 `test/so360.test.mjs`，离线 fixture 抽 ≥4 条、零 so.com/link）。
+  真机直连（无浏览器）：so360 web 稳定 ≥5 条。
+
 ## 0.19.1 (2026-11-29)
 
 **真机修复：0.19.0 的设置桥在真实宿主上仍然全 403——`ctx.get('connection')` 拿不到服务。**

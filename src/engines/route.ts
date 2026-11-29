@@ -1,8 +1,8 @@
 // 引擎注册/智能路由/失败感知回退与同计费去重（rc.6 逐字搬移）
 // AUTO-EXTRACT rc.6：正文自 src/index.js 逐字搬移，除加 export 外未改动。
 
-export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch"];
-export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok"];
+export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360"];
+export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360"];
 // 模型内置搜索（按次计费）：只在你显式选中该引擎时使用；自动回退链与 auto 路由都不会兜底到它们。
 export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok"];
 // ---- Failure-aware fallback (issue #36) ----
@@ -140,7 +140,7 @@ export function routeEngines(query, { timeRange, disabledEngines = [], fallbackO
   const enabledSet = new Set(enabled);
   const isCjk = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(String(query ?? ""));
   const routeHead = isCjk
-    ? ["bing", "baidu", "aliyun", "anysearch"]
+    ? ["bing", "baidu", "so360", "aliyun", "anysearch"]
     : ["bing", "exa", "tavily"];
   const head = hasCustomOrder
     ? enabled.filter((engine) => routeHead.includes(engine))

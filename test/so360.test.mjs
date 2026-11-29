@@ -1,0 +1,31 @@
+// 段 1 · rc.1：so360 网页引擎（离线 fixture）+ so360 进路由。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { extractSo360Web, routeEngines, normalizeDisabledEngines, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const fix = (f) => readFileSync(path.join(here, "fixtures", "engines", f), "utf8");
+
+test("so360 web: >=4 条，URL 全真域名（非 so.com/link 跳转壳），取到标题/摘要/日期", () => {
+  const sources = extractSo360Web(fix("so360-web.html"));
+  assert.ok(sources.length >= 4, `期望 >=4 条，实际 ${sources.length}`);
+  for (const s of sources) {
+    assert.match(s.url, /^https?:\/\//, `url 非法: ${s.url}`);
+    assert.ok(!/so\.com\/link/.test(s.url), `url 仍是跳转壳: ${s.url}`);
+    assert.ok(s.title, "缺 title");
+  }
+  assert.ok(sources.some((s) => /deepseek\.com/.test(s.url)));
+  assert.ok(sources.some((s) => s.publishedAt), "至少一条带日期");
+  assert.ok(sources.some((s) => s.snippet), "至少一条带摘要");
+});
+
+test("rc.1 注册: so360 进 FREE/ALL + CJK 路由头", () => {
+  assert.ok(ALL_ENGINES.includes("so360"));
+  assert.ok(FREE_ENGINES.includes("so360"));
+  const chain = routeEngines("中文查询", {});
+  assert.ok(chain.slice(0, 5).includes("so360"), `CJK 头前 5 个应含 so360，实际 ${chain.slice(0, 5).join(",")}`);
+  assert.deepEqual(normalizeDisabledEngines(["so360", "bogus"]), ["so360"]);
+});

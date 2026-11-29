@@ -1,0 +1,73 @@
+// 360 网页搜索（段 1 · rc.1）：直连稳定（实测 findings 段 1：www.so.com/s 10/10、9-11 条 li.res-list）。
+// 关键事实：落地 URL 在 data-mdurl，a[href] 是 so.com/link?m=… 跳转壳，绝不可直给。
+// 结果容器 <li class="res-list">（非 div），标题 h3.res-title>a，摘要 p.res-desc 或 span.res-list-summary，<cite> 内含日期。
+import { SO360_WEB_URL, uniqueSources, fetchHtmlWithRetry } from "../common";
+import { stripTags, decodeEntities } from "../../util/text";
+import { guardRelevance } from "../../util/relevance";
+
+// 按 <li class="res-list"> 开标签切块：对嵌套 <li>（软件宝/聚合卡）稳健，不用脆弱的非贪婪 </li>。
+function resListBlocks(html: string): string[] {
+  const re = /<li\b[^>]*class="[^"]*\bres-list\b[^"]*"/g;
+  const starts: number[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) starts.push(m.index);
+  const out: string[] = [];
+  for (let i = 0; i < starts.length; i++) {
+    out.push(html.slice(starts[i], i + 1 < starts.length ? starts[i + 1] : html.length));
+  }
+  return out;
+}
+
+// 落地 URL：优先 data-mdurl（真域名），拒绝 so.com/link 跳转壳。
+function pickUrl(block: string): string | null {
+  const md = block.match(/data-mdurl="(https?:\/\/[^"]+)"/);
+  if (md && !/so\.com\/link/.test(md[1])) return decodeEntities(md[1]);
+  const href = block.match(/<h3[^>]*class="[^"]*res-title[\s\S]*?<a[^>]*href="(https?:\/\/[^"]+)"/);
+  if (href && !/so\.com\/link/.test(href[1])) return decodeEntities(href[1]);
+  return null;
+}
+
+function pickTitle(block: string): string {
+  const t = block.match(/<h3[^>]*class="[^"]*res-title[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/);
+  return t ? stripTags(t[1]) : "";
+}
+
+// 摘要：p.res-desc（截到 <br>/<cite> 前）优先，退化到 richsum 卡的 span.res-list-summary。
+function pickSnippet(block: string): string {
+  const desc = block.match(/<p[^>]*class="[^"]*\bres-desc\b[^>]*>([\s\S]*?)(?:<br|<\/p>)/);
+  if (desc && stripTags(desc[1])) return stripTags(desc[1]);
+  const sum = block.match(/<span[^>]*class="[^"]*res-list-summary[\s\S]*?<\/span>/);
+  if (sum) return stripTags(sum[0]);
+  return "";
+}
+
+function pickDate(block: string): string | undefined {
+  const d = block.match(/(\d{4}-\d{2}-\d{2})/);
+  return d ? d[1] : undefined;
+}
+
+// 导出的纯抽取器（供离线 fixture 单测，无网络）。
+export function extractSo360Web(html: string): any[] {
+  const sources: any[] = [];
+  for (const block of resListBlocks(html)) {
+    const url = pickUrl(block);
+    if (!url) continue;
+    const title = pickTitle(block);
+    const snippet = pickSnippet(block);
+    const publishedAt = pickDate(block);
+    sources.push({
+      url,
+      ...(title ? { title } : {}),
+      ...(snippet ? { snippet } : {}),
+      ...(publishedAt ? { publishedAt } : {}),
+    });
+  }
+  return sources;
+}
+
+export async function searchSo360(query, maxResults, options, signal?) {
+  const params = new URLSearchParams({ q: query, ie: "utf-8" });
+  const html = await fetchHtmlWithRetry(`${SO360_WEB_URL}?${params}`, signal);
+  const sources = extractSo360Web(html);
+  return guardRelevance(query, { sources: uniqueSources(sources, maxResults ?? 10), truncated: false });
+}
