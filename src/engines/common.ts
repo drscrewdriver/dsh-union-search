@@ -1,6 +1,6 @@
 // 引擎共用面（0.17.0-rc.4 自 index.js 逐字搬移）：端点常量 + 语言档案 + ALPN HTML 抓取链
 // AUTO-EXTRACT rc.4：正文自 src/index.js 逐字搬移，除加 export/尾部 setter 外未改动。
-import { httpsFetchText } from "../util/http";
+import { httpsFetchText, httpsViaProxy } from "../util/http";
 
 export const DDG_HTML_URL = "https://html.duckduckgo.com/html/";
 export const DDG_LITE_URL = "https://lite.duckduckgo.com/lite/";
@@ -93,7 +93,31 @@ export function detectDomesticBotWall(finalUrl?: string, html?: string): string 
   return null;
 }
 
-export async function fetchHtml(url, signal, acceptLang?) {
+// 段 2 rc.2：解析 `host:port` 代理地址（可含 http:// 前缀与 user@ 段），非法/空 → null。
+export function parseProxy(raw?: string): { host: string; port: number } | null {
+  let s = String(raw ?? "").trim();
+  if (!s) return null;
+  s = s.replace(/^[\w.-]+:\/\//i, "").replace(/^[^@/]+@/, ""); // 去协议前缀与 user[:pass]@
+  const m = /^([^:/\s]+):(\d{1,5})$/.exec(s.replace(/\/.*$/, ""));
+  if (!m) return null;
+  const port = Number(m[2]);
+  if (!Number.isFinite(port) || port < 1 || port > 65535) return null;
+  return { host: m[1], port };
+}
+
+// 国内引擎硬闸：即便 engineEgress 被误标 proxy 也不走代理（防百度经代理 ECONNRESET 回归）。
+export const NEVER_PROXY_ENGINES = ["baidu", "so360", "so360-baike", "so360-image", "so360-news"];
+// 依 engineEgress 表 + httpsProxy 决定某引擎出口：返回 {proxy} 走隧道，undefined 走直连。
+export function resolveEgress(cfg: any, engine: string): { proxy?: { host: string; port: number } } | undefined {
+  const table = cfg?.engineEgress;
+  const mode = table && typeof table === "object" ? String(table[engine] ?? "direct") : "direct";
+  if (mode !== "proxy") return undefined;
+  if (NEVER_PROXY_ENGINES.includes(engine)) return undefined;
+  const proxy = parseProxy(cfg?.httpsProxy);
+  return proxy ? { proxy } : undefined;
+}
+
+export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: { host: string; port: number } }) {
   // 单次请求超时 12s，避免挂起被当成 Connection error（0.11.5 起走 ALPN https 基元）
   let result;
   try {
@@ -102,11 +126,11 @@ export async function fetchHtml(url, signal, acceptLang?) {
     const onAbort = () => ctrl.abort();
     signal?.addEventListener("abort", onAbort);
     try {
-      result = await httpsFetchText(url, {
-        headers: { "user-agent": USER_AGENT, "accept-language": acceptLang ?? ACCEPT_LANG },
-        signal: ctrl.signal,
-        timeoutMs: 14000,
-      });
+      const headers = { "user-agent": USER_AGENT, "accept-language": acceptLang ?? ACCEPT_LANG };
+      // 段 2 rc.2：egress.proxy 存在则走 CONNECT 隧道（与直连同返回契约），否则维持 ALPN 直连。
+      result = egress?.proxy
+        ? await httpsViaProxy(url, egress.proxy, { headers, signal: ctrl.signal, timeoutMs: 14000 })
+        : await httpsFetchText(url, { headers, signal: ctrl.signal, timeoutMs: 14000 });
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
@@ -132,11 +156,11 @@ export async function fetchHtml(url, signal, acceptLang?) {
 }
 
 // 带重试的抓取：网络错误/空结果时重试，间隔 1.5s，最多 3 次
-export async function fetchHtmlWithRetry(url, signal, acceptLang?) {
+export async function fetchHtmlWithRetry(url, signal, acceptLang?, egress?: { proxy?: { host: string; port: number } }) {
   let lastError;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const html = await fetchHtml(url, signal, acceptLang);
+      const html = await fetchHtml(url, signal, acceptLang, egress);
       if (html.length > 500) return html;
       lastError = new Error(`empty response (${html.length} bytes)`);
     } catch (error) {

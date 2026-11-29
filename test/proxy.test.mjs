@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import zlib from "node:zlib";
-import { httpsViaProxy } from "../lib/index.js";
+import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES } from "../lib/index.js";
 
 // 本地目标：/ok 长文、/gzip gz 压缩、/missing 404、/redirect 302→/ok
 function startTarget() {
@@ -115,4 +115,33 @@ test("rc.1 httpsViaProxy: 代理拒绝 CONNECT(502) → 抛 proxy CONNECT failed
       /proxy CONNECT failed: HTTP 502/,
     );
   } finally { t.close(); p.close(); }
+});
+
+// ── rc.2：出口解析与逐引擎决策（纯函数，无需联网） ──
+test("rc.2 parseProxy: host:port / 带协议前缀 / 带 user@ 都能解", () => {
+  assert.deepEqual(parseProxy("127.0.0.1:7890"), { host: "127.0.0.1", port: 7890 });
+  assert.deepEqual(parseProxy("http://127.0.0.1:7890"), { host: "127.0.0.1", port: 7890 });
+  assert.deepEqual(parseProxy("user:pass@proxy.lan:8080"), { host: "proxy.lan", port: 8080 });
+});
+
+test("rc.2 parseProxy: 空/非法/越界端口 → null", () => {
+  assert.equal(parseProxy(""), null);
+  assert.equal(parseProxy(undefined), null);
+  assert.equal(parseProxy("garbage"), null);
+  assert.equal(parseProxy("host:99999"), null);
+});
+
+test("rc.2 resolveEgress: 表标 proxy + httpsProxy 有效 → 隧道；否则直连", () => {
+  const cfg = { httpsProxy: "127.0.0.1:7890", engineEgress: { ddg: "proxy", bing: "direct" } };
+  assert.deepEqual(resolveEgress(cfg, "ddg"), { proxy: { host: "127.0.0.1", port: 7890 } });
+  assert.equal(resolveEgress(cfg, "bing"), undefined, "direct 不隧道");
+  assert.equal(resolveEgress(cfg, "notable"), undefined, "不在表里不隧道");
+  assert.equal(resolveEgress({ httpsProxy: "", engineEgress: { ddg: "proxy" } }, "ddg"), undefined, "未配代理不隧道");
+});
+
+test("rc.2 resolveEgress: 国内引擎即便被误标 proxy 也永不隧道（ECONNRESET 硬闸）", () => {
+  assert.ok(NEVER_PROXY_ENGINES.includes("baidu") && NEVER_PROXY_ENGINES.includes("so360"));
+  const cfg = { httpsProxy: "127.0.0.1:7890", engineEgress: { baidu: "proxy", so360: "proxy" } };
+  assert.equal(resolveEgress(cfg, "baidu"), undefined, "百度不得走代理");
+  assert.equal(resolveEgress(cfg, "so360"), undefined, "360 不得走代理");
 });

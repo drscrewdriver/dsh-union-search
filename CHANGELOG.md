@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.21.0-rc.2 (2026-11-30)
+
+**段 2 · rc.2：出口配置面 + `fetchHtml` 第 4 参（签名向后兼容）。**
+
+- `settings.ts` 新增 `httpsProxy`（`host:port` 字符串，默认空）+ `engineEgress`（`Record<engineId,"direct"|"proxy">`，默认全 direct）。
+- `common.ts` 新增 `parseProxy`（兼容 `http://` 前缀与 `user@` 段，非法/越界→null）、`resolveEgress`（表驱动决策，含
+  `NEVER_PROXY_ENGINES=[baidu,so360*]` 硬闸——国内引擎即便被误标 proxy 也不走，防百度经代理 ECONNRESET 回归）。
+- `fetchHtml` / `fetchHtmlWithRetry` 加**可选第 4 参** `egress`：`egress.proxy` 存在则走 rc.1 的 `httpsViaProxy`，否则维持 ALPN 直连；
+  现有 7 个引擎调用点（bing/ddg×2/so360×4）**不改即可编译**。
+- 导出面 **133 → 136**（+`parseProxy` / +`resolveEgress` / +`NEVER_PROXY_ENGINES`），baseline 同 commit 更新。
+  （计划原估 rc.2 出口面 0，实际因需单测这两个纯函数而 +3，已同步修正 tasks 行。）
+- 门禁：build ✓ / typecheck ✓ / test ✓（新增 4 条 rc.2 纯函数断言，含百度/360 永不为 proxy）。
+
 ## 0.21.0-rc.1 (2026-11-30)
 
 **段 2 · 外网经代理启动：新增 `httpsViaProxy`（CONNECT 隧道）。**

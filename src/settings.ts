@@ -55,6 +55,10 @@ export const Config = z.object({
   // 缺省时按 searxngInstances 是否非空推断(旧配置零迁移),解析见 resolveSearxngInstances。
   searxngMode: z.string().default("public").volatile(),
   searxngLocalUrl: z.string().default("http://localhost:8080").volatile(), // local 模式的本地实例地址
+  // 段 2 外网经代理：`host:port` 字符串（可含 http:// 前缀），空 = 不走代理。仅对 engineEgress 标 proxy 的引擎生效。
+  httpsProxy: z.string().default("").volatile(),
+  // 逐引擎出口表 `Record<engineId, "direct"|"proxy">`，缺省全 direct（国内引擎受硬闸保护永不为 proxy）。
+  engineEgress: z.dict(z.string()).default({}).volatile(),
   // SearXNG 返回语言（0.10.3）："auto"（缺省）= query 文字检测优先、设置页语言兜底；
   // 显式值（如 zh-CN/en/ja/all）= 锁定档，不再随 query 变化
   searxngLanguage: z.string().default("auto").volatile(),

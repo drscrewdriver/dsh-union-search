@@ -17,6 +17,7 @@ GUIDANCE_SENT
 HELP_TOPICS
 KEENABLE_MCP_URL
 KEENABLE_URL
+NEVER_PROXY_ENGINES
 OUR_LEGACY_PROVIDER_IDS
 PARALLEL_URL
 PLATFORMS
@@ -72,11 +73,13 @@ normalizeFallbackOrder
 normalizeSearxngLang
 parseCookieMap
 parseFieldSpecs
+parseProxy
 parseTimeRange
 providerTextFrom
 queryOverlapTokens
 requiresBrowser
 resolveDeepSeekToolsEndpoint
+resolveEgress
 resolveSearxngInstances
 rollbackPinnedFields
 routeEngines
