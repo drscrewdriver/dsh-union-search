@@ -84,6 +84,6 @@ test("rc.6 收口: baike/bimage 标 requiresBrowser；新 id 全部入 ALL_ENGIN
   assert.ok(ALL_ENGINES.includes("so360") && ALL_ENGINES.includes("so360-baike") && ALL_ENGINES.includes("so360-image") && ALL_ENGINES.includes("so360-news"));
   assert.ok(requiresBrowser("baike") && requiresBrowser("bimage"));
   assert.ok(!requiresBrowser("so360"));
-  assert.equal(REQUIRES_BROWSER_ENGINES.length, 2);
+  assert.ok(["baike", "bimage"].every((e) => REQUIRES_BROWSER_ENGINES.includes(e)), "段 1 baike/bimage 仍属 requiresBrowser（不钉死总数，段 2 rc.5 会追加海外引擎）");
   assert.deepEqual(normalizeDisabledEngines(["so360", "so360-baike", "so360-image", "so360-news", "bogus"]), ["so360", "so360-baike", "so360-image", "so360-news"]);
 });

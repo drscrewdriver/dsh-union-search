@@ -4,8 +4,11 @@
 export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360"];
 export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news"];
 // 段 1 · rc.6 元数据：百度百科/图片（HTTP 侧实测空壳/403/antiFlag）标为仅浏览器档可救，段 4 承接。
+// 段 2 · rc.5 元数据：Brave(429)/Ecosia(403)/Mojeek(403)/Yandex(200-验证页) 两端都难 HTTP 抽（见 findings 三-b），
+// 不塞进代理 egress 表，而是前向声明为仅浏览器档——段 4 承接。它们不在 ALL_ENGINES，此表仅作约束：
+// 若将来注册为引擎，HTTP 路径会直接拒发（unsupported-http），不会被误路由到代理。
 // HTTP 路径命中这些 id 应直接拒发请求（unsupported-http），不浪费一次抓取。
-export const REQUIRES_BROWSER_ENGINES = ["baike", "bimage"];
+export const REQUIRES_BROWSER_ENGINES = ["baike", "bimage", "brave", "ecosia", "mojeek", "yandex"];
 export const requiresBrowser = (engine) => REQUIRES_BROWSER_ENGINES.includes(engine);
 // 模型内置搜索（按次计费）：只在你显式选中该引擎时使用；自动回退链与 auto 路由都不会兜底到它们。
 export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok"];

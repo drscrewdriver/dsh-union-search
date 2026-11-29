@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.21.0-rc.5 (2026-11-30)
+
+**段 2 · rc.5：海外不可用引擎前向声明为仅浏览器档（元数据，task_2_06）。**
+
+- `route.ts` 的 `REQUIRES_BROWSER_ENGINES` 由 `[baike, bimage]` 扩到 `[baike, bimage, brave, ecosia, mojeek, yandex]`：
+  11-30 实测这些海外引擎两端都难 HTTP 抽（Brave 429 / Ecosia 403 / Mojeek 403 / Yandex 验证页），不塞进代理 egress 表，
+  而是交给段 4 浏览器档承接；它们不在 `ALL_ENGINES`，此表仅作约束——若将来被注册为引擎，HTTP 路径会直接拒发（unsupported-http）而不会误路由到代理。
+- `proxy.test.mjs` +2 条元数据不变量断言：`requiresBrowser` 对四引擎为 true、对 ddg/bing/baidu/so360 为 false；且 `REQUIRES_BROWSER_ENGINES` 与
+  `ALL_ENGINES` / `DEFAULT_EGRESS` 无交集，`resolveEgress` 对它们永远返回 undefined。
+- 导出面 **138 → 138**（无新增，仅扩展已导出数组内容）。
+- 门禁：build ✓ / typecheck ✓ / test ✓（205/205）。
+
 ## 0.21.0-rc.4 (2026-11-30)
 
 **段 2 · rc.4：`ddg`/`ddg-lite` 出口默认走代理 + `httpsViaProxy` 改用 undici ProxyAgent（隧道可靠性修复）。**

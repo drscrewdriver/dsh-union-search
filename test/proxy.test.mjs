@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import zlib from "node:zlib";
-import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict } from "../lib/index.js";
+import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, ALL_ENGINES, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "../lib/index.js";
 
 // 本地目标：/ok 长文、/gzip gz 压缩、/missing 404、/redirect 302→/ok
 function startTarget() {
@@ -193,4 +193,23 @@ test("rc.4 DEFAULT_EGRESS: 配了 httpsProxy 且未显式设 engineEgress 时，
 test("rc.4 DEFAULT_EGRESS: 用户显式 engineEgress 覆盖默认（ddg 可手动改回 direct）", () => {
   const cfg = { httpsProxy: "127.0.0.1:7890", engineEgress: { ddg: "direct" } };
   assert.equal(resolveEgress(cfg, "ddg"), undefined, "显式 direct 赢过默认 proxy");
+});
+
+// ── rc.5：海外不可用引擎前向声明为仅浏览器档（元数据不变量，离线） ──
+test("rc.5 requiresBrowser: brave/ecosia/mojeek/yandex 与 baike/bimage 同列为仅浏览器档", () => {
+  for (const e of ["baike", "bimage", "brave", "ecosia", "mojeek", "yandex"]) {
+    assert.ok(REQUIRES_BROWSER_ENGINES.includes(e), `${e} 应在 REQUIRES_BROWSER_ENGINES`);
+    assert.equal(requiresBrowser(e), true, `${e} requiresBrowser() 应为 true`);
+  }
+  for (const e of ["ddg", "ddg-lite", "bing", "baidu", "so360"]) {
+    assert.equal(requiresBrowser(e), false, `${e} 不该标为仅浏览器档`);
+  }
+});
+
+test("rc.5 不变量：requiresBrowser 引擎与 ALL_ENGINES / DEFAULT_EGRESS 无交集（不会被 HTTP 分发或误路由代理）", () => {
+  for (const e of REQUIRES_BROWSER_ENGINES) {
+    assert.ok(!ALL_ENGINES.includes(e), `${e} 不应同时在 ALL_ENGINES（否则会被 HTTP 分发）`);
+    assert.ok(!(e in DEFAULT_EGRESS), `${e} 不应出现在 DEFAULT_EGRESS（不塞代理）`);
+    assert.equal(resolveEgress({ httpsProxy: "127.0.0.1:7890" }, e), undefined, `${e} 不得被路由到代理`);
+  }
 });
