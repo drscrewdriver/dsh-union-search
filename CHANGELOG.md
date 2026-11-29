@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0-rc.2 (2026-11-30)
+
+**段 1 · rc.2：派生 `searchSo360Baike`（360 百科）。**
+
+- 百科同构 `li.res-list`，但无 `data-mdurl`，链接是 `baike.so.com/doc/<id>.html` 直链（取 h3 a href）；
+  新增 `SO360_BAIKE_URL`，`extractSo360Web(html, true)` 百科分支。
+- 注册：`so360-baike` 入 `ALL_ENGINES`（尾，不进 CJK 头）+ provider 分发 + `runEngineTest` + 设置卡（中英）。
+- 导出面 **124 → 125**（+`searchSo360Baike`），baseline 同 commit 更新。
+- 门禁：build ✓ / typecheck ✓ / test ✓（fixture 抽 4 条全命中 /doc/）；真机 baike=10、全 /doc/ 直链。
+
 ## 0.20.0-rc.1 (2026-11-30)
 
 **段 1 · 国内直连启动：新增 `searchSo360`（360 网页搜索）。**

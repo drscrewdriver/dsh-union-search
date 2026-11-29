@@ -107,6 +107,7 @@ searchSearxng
 searchSerpbase
 searchSerply
 searchSo360
+searchSo360Baike
 searchStackOverflow
 searchTavily
 searchV2ex

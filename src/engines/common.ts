@@ -22,6 +22,7 @@ export const BOCHA_SEARCH_URL = "https://api.bochaai.com/v1/web-search";
 export const METASO_SEARCH_URL = "https://metaso.cn/api/v1/search";
 // 360 网页（段 1 · rc.1 国内直连）
 export const SO360_WEB_URL = "https://www.so.com/s";
+export const SO360_BAIKE_URL = "https://baike.so.com/search/";
 // Grok X 搜索：xAI Responses API（与 searchOpenai 同构），仅显式选中时使用
 export const XAI_RESPONSES_URL = "https://api.x.ai/v1/responses";
 export const GROK_DEFAULT_MODEL = "grok-4.2";

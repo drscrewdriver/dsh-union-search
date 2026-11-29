@@ -29,3 +29,10 @@ test("rc.1 注册: so360 进 FREE/ALL + CJK 路由头", () => {
   assert.ok(chain.slice(0, 5).includes("so360"), `CJK 头前 5 个应含 so360，实际 ${chain.slice(0, 5).join(",")}`);
   assert.deepEqual(normalizeDisabledEngines(["so360", "bogus"]), ["so360"]);
 });
+
+test("rc.2 so360 baike: 链接全部命中 baike.so.com/doc/", () => {
+  assert.ok(ALL_ENGINES.includes("so360-baike"));
+  const sources = extractSo360Web(fix("so360-baike.html"), true);
+  assert.ok(sources.length >= 4, `期望 >=4 条，实际 ${sources.length}`);
+  for (const s of sources) assert.match(s.url, /baike\.so\.com\/doc\//, `百科链接异常: ${s.url}`);
+});
