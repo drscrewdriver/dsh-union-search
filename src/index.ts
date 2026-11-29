@@ -43,7 +43,7 @@ import { searchAliyun } from "./engines/keyed/aliyun";
 import { zhihuMcpHeaders, zhihuToSources, searchZhihuGlobal, searchZhihuSite } from "./engines/mcp";
 import { REL_TO_ONE, searchZhipu, searchBocha, searchMetaso } from "./engines/keyed/domestic";
 import { doubaoTimeRange, DOUBAO_ERROR_HINTS, searchDoubao } from "./engines/keyed/doubao";
-import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, proxyEgressVerdict } from "./engines/common";
+import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict } from "./engines/common";
 import { OUR_LEGACY_PROVIDER_IDS, classifyPin, computeTakeoverState, rollbackPinnedFields } from "./provider-takeover";
 import { PLUGIN_VERSION, NPM_REGISTRY_URL, PLUGIN_NPM_URL, PLUGIN_REPO_URL, fetchLatestVersion, verifyInstalledVersion, compareVersions, detectInstallMode } from "./provider-update";
 import { ADVANCE_FETCH_TIMEOUT_MS, ADVANCE_FETCH_MAX_CHARS_DEFAULT, ADVANCE_FETCH_MAX_CHARS_LIMIT, buildHostTwinTurndown, hostTwinTurndown, repairBrokenLinks, TRACKING_PARAM_PATTERN, absolutizeRelativeLinks, postprocessMarkdown, normalizeHeadings, smartTruncate, htmlToMarkdownGfm, parseFieldSpecs, extractBySelector, isPrivateIpCase, isPrivateHost, assertFetchTargetAllowed, CHALLENGE_PAGE_PATTERN, parseCookieMap, matchCookieEntry, advanceFetch } from "./advance";
@@ -2692,6 +2692,7 @@ export {
   parseProxy,
   resolveEgress,
   NEVER_PROXY_ENGINES,
+  DEFAULT_EGRESS,
   proxyEgressVerdict,
   REQUIRES_BROWSER_ENGINES,
   requiresBrowser,

@@ -6,8 +6,8 @@
 
 import https from "node:https";
 import http from "node:http";
-import tls from "node:tls";
 import zlib from "node:zlib";
+import { ProxyAgent, fetch as undiciFetch } from "undici";
 
 /** fetch-like 的最小响应面（httpsLikeFetch 产出，非完整 Response）。 */
 export interface AlpnFetchResponse {
@@ -92,95 +92,44 @@ export async function httpsFetchText(
   return { status: res.status, ok: res.ok, text, finalUrl: current.toString() };
 }
 
-// 解压（与 httpsLikeFetch 同语义）：gzip / br / deflate（失败时回退 raw inflate）。失败留原字节交解码层。
-function decompressBody(body: Buffer, enc: string): Buffer {
-  try {
-    if (enc.includes("gzip")) return zlib.gunzipSync(body);
-    if (enc.includes("br")) return zlib.brotliDecompressSync(body);
-    if (enc.includes("deflate")) {
-      try { return zlib.inflateSync(body); } catch { return zlib.inflateRawSync(body); }
-    }
-  } catch { /* 解压失败保留原字节 */ }
-  return body;
+// 段 2 rc.1/rc.4：经 HTTP 代理取文本（与 httpsFetchText 同返回契约，支持 http/https 目标）。
+// Node 22 下 global fetch 不读 HTTPS_PROXY，故显式用 undici ProxyAgent 作 dispatcher（CONNECT 隧道 + TLS 由 undici 处理）。
+// 手搭 tls.connect 隧道对真实海外站不可靠（实测：TLS 握手虽通，但复用已加密 socket 的 http.request 立即 ECONNREFUSED；
+// google/wikipedia/ddg 全部失败，仅 undici ProxyAgent 稳定）。undici 作为声明依赖静态导入 → tsdown 按外部依赖处理，与 cheerio/turndown 同构，不产出额外 chunk。
+const proxyAgentCache = new Map<string, ProxyAgent>();
+function getProxyAgent(proxy: { host: string; port: number }, rejectUnauthorized: boolean): ProxyAgent {
+  const key = `${proxy.host}:${proxy.port}:${rejectUnauthorized ? 1 : 0}`;
+  let agent = proxyAgentCache.get(key);
+  if (!agent) {
+    agent = new ProxyAgent({ uri: `http://${proxy.host}:${proxy.port}`, connect: { rejectUnauthorized } });
+    proxyAgentCache.set(key, agent);
+  }
+  return agent;
 }
 
-// 单次经 CONNECT 隧道的请求（不跟重定向）：隧道→(https 时)TLS→写请求→收体+解压。
-// http 目标走裸 socket（无 TLS），https 目标走 tls.connect({ ALPN: http/1.1 })。
-function proxyRequestOnce(
-  urlObj: URL,
-  proxy: { host: string; port: number },
-  { headers = {}, signal, timeoutMs = 12000, rejectUnauthorized = true }: { headers?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number; rejectUnauthorized?: boolean } = {},
-): Promise<{ status: number; headers: Map<string, string>; body: Buffer }> {
-  return new Promise((resolve, reject) => {
-    const isHttps = urlObj.protocol === "https:";
-    const port = Number(urlObj.port) || (isHttps ? 443 : 80);
-    const onAbort = () => { try { connectReq.destroy(new Error("aborted")); } catch { /* noop */ } };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    const fail = (error: unknown) => { signal?.removeEventListener("abort", onAbort); reject(error instanceof Error ? error : new Error(String(error))); };
-    // 1) 向代理发 CONNECT，拿到隔离的目标 socket
-    const connectReq = http.request({
-      host: proxy.host, port: proxy.port, method: "CONNECT",
-      path: `${urlObj.hostname}:${port}`, headers: { host: `${urlObj.hostname}:${port}` },
-      agent: false, timeout: timeoutMs,
-    });
-    connectReq.on("error", fail);
-    connectReq.on("timeout", () => connectReq.destroy(new Error(`proxy connect timed out after ${timeoutMs}ms`)));
-    // 代理对 CONNECT 回非 2xx 时，Node 走 response 事件（而非 connect），需显式接住并报错。
-    connectReq.on("response", (res) => { res.resume(); fail(new Error(`proxy CONNECT failed: HTTP ${res.statusCode}`)); });
-    connectReq.on("connect", (res, socket) => {
-      if (res.statusCode !== 200) { socket.destroy(); fail(new Error(`proxy CONNECT failed: HTTP ${res.statusCode}`)); return; }
-      // 复用已建立的隧道 socket：createConnection 直接返回它（http/https 通用；http.request 不认 socket 选项）。
-      const send = (sock: tls.TLSSocket) => {
-        const transport = isHttps ? https : http;
-        const opts: https.RequestOptions & { createConnection: () => tls.TLSSocket } = {
-          method: "GET", host: urlObj.hostname, port, path: `${urlObj.pathname}${urlObj.search}`,
-          agent: false, createConnection: () => sock,
-          headers: { "accept-encoding": "gzip, deflate, br", ...headers }, timeout: timeoutMs,
-        };
-        const req = transport.request(opts, (resp) => {
-          const chunks: Buffer[] = [];
-          resp.on("data", (c) => chunks.push(c));
-          resp.on("end", () => {
-            signal?.removeEventListener("abort", onAbort);
-            const headersMap = new Map<string, string>();
-            for (const [k, v] of Object.entries(resp.headers)) headersMap.set(k, Array.isArray(v) ? v.join(", ") : String(v));
-            const raw = Buffer.concat(chunks);
-            resolve({ status: resp.statusCode ?? 0, headers: headersMap, body: decompressBody(raw, String(headersMap.get("content-encoding") ?? "").toLowerCase()) });
-          });
-          resp.on("aborted", () => fail(new Error("socket hang up (response aborted)")));
-        });
-        req.setTimeout(timeoutMs, () => req.destroy(new Error(`timed out after ${timeoutMs}ms`)));
-        req.on("error", fail);
-        req.end();
-      };
-      if (!isHttps) { send(socket as unknown as tls.TLSSocket); return; }
-      // 2) https：在隧道 socket 上做 TLS，servername=目标域名（而非代理）
-      const tlsSock = tls.connect({ socket, servername: urlObj.hostname, ALPNProtocols: ["http/1.1"], rejectUnauthorized }, () => send(tlsSock));
-      tlsSock.on("error", fail);
-    });
-    connectReq.end();
-  });
-}
-
-// 段 2 rc.1：经 HTTP CONNECT 代理取文本（与 httpsFetchText 同返回契约，支持 http/https 目标）。
-// Node 22 下 undici fetch 不吃 HTTPS_PROXY，故自建隧道：http.request(CONNECT) → tls → https.request(socket, agent:false)。
 export async function httpsViaProxy(
   url: string | URL,
   proxy: { host: string; port: number },
   { headers = {}, signal, timeoutMs = 12000, maxHops = 5, rejectUnauthorized = true }: { headers?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number; maxHops?: number; rejectUnauthorized?: boolean } = {},
 ): Promise<{ status: number; ok: boolean; text: string; finalUrl: string }> {
-  let current = url instanceof URL ? url : new URL(String(url));
-  let last;
-  for (let hops = 0; ; hops++) {
-    last = await proxyRequestOnce(current, proxy, { headers, signal, timeoutMs, rejectUnauthorized });
-    if (![301, 302, 303, 307, 308].includes(last.status)) break;
-    const location = last.headers.get("location");
-    if (!location) break;
-    if (hops >= maxHops) throw new Error(`too many redirects (max ${maxHops} hops)`);
-    current = new URL(location, current);
+  const agent = getProxyAgent(proxy, rejectUnauthorized);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
+  const onAbort = () => ctrl.abort(signal?.reason ?? new Error("aborted"));
+  signal?.addEventListener("abort", onAbort);
+  try {
+    // undici fetch 自动解压 gzip/br、跟重定向（maxRedirections）；res.url 为落点。
+    const res = await undiciFetch(String(url), {
+      dispatcher: agent, headers: { ...headers }, signal: ctrl.signal,
+      redirect: "follow", maxRedirections: maxHops,
+    } as any);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const text = decodeResponseBody(buf, res.headers.get("content-type"));
+    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, finalUrl: res.url || String(url) };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
-  const text = decodeResponseBody(last.body, last.headers.get("content-type"));
-  return { status: last.status, ok: last.status >= 200 && last.status < 300, text, finalUrl: current.toString() };
 }
 
 // 0.10.11 响应解码：Content-Type charset → BOM → 前 2KB <meta charset> 扫描 → utf-8 回退。

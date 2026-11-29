@@ -1,6 +1,6 @@
 // DuckDuckGo 免费引擎（html/lite 双形态，rc.4 逐字搬移）
 // AUTO-EXTRACT rc.4：正文自 src/index.js 逐字搬移，除加 export/尾部 setter 外未改动。
-import { DDG_HTML_URL, DDG_LITE_URL, uniqueSources, fetchHtmlWithRetry } from "../common";
+import { DDG_HTML_URL, DDG_LITE_URL, uniqueSources, fetchHtmlWithRetry, resolveEgress } from "../common";
 import { stripTags, extractDdgUrl } from "../../util/text";
 import { guardRelevance } from "../../util/relevance";
 import { approximateTimeRange } from "../../util/time";
@@ -16,7 +16,7 @@ export async function searchDdgHtml(query, maxResults, options, signal?) {
     const df = { day: "d", week: "w", month: "m", year: "y" }[approximateTimeRange(options.timeRange.days ?? 7)];
     if (df) params.set("df", df);
   }
-  const html = await fetchHtmlWithRetry(`${DDG_HTML_URL}?${params}`, signal);
+  const html = await fetchHtmlWithRetry(`${DDG_HTML_URL}?${params}`, signal, undefined, resolveEgress(options, "ddg"));
   const blocks = html.match(/<div class="result results_links[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/g) ?? [];
   const sources = [];
   for (const block of blocks) {
@@ -45,7 +45,7 @@ export async function searchDdgLite(query, maxResults, options, signal?) {
     const df = { day: "d", week: "w", month: "m", year: "y" }[approximateTimeRange(options.timeRange.days ?? 7)];
     if (df) params.set("df", df);
   }
-  const html = await fetchHtmlWithRetry(`${DDG_LITE_URL}?${params}`, signal);
+  const html = await fetchHtmlWithRetry(`${DDG_LITE_URL}?${params}`, signal, undefined, resolveEgress(options, "ddg-lite"));
   const linkMatches = html.match(/<a[^>]*class=['"]result-link['"][^>]*>[\s\S]*?<\/a>/g) ?? [];
   const snippetMatches = html.match(/class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/g) ?? [];
   const sources = [];

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.0-rc.4 (2026-11-30)
+
+**段 2 · rc.4：`ddg`/`ddg-lite` 出口默认走代理 + `httpsViaProxy` 改用 undici ProxyAgent（隧道可靠性修复）。**
+
+- **隧道实现替换**：rc.1 手搭 `tls.connect` 隧道对真实海外站不可靠——实测 TLS 握手虽成功，但复用已加密 socket 的
+  `http.request({createConnection})` 立即 `ECONNREFUSED`（google / wikipedia / ddg 全挂，仅 example.com 通）。
+  改用 **undici `ProxyAgent`** 作 dispatcher（CONNECT 隧道 + TLS 由 undici 处理）：实测 google 200 / 256ms、
+  wikipedia 200 / 295ms、ddg-lite 200，隧道稳定可用。
+- **bundle 契约修复**：此前动态 `await import("undici")` 被 tsdown 打包成 `lib/undici-*.mjs` 分片（连带 `rolldown-runtime-*.mjs`），
+  二者均不在 `package.json.files` 白名单 → 发版会漏发、运行时 `httpsViaProxy` 崩。改为**静态顶层导入**并把 `undici` 声明为
+  **依赖**（`^8.13.1`），与 `cheerio`/`turndown` 同构：tsdown 按外部依赖处理，产物重回纯净三文件（`index.js`/`client.js`/`mcp_adapter.js`）。
+- `common.ts` 新增 `DEFAULT_EGRESS = { ddg:"proxy", "ddg-lite":"proxy" }`：`resolveEgress` 在用户 `engineEgress` 未显式指定时兜底查此表
+  （仍需 `httpsProxy` 已配才实际走隧道）；用户显式项优先，国内引擎受 `NEVER_PROXY_ENGINES` 硬闸永不为 proxy。
+- `ddg.ts` 两函数内部自算 `resolveEgress(options,"ddg"/"ddg-lite")` 传给 `fetchHtmlWithRetry` 第 4 参（调用点零改）。
+- 导出面 **137 → 138**（+`DEFAULT_EGRESS`），baseline 同 commit 更新。
+- 门禁：build ✓ / typecheck ✓ / test **203/203** ✓（+2 条 DEFAULT_EGRESS 兜底断言）。
+- **真机冒烟说明**：隧道本身经 google 验证可取海外内容；但 `html.duckduckgo.com` 对本代理共享出口 IP 持续返 202 反爬页（lite 也空），
+  属 DDG 数据中心 IP 风控、非代码缺陷。故 ddg“≥8 条”现场门推至 0.21.0 收口（换干净出口）复核。
+
 ## 0.21.0-rc.3 (2026-11-30)
 
 **段 2 · rc.3：`proxyProbe` 桥路由（三态出口健康）。**

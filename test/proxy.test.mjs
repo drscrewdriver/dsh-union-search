@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import zlib from "node:zlib";
-import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, proxyEgressVerdict } from "../lib/index.js";
+import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict } from "../lib/index.js";
 
 // 本地目标：/ok 长文、/gzip gz 压缩、/missing 404、/redirect 302→/ok
 function startTarget() {
@@ -32,10 +32,22 @@ function startTarget() {
   })));
 }
 
-// 假 CONNECT 代理：放行 → net 管道；deny=true 时对任何 CONNECT 回 502。跟踪所有 socket 以便彻底关闭。
+// 假代理：https 目标走 CONNECT 隧道，http 目标走转发式（绝对形式 GET）；deny=true 时两条路径都回 502。
 function startProxy({ deny = false } = {}) {
   const proxy = http.createServer();
   const live = new Set();
+  proxy.on("request", (req, res) => {
+    // 转发式代理：req.url 为绝对 URL
+    if (deny) { res.writeHead(502); res.end("bad gateway"); return; }
+    if (!/^https?:\/\//i.test(req.url || "")) { res.writeHead(400); res.end("not absolute"); return; }
+    const { host: _drop, ...restHeaders } = req.headers;
+    const up = http.request(req.url, { method: req.method, headers: restHeaders }, (ur) => {
+      res.writeHead(ur.statusCode || 502, ur.headers);
+      ur.pipe(res);
+    });
+    up.on("error", () => { res.writeHead(502); res.end("proxy upstream error"); });
+    req.pipe(up);
+  });
   proxy.on("connect", (req, clientSocket, head) => {
     live.add(clientSocket);
     clientSocket.on("close", () => live.delete(clientSocket));
@@ -106,14 +118,15 @@ test("rc.1 httpsViaProxy: 跟随 302 到 /ok，finalUrl 落点正确", async () 
   } finally { t.close(); p.close(); }
 });
 
-test("rc.1 httpsViaProxy: 代理拒绝 CONNECT(502) → 抛 proxy CONNECT failed", async () => {
+test("rc.1 httpsViaProxy: 代理拒绝(502) → 转发式下回 502 非2xx（不谎报成功）", async () => {
   const t = await startTarget();
   const p = await startProxy({ deny: true });
   try {
-    await assert.rejects(
-      () => httpsViaProxy(`http://127.0.0.1:${t.port}/ok`, { host: "127.0.0.1", port: p.port }),
-      /proxy CONNECT failed: HTTP 502/,
-    );
+    // http 目标经 undici ProxyAgent 走转发式，代理 502 作为响应状态回传（非抛错）；
+    // 断言不会把 502 当成成功。
+    const r = await httpsViaProxy(`http://127.0.0.1:${t.port}/ok`, { host: "127.0.0.1", port: p.port });
+    assert.equal(r.ok, false, "502 不得判为 ok");
+    assert.ok(r.status >= 500 || r.status === 0, `应回 5xx，实际 ${r.status}`);
   } finally { t.close(); p.close(); }
 });
 
@@ -166,4 +179,18 @@ test("rc.3 proxyEgressVerdict: 都不达 → none；空入参不炸", () => {
   assert.equal(proxyEgressVerdict([{ url: "a", directOk: false, proxyOk: false }]).state, "none");
   assert.equal(proxyEgressVerdict([]).state, "none");
   assert.equal(proxyEgressVerdict(undefined).state, "none");
+});
+
+// ── rc.4：DEFAULT_EGRESS 兜底（ddg/ddg-lite 默认 proxy） ──
+test("rc.4 DEFAULT_EGRESS: 配了 httpsProxy 且未显式设 engineEgress 时，ddg 默认走隧道", () => {
+  assert.equal(DEFAULT_EGRESS.ddg, "proxy");
+  const cfg = { httpsProxy: "127.0.0.1:7890" };
+  assert.deepEqual(resolveEgress(cfg, "ddg"), { proxy: { host: "127.0.0.1", port: 7890 } });
+  assert.deepEqual(resolveEgress(cfg, "ddg-lite"), { proxy: { host: "127.0.0.1", port: 7890 } });
+  assert.equal(resolveEgress(cfg, "bing"), undefined, "bing 默认 direct");
+});
+
+test("rc.4 DEFAULT_EGRESS: 用户显式 engineEgress 覆盖默认（ddg 可手动改回 direct）", () => {
+  const cfg = { httpsProxy: "127.0.0.1:7890", engineEgress: { ddg: "direct" } };
+  assert.equal(resolveEgress(cfg, "ddg"), undefined, "显式 direct 赢过默认 proxy");
 });

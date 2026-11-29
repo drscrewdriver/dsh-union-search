@@ -107,10 +107,14 @@ export function parseProxy(raw?: string): { host: string; port: number } | null 
 
 // 国内引擎硬闸：即便 engineEgress 被误标 proxy 也不走代理（防百度经代理 ECONNRESET 回归）。
 export const NEVER_PROXY_ENGINES = ["baidu", "so360", "so360-baike", "so360-image", "so360-news"];
-// 依 engineEgress 表 + httpsProxy 决定某引擎出口：返回 {proxy} 走隧道，undefined 走直连。
+// 段 2 rc.4：出口默认表（保守值，用户 engineEgress 显式项优先）：直连不通、代理可用的免费引擎默认走 proxy。
+// google/startpage 非 HTTP 档引擎（需浏览器，归段 4）；searxng 走自身实例路径，不列入。
+export const DEFAULT_EGRESS = { ddg: "proxy", "ddg-lite": "proxy" };
+// 依 engineEgress（显式）→ DEFAULT_EGRESS（兜底）+ httpsProxy 决定某引擎出口：返回 {proxy} 走隧道，undefined 走直连。
 export function resolveEgress(cfg: any, engine: string): { proxy?: { host: string; port: number } } | undefined {
   const table = cfg?.engineEgress;
-  const mode = table && typeof table === "object" ? String(table[engine] ?? "direct") : "direct";
+  const explicit = table && typeof table === "object" && engine in table ? String(table[engine]) : undefined;
+  const mode = explicit ?? String(DEFAULT_EGRESS[engine] ?? "direct");
   if (mode !== "proxy") return undefined;
   if (NEVER_PROXY_ENGINES.includes(engine)) return undefined;
   const proxy = parseProxy(cfg?.httpsProxy);
