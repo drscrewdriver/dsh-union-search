@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.20.0-rc.6 (2026-11-30)
+
+**段 1 · rc.6：requiresBrowser 元数据 + provider HTTP 守卫 + 注册收口。**
+
+- `route.ts` 新增 `REQUIRES_BROWSER_ENGINES = ["baike", "bimage"]` 与 `requiresBrowser(engine)`：
+  百度百科/图片在 HTTP 侧实测空壳/403/antiFlag，标为仅浏览器档可救（段 4 承接）。
+- provider 链在 effSignal 之后加守卫：命中 `requiresBrowser` 直接 `continue`（记 unsupported-http 错），
+  不浪费一次必失败的抓取。
+- 导出面 **130 → 132**（+`REQUIRES_BROWSER_ENGINES` / +`requiresBrowser`），baseline 同 commit 更新。
+- 段 1 六个引擎（so360/-baike/-image/-news）全部入 `ALL_ENGINES` 收口。
+- 门禁：build ✓ / typecheck ✓ / test ✓（rc.6 断言 baike/bimage 命中、so360 不误判、长度=2）。
+
 ## 0.20.0-rc.5 (2026-11-30)
 
 **段 1 · rc.5：百度/搜狗显式 bot-wall（不再静默把验证页当正文）。**

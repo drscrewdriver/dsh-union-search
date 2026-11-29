@@ -50,7 +50,7 @@ import { ADVANCE_FETCH_TIMEOUT_MS, ADVANCE_FETCH_MAX_CHARS_DEFAULT, ADVANCE_FETC
 import { providerTextFrom, browserUpgradeNeeded, browserTierFetch, shapeFetchResult, safeHost } from "./fetch-provider";
 import { Config, LEGACY_MIGRATABLE_KEYS, dshHomeDir, parseLegacyScalar, parseLegacyFreeSearchSection, readLegacyFreeSearchSection, resolveConfig } from "./settings";
 import { HELP_TOPICS, TOOL_TOPICS, GUIDANCE_SENT, firstTouchGuidance } from "./guidance";
-import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, BOT_WALL_COOLDOWN_MS, engineCooldowns, isCoolingDown, clearCooldown, setCooldown, applyFailureCooldown, FAILURE_CLASSES, DEFAULT_FALLBACK_ON, normalizeFallbackOn, classifyFailure, FAILURE_CLASS_LABELS, TIME_ENGINES, SEARCH_MODES, DEFAULT_FALLBACK_ORDER, normalizeDisabledEngines, SAME_BILLING_FAMILY, dedupeSameBilling, effectiveDisabledEngines, normalizeFallbackOrder, hasCustomFallbackOrder, enabledEngines, routeEngines } from "./engines/route";
+import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, BOT_WALL_COOLDOWN_MS, engineCooldowns, isCoolingDown, clearCooldown, setCooldown, applyFailureCooldown, FAILURE_CLASSES, DEFAULT_FALLBACK_ON, normalizeFallbackOn, classifyFailure, FAILURE_CLASS_LABELS, TIME_ENGINES, SEARCH_MODES, DEFAULT_FALLBACK_ORDER, normalizeDisabledEngines, SAME_BILLING_FAMILY, dedupeSameBilling, effectiveDisabledEngines, normalizeFallbackOrder, hasCustomFallbackOrder, enabledEngines, routeEngines, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "./engines/route";
 import { searchGrok } from "./engines/model/grok";
 import { OPENAI_DEFAULT_MODEL, OPENAI_DEFAULT_BASE_URL, openaiResponsesUrl, stripOpenaiTracking, searchOpenai } from "./engines/model/openai";
 import { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_BASE_URL, geminiInteractionsUrl, searchGemini } from "./engines/model/gemini";
@@ -901,6 +901,13 @@ function apply(ctx, config) {
         }
         // 组合外部取消 signal + 剩余预算超时：官方 web_search 取消、引擎超时、总预算都能触发
         const effSignal = AbortSignal.any([...(signal !== undefined ? [signal] : []), AbortSignal.timeout(remaining)]);
+        // 段 1 · rc.6：仅浏览器档的引擎（baike/bimage）在 HTTP 路径直接拒发请求，不浪费一次抓取
+        if (requiresBrowser(engine)) {
+          lastError = new Error(`engine "${engine}" requires the browser tier (unsupported over HTTP)`);
+          if (engine === preferred) preferredFailure = `${engine} is browser-tier only`;
+          logger.warn(`union-search: engine "${engine}" skipped on HTTP path (requiresBrowser)`);
+          continue;
+        }
         try {
           let result;
           if (engine === "ddg") {
@@ -2639,6 +2646,8 @@ export {
   extractSo360Image,
   extractSo360News,
   detectDomesticBotWall,
+  REQUIRES_BROWSER_ENGINES,
+  requiresBrowser,
   searchKimi,
   searchBing,
   searchBilibili,

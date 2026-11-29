@@ -20,6 +20,7 @@ KEENABLE_URL
 OUR_LEGACY_PROVIDER_IDS
 PARALLEL_URL
 PLATFORMS
+REQUIRES_BROWSER_ENGINES
 SEARXNG_INSTANCES
 TAVILY_URL
 TIME_ENGINES
@@ -73,6 +74,7 @@ parseFieldSpecs
 parseTimeRange
 providerTextFrom
 queryOverlapTokens
+requiresBrowser
 resolveDeepSeekToolsEndpoint
 resolveSearxngInstances
 rollbackPinnedFields

@@ -3,6 +3,10 @@
 
 export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360"];
 export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news"];
+// 段 1 · rc.6 元数据：百度百科/图片（HTTP 侧实测空壳/403/antiFlag）标为仅浏览器档可救，段 4 承接。
+// HTTP 路径命中这些 id 应直接拒发请求（unsupported-http），不浪费一次抓取。
+export const REQUIRES_BROWSER_ENGINES = ["baike", "bimage"];
+export const requiresBrowser = (engine) => REQUIRES_BROWSER_ENGINES.includes(engine);
 // 模型内置搜索（按次计费）：只在你显式选中该引擎时使用；自动回退链与 auto 路由都不会兜底到它们。
 export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok"];
 // ---- Failure-aware fallback (issue #36) ----

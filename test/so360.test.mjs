@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractSo360Web, extractSo360Image, extractSo360News, detectDomesticBotWall, classifyFailure, routeEngines, normalizeDisabledEngines, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
+import { extractSo360Web, extractSo360Image, extractSo360News, detectDomesticBotWall, classifyFailure, routeEngines, normalizeDisabledEngines, requiresBrowser, REQUIRES_BROWSER_ENGINES, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fix = (f) => readFileSync(path.join(here, "fixtures", "engines", f), "utf8");
@@ -78,4 +78,12 @@ test("rc.5 搜狗 bot-wall: /captcha/ 跳转目标 或 验证页正文 → bot-w
 test("rc.5 360 正常页不得被误判为 bot-wall", () => {
   assert.equal(detectDomesticBotWall("https://www.so.com/s?q=%E6%B7%B1%E5%BA%A6", fix("so360-web.html")), null);
   assert.equal(detectDomesticBotWall("https://example.com/page", "请您完成安全验证"), null);
+});
+
+test("rc.6 收口: baike/bimage 标 requiresBrowser；新 id 全部入 ALL_ENGINES", () => {
+  assert.ok(ALL_ENGINES.includes("so360") && ALL_ENGINES.includes("so360-baike") && ALL_ENGINES.includes("so360-image") && ALL_ENGINES.includes("so360-news"));
+  assert.ok(requiresBrowser("baike") && requiresBrowser("bimage"));
+  assert.ok(!requiresBrowser("so360"));
+  assert.equal(REQUIRES_BROWSER_ENGINES.length, 2);
+  assert.deepEqual(normalizeDisabledEngines(["so360", "so360-baike", "so360-image", "so360-news", "bogus"]), ["so360", "so360-baike", "so360-image", "so360-news"]);
 });
