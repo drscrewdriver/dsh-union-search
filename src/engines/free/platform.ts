@@ -1,8 +1,10 @@
 // 平台搜索族（GitHub/V2EX/Bilibili/Reddit/HN/SO/Wikipedia/npm，rc.4 逐字搬移）
 // AUTO-EXTRACT rc.4：正文自 src/index.js 逐字搬移，除加 export/尾部 setter 外未改动。
-import { USER_AGENT } from "../common";
+// 段 2 rc.6：海外平台（wikipedia/v2ex/reddit）直连被境，global fetch 不吃代理 → 改用 httpsViaProxy 隧道原语（按引擎出口）。
+import { USER_AGENT, parseProxy } from "../common";
 import { stripTags } from "../../util/text";
 import { searchYoutube, searchVimeo } from "./video";
+import { httpsViaProxy } from "../../util/http";
 
 //#region platform search (GitHub / V2EX / Bilibili / Reddit / HN / StackOverflow / Wikipedia / npm)
 export const PLATFORMS = {
@@ -18,13 +20,43 @@ export const PLATFORMS = {
   vimeo: { name: "Vimeo" },
 };
 
-export async function searchGithub(query, maxResults, signal?) {
-  const response = await fetch(
+// 段 2 rc.6：平台族默认出口表（11-30 实测，tmp/probe/platform-egress.tsv）。
+// wikipedia/v2ex/reddit 直连 000（被境）→ proxy；github/hn/npm/stackoverflow 直连 200 → 保持 direct；
+// bilibili 国内 412 是 cookie 门槛非境（段 4）→ direct。未列入的均默认 direct。
+export const PLATFORM_DEFAULT_EGRESS: Record<string, string> = { wikipedia: "proxy", v2ex: "proxy", reddit: "proxy" };
+
+// 按平台与 cfg 解析代理：cfg.platformEgress 显式项优先 → PLATFORM_DEFAULT_EGRESS 兜底 → 否则 direct；
+// 只有判定为 proxy 且 httpsProxy 已配才返回 {host,port}，否则 null（走 global fetch）。
+export function resolvePlatformEgress(cfg: any, platform: string): { host: string; port: number } | null {
+  const table = cfg?.platformEgress;
+  const explicit = table && typeof table === "object" && platform in table ? String(table[platform]) : "";
+  const mode = explicit || PLATFORM_DEFAULT_EGRESS[platform] || "direct";
+  if (mode !== "proxy") return null;
+  return parseProxy(cfg?.httpsProxy);
+}
+
+// 平台取数封装：有代理→ httpsViaProxy（包装成 fetch-like 保留 .ok/.status/.json()/.text()）；无→ global fetch。
+async function platformFetch(url: string, init: any, cfg: any, platform: string): Promise<any> {
+  const proxy = resolvePlatformEgress(cfg, platform);
+  if (proxy) {
+    const r = await httpsViaProxy(url, proxy, { headers: init?.headers, signal: init?.signal, timeoutMs: 14000 });
+    return {
+      ok: r.ok, status: r.status, url: r.finalUrl,
+      async json() { return JSON.parse(r.text); },
+      async text() { return r.text; },
+    };
+  }
+  return fetch(url, init);
+}
+
+export async function searchGithub(query, maxResults, signal?, cfg?) {
+  const response = await platformFetch(
     `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&per_page=${maxResults ?? 5}`,
     {
       headers: { "user-agent": USER_AGENT, accept: "application/vnd.github+json" },
       ...(signal !== undefined ? { signal } : {}),
-    }
+    },
+    cfg, "github",
   );
   if (!response.ok) throw new Error(`GitHub API error (HTTP ${response.status})`);
   const data = await response.json();
@@ -38,11 +70,11 @@ export async function searchGithub(query, maxResults, signal?) {
   };
 }
 
-export async function searchV2ex(query, maxResults, signal?) {
-  const response = await fetch("https://www.v2ex.com/api/topics/hot.json", {
+export async function searchV2ex(query, maxResults, signal?, cfg?) {
+  const response = await platformFetch("https://www.v2ex.com/api/topics/hot.json", {
     headers: { "user-agent": USER_AGENT },
     ...(signal !== undefined ? { signal } : {}),
-  });
+  }, cfg, "v2ex");
   if (!response.ok) throw new Error(`V2EX API error (HTTP ${response.status})`);
   const topics = await response.json();
   const q = query.toLowerCase();
@@ -59,13 +91,14 @@ export async function searchV2ex(query, maxResults, signal?) {
   };
 }
 
-export async function searchBilibili(query, maxResults, signal?) {
-  const response = await fetch(
+export async function searchBilibili(query, maxResults, signal?, cfg?) {
+  const response = await platformFetch(
     `https://api.bilibili.com/x/web-interface/search/all/v2?keyword=${encodeURIComponent(query)}`,
     {
       headers: { "user-agent": USER_AGENT, referer: "https://www.bilibili.com" },
       ...(signal !== undefined ? { signal } : {}),
-    }
+    },
+    cfg, "bilibili",
   );
   if (!response.ok) throw new Error(`Bilibili API error (HTTP ${response.status})`);
   const data = await response.json();
@@ -86,8 +119,8 @@ export async function searchBilibili(query, maxResults, signal?) {
   return { sources, truncated: false };
 }
 
-export async function searchReddit(query, maxResults, signal?) {
-  const response = await fetch(
+export async function searchReddit(query, maxResults, signal?, cfg?) {
+  const response = await platformFetch(
     `https://old.reddit.com/search.json?q=${encodeURIComponent(query)}&limit=${maxResults ?? 5}&sort=relevance`,
     {
       headers: {
@@ -95,7 +128,8 @@ export async function searchReddit(query, maxResults, signal?) {
         accept: "application/json",
       },
       ...(signal !== undefined ? { signal } : {}),
-    }
+    },
+    cfg, "reddit",
   );
   if (!response.ok) throw new Error(`Reddit API error (HTTP ${response.status})`);
   const data = await response.json();
@@ -112,13 +146,14 @@ export async function searchReddit(query, maxResults, signal?) {
   };
 }
 
-export async function searchHackerNews(query, maxResults, signal?) {
-  const response = await fetch(
+export async function searchHackerNews(query, maxResults, signal?, cfg?) {
+  const response = await platformFetch(
     `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(query)}&hitsPerPage=${maxResults ?? 5}`,
     {
       headers: { "user-agent": USER_AGENT, accept: "application/json" },
       ...(signal !== undefined ? { signal } : {}),
-    }
+    },
+    cfg, "hn",
   );
   if (!response.ok) throw new Error(`Hacker News API error (HTTP ${response.status})`);
   const data = await response.json();
@@ -137,13 +172,14 @@ export async function searchHackerNews(query, maxResults, signal?) {
   };
 }
 
-export async function searchStackOverflow(query, maxResults, signal?) {
-  const response = await fetch(
+export async function searchStackOverflow(query, maxResults, signal?, cfg?) {
+  const response = await platformFetch(
     `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${encodeURIComponent(query)}&site=stackoverflow&pagesize=${maxResults ?? 5}&filter=!nNPvSNVZJS`,
     {
       headers: { "user-agent": USER_AGENT, accept: "application/json" },
       ...(signal !== undefined ? { signal } : {}),
-    }
+    },
+    cfg, "stackoverflow",
   );
   if (!response.ok) throw new Error(`Stack Exchange API error (HTTP ${response.status})`);
   const data = await response.json();
@@ -160,14 +196,15 @@ export async function searchStackOverflow(query, maxResults, signal?) {
   };
 }
 
-export async function searchWikipedia(query, maxResults, signal, lang) {
+export async function searchWikipedia(query, maxResults, signal, lang, cfg?) {
   const host = lang === "en" ? "en.wikipedia.org" : "zh.wikipedia.org";
-  const response = await fetch(
+  const response = await platformFetch(
     `https://${host}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=${maxResults ?? 5}`,
     {
       headers: { "user-agent": USER_AGENT, accept: "application/json" },
       ...(signal !== undefined ? { signal } : {}),
-    }
+    },
+    cfg, "wikipedia",
   );
   if (!response.ok) throw new Error(`Wikipedia API error (HTTP ${response.status})`);
   const data = await response.json();
@@ -182,13 +219,14 @@ export async function searchWikipedia(query, maxResults, signal, lang) {
   };
 }
 
-export async function searchNpm(query, maxResults, signal?) {
-  const response = await fetch(
+export async function searchNpm(query, maxResults, signal?, cfg?) {
+  const response = await platformFetch(
     `https://registry.npmjs.com/-/v1/search?text=${encodeURIComponent(query)}&size=${maxResults ?? 5}`,
     {
       headers: { "user-agent": USER_AGENT, accept: "application/json" },
       ...(signal !== undefined ? { signal } : {}),
-    }
+    },
+    cfg, "npm",
   );
   if (!response.ok) throw new Error(`npm registry API error (HTTP ${response.status})`);
   const data = await response.json();
@@ -207,24 +245,24 @@ export async function searchNpm(query, maxResults, signal?) {
   };
 }
 
-export async function searchPlatform(platform, query, maxResults, signal, lang) {
+export async function searchPlatform(platform, query, maxResults, signal, lang, cfg?) {
   switch (platform) {
     case "github":
-      return searchGithub(query, maxResults, signal);
+      return searchGithub(query, maxResults, signal, cfg);
     case "v2ex":
-      return searchV2ex(query, maxResults, signal);
+      return searchV2ex(query, maxResults, signal, cfg);
     case "bilibili":
-      return searchBilibili(query, maxResults, signal);
+      return searchBilibili(query, maxResults, signal, cfg);
     case "reddit":
-      return searchReddit(query, maxResults, signal);
+      return searchReddit(query, maxResults, signal, cfg);
     case "hn":
-      return searchHackerNews(query, maxResults, signal);
+      return searchHackerNews(query, maxResults, signal, cfg);
     case "stackoverflow":
-      return searchStackOverflow(query, maxResults, signal);
+      return searchStackOverflow(query, maxResults, signal, cfg);
     case "wikipedia":
-      return searchWikipedia(query, maxResults, signal, lang);
+      return searchWikipedia(query, maxResults, signal, lang, cfg);
     case "npm":
-      return searchNpm(query, maxResults, signal);
+      return searchNpm(query, maxResults, signal, cfg);
     case "youtube":
       return searchYoutube(query, maxResults, signal);
     case "vimeo":

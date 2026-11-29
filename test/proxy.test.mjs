@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import zlib from "node:zlib";
-import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, ALL_ENGINES, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "../lib/index.js";
+import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, ALL_ENGINES, REQUIRES_BROWSER_ENGINES, requiresBrowser, PLATFORM_DEFAULT_EGRESS, resolvePlatformEgress } from "../lib/index.js";
 
 // 本地目标：/ok 长文、/gzip gz 压缩、/missing 404、/redirect 302→/ok
 function startTarget() {
@@ -212,4 +212,27 @@ test("rc.5 不变量：requiresBrowser 引擎与 ALL_ENGINES / DEFAULT_EGRESS �
     assert.ok(!(e in DEFAULT_EGRESS), `${e} 不应出现在 DEFAULT_EGRESS（不塞代理）`);
     assert.equal(resolveEgress({ httpsProxy: "127.0.0.1:7890" }, e), undefined, `${e} 不得被路由到代理`);
   }
+});
+
+// ── rc.6：平台族出口表与解析（纯函数，离线） ──
+test("rc.6 PLATFORM_DEFAULT_EGRESS: wikipedia/v2ex/reddit→proxy；github/hn/npm/stackoverflow/bilibili 不入表（默认 direct）", () => {
+  assert.deepEqual(PLATFORM_DEFAULT_EGRESS, { wikipedia: "proxy", v2ex: "proxy", reddit: "proxy" });
+});
+
+test("rc.6 resolvePlatformEgress: 配了 httpsProxy 时 wiki/v2ex/reddit 走代理，github/npm 直连", () => {
+  const cfg = { httpsProxy: "127.0.0.1:7890" };
+  assert.deepEqual(resolvePlatformEgress(cfg, "wikipedia"), { host: "127.0.0.1", port: 7890 });
+  assert.deepEqual(resolvePlatformEgress(cfg, "v2ex"), { host: "127.0.0.1", port: 7890 });
+  assert.deepEqual(resolvePlatformEgress(cfg, "reddit"), { host: "127.0.0.1", port: 7890 });
+  assert.equal(resolvePlatformEgress(cfg, "github"), null, "github 直连不回退");
+  assert.equal(resolvePlatformEgress(cfg, "npm"), null, "npm 直连不回退");
+  assert.equal(resolvePlatformEgress(cfg, "bilibili"), null, "bilibili 国内 direct");
+});
+
+test("rc.6 resolvePlatformEgress: 未配 httpsProxy → 全部 null（不挂）；platformEgress 显式项覆盖默认", () => {
+  assert.equal(resolvePlatformEgress({}, "wikipedia"), null, "无 httpsProxy 不走代理");
+  assert.equal(resolvePlatformEgress(undefined, "wikipedia"), null);
+  // 显式覆盖：github 强制 proxy（需 httpsProxy）；wikipedia 强制 direct
+  assert.deepEqual(resolvePlatformEgress({ httpsProxy: "127.0.0.1:7890", platformEgress: { github: "proxy" } }, "github"), { host: "127.0.0.1", port: 7890 });
+  assert.equal(resolvePlatformEgress({ httpsProxy: "127.0.0.1:7890", platformEgress: { wikipedia: "direct" } }, "wikipedia"), null, "显式 direct 赢过默认 proxy");
 });

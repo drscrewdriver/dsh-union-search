@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.21.0-rc.6 (2026-11-30)
+
+**段 2 · rc.6：平台族出口切换（wikipedia/v2ex/reddit 经代理）。**
+
+- `platform.ts` 新增 `platformFetch(url, init, cfg, platform)`：命中代理时走 rc.1/rc.4 的 `httpsViaProxy`（包装为 fetch-like，保留
+  `.ok/.status/.json()/.text()`，8 处原调用点只改函数名不改后续逻辑）；未命中保持 global fetch。wikipedia/v2ex/reddit/bilibili/github/
+  hn/stackoverflow/npm 均接 cfg（可选尾参，向后兼容）。`searchPlatform(..., cfg?)` 透传；index.ts 调用点传 `current()`。
+- 新增 `PLATFORM_DEFAULT_EGRESS = { wikipedia:"proxy", v2ex:"proxy", reddit:"proxy" }` + `resolvePlatformEgress(cfg, platform)`
+  （`cfg.platformEgress` 显式项优先 → 默认表兜底 → 否则 direct；仅 httpsProxy 已配才真走）。github/hn/npm/stackoverflow 直连 200 → 不入表。
+- 导出面 **138 → 140**（+`PLATFORM_DEFAULT_EGRESS` / +`resolvePlatformEgress`），baseline 同 commit 更新。
+- `proxy.test.mjs` +3 条离线断言（表内容 / 配 httpsProxy 时三平台走代理且 github/npm 不回退 / 无 httpsProxy全 null + platformEgress 覆盖）。
+- 门禁：build ✓ / typecheck ✓ / test ✓（208/208）。wiki 经代理真机 ≥5 条归 0.21.0 收口复核（需干净出口）。
+
 ## 0.21.0-rc.5 (2026-11-30)
 
 **段 2 · rc.5：海外不可用引擎前向声明为仅浏览器档（元数据，task_2_06）。**

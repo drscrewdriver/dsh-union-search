@@ -23,7 +23,7 @@ import { searchDdgHtml, searchDdgLite } from "./engines/free/ddg";
 import { searchBing } from "./engines/free/bing";
 import { SEARXNG_INSTANCES, resolveSearxngInstances, searxngFailureHint, detectSearxngLanguage, normalizeSearxngLang, searxngLanguage, searchSearxng } from "./engines/free/searxng";
 import { ANYSEARCH_URL, EXA_MCP_URL, searchAnysearch, searchExaMCP, resetIgnoredAnysearchKey } from "./engines/free/keyless";
-import { PLATFORMS, searchPlatform, searchGithub, searchV2ex, searchBilibili, searchReddit, searchHackerNews, searchStackOverflow, searchWikipedia, searchNpm } from "./engines/free/platform";
+import { PLATFORMS, searchPlatform, searchGithub, searchV2ex, searchBilibili, searchReddit, searchHackerNews, searchStackOverflow, searchWikipedia, searchNpm, PLATFORM_DEFAULT_EGRESS, resolvePlatformEgress } from "./engines/free/platform";
 import { searchBingVideos, searchDdgVideos, searchYoutube, searchVimeo } from "./engines/free/video";
 import { searchExa } from "./engines/keyed/exa";
 import { searchTavily } from "./engines/keyed/tavily";
@@ -2069,7 +2069,7 @@ function apply(ctx, config) {
               );
             }
             const limit = Math.min(args.maxResults ?? 5, 10);
-            let result: any = await searchPlatform(platform, args.query, limit, undefined, current().lang);
+            let result: any = await searchPlatform(platform, args.query, limit, undefined, current().lang, current());
             let vimeoFallback = false;
             if (platform === "vimeo" && (result.sources ?? []).length === 0) {
               // Vimeo 搜索页有时不返回结果：退回网页搜索（site: 过滤）
@@ -2743,6 +2743,8 @@ export {
   searchTavily,
   searchV2ex,
   searchWikipedia,
+  PLATFORM_DEFAULT_EGRESS,
+  resolvePlatformEgress,
   searchBingVideos,
   searchDdgVideos,
   searchYoutube,
