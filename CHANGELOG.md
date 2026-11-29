@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.0 (2026-11-30)
+
+**段 1 · 国内直连正式版。** 由 rc.1–rc.6 阶梯整合而来（各中间 rc 均保留独立 tag / GitHub Release / npm 版本）。
+
+- **新增 4 个 360 免费引擎**（无需 key、国内直连）：`so360`（网页）、`so360-baike`（百科）、
+  `so360-image`（图片 JSON 通道）、`so360-news`（新闻，专用选择器 `li.res-list.full-txtnews`/`data-url`）。
+  真机直连实测 web=5 / baike=10 / image=4 / news=10（零 so.com/link 跳转壳）。
+- **百度/搜狗显式 bot-wall**：`httpsFetchText` 返 `finalUrl`，`detectDomesticBotWall(finalUrl, html)` 按跳转
+  落点域名判风控（`bioc-static`/`ds_svcp`/`/captcha/`/`/antip=`），fetchHtml 命中即归 bot-wall（60s 冷却）。
+- **requiresBrowser 收口**：`baike`/`bimage` 标为仅浏览器档，HTTP 路径直接拒发（段 4 承接）。
+- 导出面 **122 → 132**（+10）；引擎总数 **31**；设置卡（中英）、provider 分发、`runEngineTest`、路由注册全部同步。
+- 门禁：build ✓ / typecheck ✓ / test 180/180 ✓。
+
 ## 0.20.0-rc.6 (2026-11-30)
 
 **段 1 · rc.6：requiresBrowser 元数据 + provider HTTP 守卫 + 注册收口。**
