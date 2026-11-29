@@ -59,6 +59,7 @@ hostInAllowlist
 htmlToMarkdownGfm
 httpsFetchText
 httpsLikeFetch
+httpsViaProxy
 inject
 isPrivateHost
 isPrivateIpCase

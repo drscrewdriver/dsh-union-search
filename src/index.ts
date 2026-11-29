@@ -16,7 +16,7 @@ import { gfm } from "@joplin/turndown-plugin-gfm";
 import * as cheerio from "cheerio";
 import { TIME_RANGES, DAYS_BY_RANGE, KEENABLE_REL, SEARXNG_TIME, isoDaysAgo, parseTimeRange, approximateTimeRange } from "./util/time";
 import { decodeEntities, cutSafe, fromCodePointSafe, cleanSnippet, UNTRUSTED_BOUNDARY_OPEN, UNTRUSTED_BOUNDARY_CLOSE, stripBoundaryTags, wrapUntrustedBlock, stripTags, extractDdgUrl } from "./util/text";
-import { alpnHttpsAgent, httpsLikeFetch, httpsFetchText, decodeResponseBody, hostInAllowlist } from "./util/http";
+import { alpnHttpsAgent, httpsLikeFetch, httpsFetchText, httpsViaProxy, decodeResponseBody, hostInAllowlist } from "./util/http";
 import { queryOverlapTokens, looksRelevant, guardRelevance } from "./util/relevance";
 import { DDG_HTML_URL, DDG_LITE_URL, BING_URL, TAVILY_URL, FIRECRAWL_URL, PARALLEL_URL, PARALLEL_MCP_URL, KEENABLE_URL, KEENABLE_MCP_URL, SERPBASE_URL, SERPLY_URL, YOUCOM_URL, DOUBAO_SEARCH_URL, ZHIHU_MCP_URL, ZHIPU_SEARCH_URL, BOCHA_SEARCH_URL, METASO_SEARCH_URL, XAI_RESPONSES_URL, GROK_DEFAULT_MODEL, USER_AGENT, ACCEPT_LANG, LANG_PROFILES, MARKET_TO_LANG, uniqueSources, fetchHtml, fetchHtmlWithRetry } from "./engines/common";
 import { searchDdgHtml, searchDdgLite } from "./engines/free/ddg";
@@ -2707,6 +2707,7 @@ export {
   verifyInstalledVersion,
   httpsLikeFetch,
   httpsFetchText,
+  httpsViaProxy,
   alpnHttpsAgent,
   providerTextFrom,
   hostInAllowlist,

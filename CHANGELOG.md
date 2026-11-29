@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.21.0-rc.1 (2026-11-30)
+
+**段 2 · 外网经代理启动：新增 `httpsViaProxy`（CONNECT 隧道）。**
+
+- 根因：Node 22 下 `HTTPS_PROXY` 对 undici `fetch` 无效，外网引擎无法靠环境变量走代理。新增
+  `util/http.ts:httpsViaProxy(url, {host,port}, …)`：`http.request(CONNECT)` 建隧道 → https 目标走
+  `tls.connect({ ALPN:["http/1.1"] })` → `https.request({ socket, agent:false })`；跟 ≤5 跳、
+  gzip/br/deflate 解压、`decodeResponseBody` 解码，返回契约与 `httpsFetchText` 一致（`{status,ok,text,finalUrl}`）。
+- **门禁完整性修复**：`test` 脚本补回 `so360.test.mjs`（段 1 阶梯时漏挂，so360 行为断言此前未在 `pnpm test` 中执行）。
+- 导出面 **132 → 133**（+`httpsViaProxy`），baseline 同 commit 更新。
+- 新增 `test/proxy.test.mjs`：本地假 CONNECT 代理 + 本地 http 目标，验隧道建立/gzip 解压/4xx 透传/302 跟随/代理拒绝 502。
+- 门禁：build ✓ / typecheck ✓ / test ✓（含首次真正跑起来的 so360 9 条）。
+
 ## 0.20.3 (2026-11-30)
 
 **历史清洗后的对齐发版。** 无代码/功能变化，导出面与门禁同 0.20.2。
