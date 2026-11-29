@@ -868,7 +868,7 @@ MIT
 
 | git 署名 | 提交数 | 主要贡献 |
 | --- | --- | --- |
-| 暮迟 / 暮 / DDDMUC / DDDMUCe / mumucats | 313 | 上游主干维护（同一作者的多重署名，应作者要求已移去其个人邮箱） |
+| 暮迟 / 暮 / DDDMUC / DDDMUCe / mumucats | 313 | 上游主干维护 |
 | qikairo7 / Leo | 18 | 百度 / Kimi / 阿里云中文引擎、uto 智能路由与 multi_search、research 工具与持久缓存（PR #59）、可编辑中英语言池（PR #58 pooling 半）、native web_fetch 质量链（PR #63）、引擎额度分档文档（PR #62）、设置卡改版 |
 | repair | 6 | PR #52 合并、stale schemastery 可操作报错（#55） |
 | HuanLinOTO | 4 | DSH 0.1.7-rc.1 宿主设置与插件页槽位适配（PR #41） |
