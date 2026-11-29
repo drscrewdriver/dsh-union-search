@@ -2,6 +2,7 @@
 // 不做 JSX 重写：保持 react_jsx_runtime.jsx(...) 调用形态，保证产物等价（选择器对拍见 tools/extract-client-css.mjs）。
 import * as react from "react";
 import * as react_jsx_runtime from "react/jsx-runtime";
+import { mountStarRow } from "./star-row-copy";
 
 export const BRIDGE_PREFIX = "/api/dsh-union-search-settings";
 // rc.1: the settings namespace is the profile composition entry id (the
@@ -2774,6 +2775,12 @@ react_jsx_runtime.jsx(Section, { id: "update", title: t.sec_update, defaultOpen:
                     ],
                   }, "test-all-results")
                 : null,
+              // star 快车道行（单源 _tools/star-row，改副本无效）：卡尾纯 DOM 挂载，重渲染随 body 重建
+              react_jsx_runtime.jsx("div", {
+                key: "star-row",
+                style: { width: "100%" },
+                ref: (n: HTMLElement | null) => { if (n && !n.firstChild) n.appendChild(mountStarRow()) },
+              }),
               ],
             })
          ] }),
