@@ -36,7 +36,7 @@ import { SERPBASE_LOCALE, searchSerpbase } from "./engines/keyed/serpbase";
 import { searchSerply } from "./engines/keyed/serply";
 import { searchYoucom } from "./engines/keyed/youcom";
 import { searchBaidu } from "./engines/keyed/baidu";
-import { searchSo360, searchSo360Baike, searchSo360Image, extractSo360Web, extractSo360Image } from "./engines/free/so360";
+import { searchSo360, searchSo360Baike, searchSo360Image, searchSo360News, extractSo360Web, extractSo360Image, extractSo360News } from "./engines/free/so360";
 import { searchKimi } from "./engines/keyed/kimi";
 import { DEEPSEEK_TOOLS_DEFAULT_ENDPOINT, resolveDeepSeekToolsEndpoint, searchDeepSeekTools } from "./engines/keyed/deepseek-tools";
 import { searchAliyun } from "./engines/keyed/aliyun";
@@ -920,6 +920,8 @@ function apply(ctx, config) {
             result = await searchSo360Baike(request.query, request.maxResults, cfg, effSignal);
           } else if (engine === "so360-image") {
             result = await searchSo360Image(request.query, request.maxResults, cfg, effSignal);
+          } else if (engine === "so360-news") {
+            result = await searchSo360News(request.query, request.maxResults, cfg, effSignal);
           } else if (engine === "exa") {
             // exa：有 key 走 REST，无 key 走 keyless MCP（免费）
             const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
@@ -1642,6 +1644,8 @@ function apply(ctx, config) {
           return await searchSo360Baike(q, n, cfg);
         case "so360-image":
           return await searchSo360Image(q, n, cfg);
+        case "so360-news":
+          return await searchSo360News(q, n, cfg);
         case "exa": {
           const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
           if (key) return await searchExa(q, n, key, tr);
@@ -2630,8 +2634,10 @@ export {
   searchSo360,
   searchSo360Baike,
   searchSo360Image,
+  searchSo360News,
   extractSo360Web,
   extractSo360Image,
+  extractSo360News,
   searchKimi,
   searchBing,
   searchBilibili,

@@ -2,7 +2,7 @@
 // AUTO-EXTRACT rc.6：正文自 src/index.js 逐字搬移，除加 export 外未改动。
 
 export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360"];
-export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image"];
+export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news"];
 // 模型内置搜索（按次计费）：只在你显式选中该引擎时使用；自动回退链与 auto 路由都不会兜底到它们。
 export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok"];
 // ---- Failure-aware fallback (issue #36) ----

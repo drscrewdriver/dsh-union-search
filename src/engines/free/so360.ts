@@ -1,7 +1,7 @@
 // 360 网页搜索（段 1 · rc.1）：直连稳定（实测 findings 段 1：www.so.com/s 10/10、9-11 条 li.res-list）。
 // 关键事实：落地 URL 在 data-mdurl，a[href] 是 so.com/link?m=… 跳转壳，绝不可直给。
 // 结果容器 <li class="res-list">（非 div），标题 h3.res-title>a，摘要 p.res-desc 或 span.res-list-summary，<cite> 内含日期。
-import { SO360_WEB_URL, SO360_BAIKE_URL, SO360_IMAGE_URL, uniqueSources, fetchHtmlWithRetry } from "../common";
+import { SO360_WEB_URL, SO360_BAIKE_URL, SO360_IMAGE_URL, SO360_NEWS_URL, uniqueSources, fetchHtmlWithRetry } from "../common";
 import { stripTags, decodeEntities } from "../../util/text";
 import { guardRelevance } from "../../util/relevance";
 
@@ -108,5 +108,41 @@ export async function searchSo360Image(query, maxResults, options, signal?) {
   const params = new URLSearchParams({ q: query, pn: "0", rn: String(Math.min(Math.max(maxResults ?? 10, 1), 30)) });
   const raw = await fetchHtmlWithRetry(`${SO360_IMAGE_URL}?${params}`, signal);
   const sources = extractSo360Image(raw);
+  return { sources: uniqueSources(sources, maxResults ?? 10), truncated: false };
+}
+
+// so360-news（段 1 · rc.4）：360 新闻专用 DOM（与 web 不同）：`li.res-list.full-txtnews` / `.pure-txt` 块，
+// 直链在 li 的 data-url / 包裹标题的 <a href>（源站直链，非 so.com 壳），标题 h3.g-title .g-txt-inner。
+// 实测 news.so.com 返回 ~20 个 res-list 块，换选择器后达标 ≥5（旧版误用 web 的 res-title/data-mdurl 只抽到 2）。
+export function extractSo360News(html: string): any[] {
+  const sources: any[] = [];
+  for (const block of resListBlocks(html)) {
+    let url = block.match(/data-url="(https?:\/\/[^"]+)"/)?.[1];
+    if (!url) {
+      const cands = [...block.matchAll(/href="(https?:\/\/[^"]+)"/g)].map((x) => x[1]);
+      url = cands.find((h) => !/so\.com|so\.360|360\.(cn|com)|qhimg|qhimgs|360tres|qihoo/i.test(h));
+    }
+    if (!url) continue;
+    const title = stripTags(
+      block.match(/<div[^>]*class="[^"]*g-txt-inner[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1] ??
+      block.match(/<h3[^>]*g-title[\s\S]*?<\/h3>/)?.[0] ??
+      block.match(/\btitle="([^"]{4,})"/)?.[1] ?? "",
+    );
+    if (!title) continue;
+    const snippet = stripTags(block.match(/<(?:p|span|div)[^>]*class="[^"]*summary[^"]*"[^>]*>([\s\S]*?)<\/(?:p|span|div)>/)?.[1] ?? "");
+    const publishedAt = block.match(/(\d{4}-\d{2}-\d{2})/)?.[1];
+    sources.push({ url: decodeEntities(url), title, ...(snippet ? { snippet } : {}), ...(publishedAt ? { publishedAt } : {}) });
+  }
+  return sources;
+}
+
+// 抽取后条数 <5 判为不可用（抛 invalid-response，交回退链），≥5 才返回。
+export async function searchSo360News(query, maxResults, options, signal?) {
+  const params = new URLSearchParams({ q: query, pn: "0", num: "20" });
+  const html = await fetchHtmlWithRetry(`${SO360_NEWS_URL}?${params}`, signal);
+  const sources = extractSo360News(html);
+  if (sources.length < 5) {
+    throw new Error(`360 news returned 0 results (only ${sources.length}, below 5 threshold - invalid response)`);
+  }
   return { sources: uniqueSources(sources, maxResults ?? 10), truncated: false };
 }

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractSo360Web, extractSo360Image, routeEngines, normalizeDisabledEngines, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
+import { extractSo360Web, extractSo360Image, extractSo360News, classifyFailure, routeEngines, normalizeDisabledEngines, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fix = (f) => readFileSync(path.join(here, "fixtures", "engines", f), "utf8");
@@ -45,4 +45,18 @@ test("rc.3 so360 image: JSON 通道解析 >=3 项，字段无 undefined", () => 
     assert.ok(s.url && s.title, `字段缺失: ${JSON.stringify(s)}`);
     assert.ok(!Object.values(s).some((v) => v === undefined), "存在 undefined 字段");
   }
+});
+
+test("rc.4 so360 news: 专用选择器后达标 ≥5；稀疏页 <5 → invalid-response", () => {
+  assert.ok(ALL_ENGINES.includes("so360-news"));
+  const sources = extractSo360News(fix("so360-news.html"));
+  assert.ok(sources.length >= 5, `换 news 专用选择器后应 >=5，实际 ${sources.length}`);
+  for (const s of sources) {
+    assert.ok(s.url && !/so\.com\/link/.test(s.url), `新闻应为源站直链: ${s.url}`);
+    assert.ok(s.title, "缺 title");
+  }
+  const sparse = extractSo360News(fix("so360-news-sparse.html"));
+  assert.ok(sparse.length < 5, `稀疏 fixture 应 <5，实际 ${sparse.length}`);
+  const cls = classifyFailure(new Error(`360 news returned 0 results (only ${sparse.length}, below 5 threshold - invalid response)`));
+  assert.equal(cls.class, "invalid-response", `news 稀疏应归 invalid-response，实际 ${cls.class}`);
 });

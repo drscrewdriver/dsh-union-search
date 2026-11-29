@@ -47,6 +47,7 @@ enabledEngines
 engineCooldowns
 extractBySelector
 extractSo360Image
+extractSo360News
 extractSo360Web
 firstTouchGuidance
 formatKeenableRelative
@@ -110,6 +111,7 @@ searchSerply
 searchSo360
 searchSo360Baike
 searchSo360Image
+searchSo360News
 searchStackOverflow
 searchTavily
 searchV2ex

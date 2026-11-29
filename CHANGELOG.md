@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.0-rc.4 (2026-11-30)
+
+**段 1 · rc.4：新增 `searchSo360News`（360 新闻，专用选择器）。**
+
+- news.so.com 是另一套 DOM（非 web 的 res-title/data-mdurl）：结果块 `li.res-list.full-txtnews`/`.pure-txt`，
+  **直链在 li 的 `data-url`（源站）**，标题 `h3.g-title .g-txt-inner`，摘要 `p.summary`。早期用 web 选择器只抽到 2 条（<5），
+  换专用 `extractSo360News` 后实测 news 稳定 ≥10 条，达标准时上线；<5 仍抛被 `classifyFailure` 归 **invalid-response** 的错。
+- 注册：`so360-news` 入 `ALL_ENGINES`（尾，不进 auto 头）+ provider 分发 + `runEngineTest` + 设置卡（中英）。
+- 导出面 **127 → 129**（+`searchSo360News` / +`extractSo360News`），baseline 同 commit 更新。
+- 门禁：build ✓ / typecheck ✓ / test ✓（news fixture 抽 ≥5 + 稀疏 <5→invalid-response）。
+
 ## 0.20.0-rc.3 (2026-11-30)
 
 **段 1 · rc.3：新增 `searchSo360Image`（360 图片，JSON 通道）。**

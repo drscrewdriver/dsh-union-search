@@ -24,6 +24,7 @@ export const METASO_SEARCH_URL = "https://metaso.cn/api/v1/search";
 export const SO360_WEB_URL = "https://www.so.com/s";
 export const SO360_BAIKE_URL = "https://baike.so.com/search/";
 export const SO360_IMAGE_URL = "https://image.so.com/j";
+export const SO360_NEWS_URL = "https://news.so.com/ns";
 // Grok X 搜索：xAI Responses API（与 searchOpenai 同构），仅显式选中时使用
 export const XAI_RESPONSES_URL = "https://api.x.ai/v1/responses";
 export const GROK_DEFAULT_MODEL = "grok-4.2";
