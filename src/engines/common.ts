@@ -71,6 +71,28 @@ export function uniqueSources(sources, limit) {
   return out;
 }
 
+// 段 1 rc.5 国内 bot-wall 判据（R1：按跳转目标域名判而非文案，服务端风控随时可能改文案）。
+// 命中任一签名即视为风控墙，抛出的消息含 "captcha"，classifyFailure 归 bot-wall（60s 冷却）。
+export const DOMESTIC_BOT_WALL_URL = /bioc-static\.cdn\.bcebos\.com|\/pages\/ds_svcp|\/captcha\/|wappass|seccaptcha|\/antip=|risk\/verify/i;
+export const DOMESTIC_BOT_WALL_BODY = /ds_svcp|bioc-static\.cdn\.bcebos\.com|请完成安全验证|安全验证|人机验证|访问验证|百度安全验证|captcha/i;
+// 返回命中的引擎名（"baidu"/"sogou"/"generic"）用于错误文案；未命中返回 null。
+// 主判据是落点 URL，正文签名仅在 baidu/sogou 宿主上作兵底，避免误伤 360 等其它引擎。
+export function detectDomesticBotWall(finalUrl?: string, html?: string): string | null {
+  const u = String(finalUrl ?? "");
+  const host = (/^[a-z]+:\/\/([^/]+)/i.exec(u)?.[1] ?? u).toLowerCase();
+  const isBaidu = /(^|\.)baidu\.com$|bcebos\.com|baidubce/i.test(host) || /baidu/i.test(u);
+  const isSogou = /(^|\.)sogou\.com$/i.test(host) || /sogou/i.test(u);
+  if (DOMESTIC_BOT_WALL_URL.test(u)) {
+    if (/bioc-static\.cdn\.bcebos\.com|\/pages\/ds_svcp|seccaptcha|wappass/i.test(u) || isBaidu) return "baidu";
+    if (/\/captcha\/|\/antip=|risk\/verify/i.test(u) || isSogou) return "sogou";
+    return "generic";
+  }
+  if ((isBaidu || isSogou) && DOMESTIC_BOT_WALL_BODY.test(String(html ?? "").slice(0, 6000))) {
+    return isBaidu ? "baidu" : "sogou";
+  }
+  return null;
+}
+
 export async function fetchHtml(url, signal, acceptLang?) {
   // 单次请求超时 12s，避免挂起被当成 Connection error（0.11.5 起走 ALPN https 基元）
   let result;
@@ -93,9 +115,14 @@ export async function fetchHtml(url, signal, acceptLang?) {
     if (signal?.aborted) throw error;
     throw new Error(`connection error: ${error?.message ?? String(error)}`);
   }
-  const { status, ok, text: html } = result;
+  const { status, ok, text: html, finalUrl } = result;
   if (!ok) {
     throw new Error(`HTTP ${status} from ${url.split("?")[0]}`);
+  }
+  // 段 1 rc.5：国内引擎（百度/搜狗）风控墙——按跟随重定向后的落点域名判，命中即抛 bot-wall。
+  const wall = detectDomesticBotWall(finalUrl ?? url, html);
+  if (wall) {
+    throw new Error(`${wall === "generic" ? "Domestic engine" : wall} is blocked by an anti-bot wall (captcha) - needs browser tier`);
   }
   // DuckDuckGo 反爬验证页检测（HTTP 202 或验证关键字）
   if (status === 202 || /anomaly|captcha|unusual traffic|robot check/i.test(html.slice(0, 4000))) {

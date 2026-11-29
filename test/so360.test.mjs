@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractSo360Web, extractSo360Image, extractSo360News, classifyFailure, routeEngines, normalizeDisabledEngines, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
+import { extractSo360Web, extractSo360Image, extractSo360News, detectDomesticBotWall, classifyFailure, routeEngines, normalizeDisabledEngines, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fix = (f) => readFileSync(path.join(here, "fixtures", "engines", f), "utf8");
@@ -59,4 +59,23 @@ test("rc.4 so360 news: 专用选择器后达标 ≥5；稀疏页 <5 → invalid-
   assert.ok(sparse.length < 5, `稀疏 fixture 应 <5，实际 ${sparse.length}`);
   const cls = classifyFailure(new Error(`360 news returned 0 results (only ${sparse.length}, below 5 threshold - invalid response)`));
   assert.equal(cls.class, "invalid-response", `news 稀疏应归 invalid-response，实际 ${cls.class}`);
+});
+
+test("rc.5 百度 bot-wall: 命中 ds_svcp / bioc-static 跳转目标 → bot-wall 分类", () => {
+  const wallUrl = "https://bioc-static.cdn.bcebos.com/pages/ds_svcp.html?logid=123&backurl=https%3A%2F%2Fwww.baidu.com%2Fs";
+  assert.equal(detectDomesticBotWall(wallUrl, fix("baidu-wall-redirect.html")), "baidu");
+  const cls = classifyFailure(new Error("baidu is blocked by an anti-bot wall (captcha) - needs browser tier"));
+  assert.equal(cls.class, "bot-wall", `百度风控应归 bot-wall，实际 ${cls.class}`);
+});
+
+test("rc.5 搜狗 bot-wall: /captcha/ 跳转目标 或 验证页正文 → bot-wall 分类", () => {
+  assert.equal(detectDomesticBotWall("https://www.sogou.com/captcha/?m=1&antip=web_hd", ""), "sogou");
+  assert.equal(detectDomesticBotWall("https://www.sogou.com/web?query=x", fix("sogou-captcha.html")), "sogou");
+  const cls = classifyFailure(new Error("sogou is blocked by an anti-bot wall (captcha) - needs browser tier"));
+  assert.equal(cls.class, "bot-wall", `搜狗风控应归 bot-wall，实际 ${cls.class}`);
+});
+
+test("rc.5 360 正常页不得被误判为 bot-wall", () => {
+  assert.equal(detectDomesticBotWall("https://www.so.com/s?q=%E6%B7%B1%E5%BA%A6", fix("so360-web.html")), null);
+  assert.equal(detectDomesticBotWall("https://example.com/page", "请您完成安全验证"), null);
 });

@@ -42,6 +42,7 @@ computeTakeoverState
 cutSafe
 decodeEntities
 dedupeSameBilling
+detectDomesticBotWall
 detectSearxngLanguage
 enabledEngines
 engineCooldowns

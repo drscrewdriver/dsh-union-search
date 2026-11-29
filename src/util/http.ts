@@ -75,7 +75,7 @@ export function httpsLikeFetch(
 export async function httpsFetchText(
   url: string | URL,
   { headers = {}, signal, timeoutMs = 12000 }: { headers?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number } = {},
-): Promise<{ status: number; ok: boolean; text: string }> {
+): Promise<{ status: number; ok: boolean; text: string; finalUrl: string }> {
   let current = url instanceof URL ? url : new URL(String(url));
   let res: AlpnFetchResponse;
   for (let hops = 0; ; hops++) {
@@ -87,7 +87,8 @@ export async function httpsFetchText(
     current = new URL(location, current);
   }
   const text = decodeResponseBody(await res.arrayBuffer(), res.headers.get("content-type"));
-  return { status: res.status, ok: res.ok, text };
+  // finalUrl：跟随重定向后的落点（段 1 rc.5 国内 bot-wall 判据按跳转目标域名判，而非文案）
+  return { status: res.status, ok: res.ok, text, finalUrl: current.toString() };
 }
 
 // 0.10.11 响应解码：Content-Type charset → BOM → 前 2KB <meta charset> 扫描 → utf-8 兜底。

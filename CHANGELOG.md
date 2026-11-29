@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.0-rc.5 (2026-11-30)
+
+**段 1 · rc.5：百度/搜狗显式 bot-wall（不再静默把验证页当正文）。**
+
+- **勘误**：本仓 `baidu` 是 keyed API（`qianfan.baidubce.com`），**没有** HTTP `searchBaidu` 免费引擎，故 rc.5
+  不是「改现有 searchBaidu」，而是把 bot-wall 判据**通用化进 fetchHtml**（任何走 HTTP 撞风控墙的引擎都受益，
+  也为段 4 `browser-baidu` 预留正确分类）。
+- `util/http.ts:httpsFetchText` 增返 `finalUrl`（向后兼容，调用点无需改）；`common.ts` 新增
+  `detectDomesticBotWall(finalUrl, html)` 纯判据（按跟随重定向后的落点域名判 `bioc-static`/`ds_svcp`/`/captcha/`/`/antip=`），
+  fetchHtml 命中即抛含 `captcha` 的错 → `classifyFailure` 归 **bot-wall（60s 冷却）**。
+- 导出面 **129 → 130**（+`detectDomesticBotWall`），baseline 同 commit 更新。
+- 门禁：build ✓ / typecheck ✓ / test ✓（喂真实 ds_svcp/搜狗 captcha 落点归 bot-wall；360 正常页不误判）。
+
 ## 0.20.0-rc.4 (2026-11-30)
 
 **段 1 · rc.4：新增 `searchSo360News`（360 新闻，专用选择器）。**
