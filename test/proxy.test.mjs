@@ -236,3 +236,32 @@ test("rc.6 resolvePlatformEgress: 未配 httpsProxy → 全部 null（不挂）�
   assert.deepEqual(resolvePlatformEgress({ httpsProxy: "127.0.0.1:7890", platformEgress: { github: "proxy" } }, "github"), { host: "127.0.0.1", port: 7890 });
   assert.equal(resolvePlatformEgress({ httpsProxy: "127.0.0.1:7890", platformEgress: { wikipedia: "direct" } }, "wikipedia"), null, "显式 direct 赢过默认 proxy");
 });
+
+// ── 0.21.0 收口：出口矩阵可复现（跨引擎/平台一次性断言） ──
+const PROXY_ENGINES = ["ddg", "ddg-lite"];
+const PROXY_PLATFORMS = ["wikipedia", "v2ex", "reddit"];
+const OTHER_PLATFORMS = ["github", "hn", "npm", "stackoverflow", "bilibili", "youtube", "vimeo"];
+
+test("0.21.0 出口矩阵：开 httpsProxy 后，引擎中只有 ddg/ddg-lite 走代理，平台中只有 wiki/v2ex/reddit 走代理", () => {
+  const cfg = { httpsProxy: "127.0.0.1:7890" };
+  for (const e of ALL_ENGINES) {
+    const routed = resolveEgress(cfg, e) !== undefined;
+    assert.equal(routed, PROXY_ENGINES.includes(e), `引擎 ${e} 出口判定应=${PROXY_ENGINES.includes(e) ? "proxy" : "direct"}`);
+  }
+  for (const p of [...PROXY_PLATFORMS, ...OTHER_PLATFORMS]) {
+    const routed = resolvePlatformEgress(cfg, p) !== null;
+    assert.equal(routed, PROXY_PLATFORMS.includes(p), `平台 ${p} 出口判定应=${PROXY_PLATFORMS.includes(p) ? "proxy" : "direct"}`);
+  }
+});
+
+test("0.21.0 出口矩阵：国内硬闸不可越——engineEgress 强标 proxy 也无法把 baidu/so360* 路由到代理（防 ECONNRESET 回归）", () => {
+  const cfg = { httpsProxy: "127.0.0.1:7890", engineEgress: Object.fromEntries(NEVER_PROXY_ENGINES.map((e) => [e, "proxy"])) };
+  for (const e of NEVER_PROXY_ENGINES) {
+    assert.equal(resolveEgress(cfg, e), undefined, `${e} 受硬闸保护，永不走代理`);
+  }
+});
+
+test("0.21.0 出口矩阵：未配 httpsProxy 时全局一律 direct（无残留代理依赖）", () => {
+  for (const e of ALL_ENGINES) assert.equal(resolveEgress({}, e), undefined, `${e} 无 httpsProxy 应直连`);
+  for (const p of PROXY_PLATFORMS) assert.equal(resolvePlatformEgress({}, p), null, `${p} 无 httpsProxy 应直连`);
+});

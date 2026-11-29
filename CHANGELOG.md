@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.0 (2026-11-30)
+
+**段 2 收口 · 外网经代理（出口矩阵）。** 本版本把“开代理即可用的国外主流引擎/平台”接入逐引擎出口路由，与段 1（国内直连）合并成完整出口矩阵。
+
+出口矩阵（`cfg.httpsProxy` 已配时生效；默认全 direct，国内引擎受 `NEVER_PROXY_ENGINES` 硬闸永不为 proxy）：
+
+| 类型 | 走代理（proxy） | 直连（direct） |
+|---|---|---|
+| HTTP 引擎 | `ddg` / `ddg-lite`（DEFAULT_EGRESS） | `bing` / `baidu` / `so360*` / 国内全系 / 付费 API 引擎 |
+| 平台族 | `wikipedia` / `v2ex` / `reddit`（PLATFORM_DEFAULT_EGRESS） | `github` / `hn` / `npm` / `stackoverflow` / `bilibili` |
+| 仅浏览器档 | —（不入 egress 表） | `baike` / `bimage` / `brave` / `ecosia` / `mojeek` / `yandex`（requiresBrowser→段 4） |
+
+新增导出（段 2 累计 132→140）：`httpsViaProxy`（rc.1，undici ProxyAgent 隧道）、`parseProxy`/`resolveEgress`/`NEVER_PROXY_ENGINES`（rc.2）、
+`proxyEgressVerdict`（rc.3）、`DEFAULT_EGRESS`（rc.4）、`PLATFORM_DEFAULT_EGRESS`/`resolvePlatformEgress`（rc.6）；新增桥路由 `proxy-probe`（rc.3）。
+
+关键修复：rc.1 手搭 `tls.connect` 隧道对真实海外站不可靠 → rc.4 改用 undici `ProxyAgent`（静态导入+声明依赖，恢复三文件 bundle 契约）；
+补录段 1 遗留的 so360.test.mjs 漏挂 npm test。
+
+门禁：build ✓ / typecheck ✓ / test **211/211** ✓（+3 条出口矩阵一次性断言）。
+真机验证：wikipedia 经代理 8 条（rc.6）、google 经隧道 200（rc.4）；ddg 因共享出口 IP 反爬现场推至干净出口环境复核。
+
 ## 0.21.0-rc.6 (2026-11-30)
 
 **段 2 · rc.6：平台族出口切换（wikipedia/v2ex/reddit 经代理）。**
