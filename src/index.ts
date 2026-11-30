@@ -43,7 +43,7 @@ import { searchAliyun } from "./engines/keyed/aliyun";
 import { zhihuMcpHeaders, zhihuToSources, searchZhihuGlobal, searchZhihuSite } from "./engines/mcp";
 import { REL_TO_ONE, searchZhipu, searchBocha, searchMetaso } from "./engines/keyed/domestic";
 import { doubaoTimeRange, DOUBAO_ERROR_HINTS, searchDoubao } from "./engines/keyed/doubao";
-import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict } from "./engines/common";
+import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS } from "./engines/common";
 // 段 4（0.24.0）：浏览器 SERP 桥 —— 真浏览器访问搜索引擎并把 DOM 抽成结构体。
 import { browserSearch as browserSearchEngine, listSerpEngines, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, isBrowserProvider, searchBrowserProvider } from "./engines/browser/serp";
 import { OUR_LEGACY_PROVIDER_IDS, classifyPin, computeTakeoverState, rollbackPinnedFields } from "./provider-takeover";
@@ -2815,6 +2815,10 @@ export {
   NEVER_PROXY_ENGINES,
   DEFAULT_EGRESS,
   proxyEgressVerdict,
+  resolveBrowserEgress,
+  NEVER_PROXY_BROWSER_ENGINES,
+  OFFSHORE_BROWSER_ENGINES,
+  DEFAULT_BROWSER_EGRESS,
   REQUIRES_BROWSER_ENGINES,
   requiresBrowser,
   searchKimi,

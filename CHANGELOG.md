@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.23.0-rc.2 (2026-12-01)
+
+**段 5 第二步：浏览器层出口解析 `resolveBrowserEgress`（Phase 2 / task_2.2）。**
+
+### 改动
+
+- `engines/common.ts`：新增
+  - `NEVER_PROXY_BROWSER_ENGINES`（baidu/so360/sogou 三个 `_browser`）—— 硬闸，**优先级高于显式配置**；
+  - `OFFSHORE_BROWSER_ENGINES` / `DEFAULT_BROWSER_EGRESS` —— 四个外网浏览器档默认 `proxy`；
+  - `resolveBrowserEgress(cfg, engine) → { slotKey, proxy, headless }`，优先级链
+    **硬闸 > browserEgress 显式项 > 默认表 > 直连**；代理串在此统一 trim，空白即直连。
+  - `headless` 恒为 `true`：有头只能由 dsh-browser-cdp 的运行时接管进入，不是配置项（同 rc.1 的决策）。
+- `index.ts`：四个新符号进导出面；`test/fixtures/exports-baseline.txt` 同步（154 → 158 项）。
+
+### 为什么与 `resolveEgress` 是两个函数
+
+`resolveEgress` 返回 `{host,port}` 给**本进程**的 CONNECT 隧道（热生效）；
+本函数返回要原样塞给 **Chrome 的 `--proxy-server`**（进程级、冷启动生效）。
+合并不会报错，只会安静地走错出口。
+
+### 门禁
+
+- `npm test` **282/283 → 全绿 283/283**（+6 条 browser-egress 用例）
+- 产物：`dsh-union-search-0.23.0-rc.2.tgz`；`publishConfig.tag` = `next`
+
 ## 0.23.0-rc.1 (2026-12-01)
 
 **段 5 第一步：`browserProxy` / `browserEgress` 两个配置面落地（Phase 2 / task_2.1）。**

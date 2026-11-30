@@ -140,6 +140,43 @@ export function resolveEgress(cfg: any, engine: string): { proxy?: { host: strin
   return proxy ? { proxy } : undefined;
 }
 
+// ---- 段 5 · rc.2（egress Phase 2 / task_2.2）：浏览器层出口 ----
+//
+// 为什么与上面的 resolveEgress 分开：那个返回 {host,port}，交给**本进程**的 CONNECT 隧道
+// （改完即热生效）；这里返回要原样塞给 **Chrome 的 --proxy-server**（进程级、冷启动生效）。
+// 两个合并不会报错，只会安静地走错出口——这是最难查的一类问题。
+//
+// 槽粒度锁死 'direct' | 'proxy'：--proxy-server 是进程级参数，同一出口的引擎复用同一个槽，
+// 换出口就换槽（dsh-browser-cdp 1.20.0 的实例池按槽复用/杀旧建新）。
+export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser"];
+/** 外网浏览器档：默认走代理，落 'proxy' 槽。 */
+export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser"];
+/** 浏览器层出口默认表（用户 browserEgress 显式项优先）。 */
+export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
+  brave_browser: "proxy",
+  ecosia_browser: "proxy",
+  mojeek_browser: "proxy",
+  yandex_browser: "proxy",
+};
+/**
+ * 解析某引擎的浏览器出口：{slotKey, proxy, headless}。
+ *
+ * 优先级：硬闸（国内三家）> browserEgress 显式项 > DEFAULT_BROWSER_EGRESS > 直连。
+ * headless 恒为 true —— 有头不是配置项，而是撞墙后的运行时接管
+ * （dsh-browser-cdp 的 escalateQuickSearchChromeToHeaded），所以这里不返回可配置的 headless。
+ * 硬闸高于显式配置：国内引擎被误标 proxy 也不会生效（与 NEVER_PROXY_ENGINES 同构）。
+ */
+export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: string; proxy: string; headless: boolean } {
+  const id = String(engine ?? "").trim().toLowerCase();
+  if (NEVER_PROXY_BROWSER_ENGINES.includes(id)) return { slotKey: "direct", proxy: "", headless: true };
+  const table = cfg?.browserEgress;
+  const explicit = table && typeof table === "object" && id in table ? String(table[id]) : undefined;
+  const mode = explicit ?? String(DEFAULT_BROWSER_EGRESS[id] ?? "direct");
+  const raw = typeof cfg?.browserProxy === "string" ? cfg.browserProxy.trim() : "";
+  if (mode !== "proxy" || raw === "") return { slotKey: "direct", proxy: "", headless: true };
+  return { slotKey: "proxy", proxy: raw, headless: true };
+}
+
 // 段 2 rc.3：代理健康三态判定。probes=[{url,directOk,proxyOk}] → 汇总哪些端点直连可达/代理可达。
 // state：both / direct-only / proxy-only / none（都不达）。
 export function proxyEgressVerdict(probes: { url: string; directOk: boolean; proxyOk: boolean }[]): { state: string; direct: string[]; proxy: string[] } {
