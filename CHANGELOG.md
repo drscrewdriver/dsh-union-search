@@ -1,5 +1,149 @@
 # Changelog
 
+# Changelog
+
+## 0.22.0-rc.3 (2026-11-30)
+
+**消费端适配 dsh-browser-cdp 1.17.0（browser-cdp-hardening 计划 Phase 2）。**
+
+- `detectDomesticBotWall` 双路径：transport 带回 `humanCheck`（1.17.0 起页面上下文探测）**优先采信**；字段缺失（≤1.16.0 老 transport）退回关键词匹配。DOM/JS 特征页面内判定比关键词准，验证码壳再也不会漏报。
+- bot-wall 失败文案纠偏（R7）："solve it in the agent browser window" → **"solve it in the ego-LITE browser window (the plain-Chrome window WITHOUT a space button, NOT your ego app)"** 并附 SERP URL——用户不再被引去 ego app 找一个根本不存在的 tab。
+- SERP 请求带 `headers.referer = 引擎首页`（transport 白名单头），降低无来源直跳的风控特征。
+- 截断 notes 中文化显性化："HTML 截断……结果可能不全（结果数偏少不代表该引擎无更多结果）"。
+- 测试 +6（humanCheck 双路径×3 / 文案×1 / referer×1 / 截断×1），全量 **262/262**。
+
+门禁：build ✓ / typecheck host+client ✓ / 262 tests ✓。
+
+## 0.22.0-rc.2 (2026-11-30)
+
+**段 4 · rc.2：浏览器通道从「桥路由」升级为「正式搜索源」。**
+
+rc.1 只做到「curl 能调通」——`browserSearch` 是个桥路由，`advanced_search` / `auto` /
+回退链完全用不到它。本 rc 把它接进引擎注册表。
+
+### 命名：`<engine>_browser`（下划线后缀）
+
+段 4 计划里写的是 `browser-baidu` 连字符，但仓库已有 `zhihu_global` / `zhihu_site`
+下划线家族；混用会出现两派命名。**统一采用 `_browser` 后缀**（用户拍板）。
+
+| id | 与现有引擎的关系 |
+|---|---|
+| `baidu_browser` | 与 keyed `baidu` **并存**：后者是百度官方 API（需 `BAIDU_API_KEY`），本项是**免 key 浏览器通路** |
+| `so360_browser` | 与免 key `so360` 并存；360 HTTP 直连已稳定，本项属冗余通道 |
+| `sogou_browser` | 新增（搜狗此前无任何可用通道） |
+
+### 关键事实：这是百度唯一的免 key 通路
+
+`src/engines/keyed/baidu.ts` 开头即 `if (!apiKey) throw new Error("Baidu search requires BAIDU_API_KEY")`。
+也就是说现有 33 个引擎里，**不配 key 的百度根本不可用**。`baidu_browser` 填的是这个空洞，
+不是「又多一个引擎」。
+
+### 回退链策略（本次改动的真正风险点）
+
+`routeEngines` 的 `remaining` 分支会把 `ALL_ENGINES` 中**所有未禁用引擎**追加进链——
+注册进 `ALL_ENGINES` 就等于「允许自动调用」。因此必须区分：
+
+| 引擎 | 进默认回退链 | 理由 |
+|---|---|---|
+| `baidu_browser` | ✅ 是（排在 keyed `baidu` 之后） | 百度唯一免 key 通路，有 key 时仍优先官方 API |
+| `so360_browser` | ❌ 显式专用 | 360 HTTP 直连已免 key 稳定，浏览器通道每跑一次多花一次真浏览器加载 |
+| `sogou_browser` | ❌ 显式专用 | 真机 4/4 触发图片点选验证码，自动调用只会制造失败 + 60s 冷却 |
+
+后两者加入 `EXPLICIT_ONLY_ENGINES`，仍可显式点名（人工过完验证码后想直连时有用）。
+
+### 新增导出（149→154）
+
+`searchBrowserProvider`、`isBrowserProvider`、`BROWSER_PROVIDER_IDS`、
+`BROWSER_EXPLICIT_ONLY`、`BROWSER_FALLBACK_ENGINES`。
+
+`searchBrowserProvider` 与 `browserSearch` **是两个层次，刻意不合并**：
+后者是桥路由的完整诊断形状（带 `allCount`/`kindCounts`/`notes`，失败分四种 code）；
+前者是 provider 形状，**失败一律 throw**——provider 链靠异常跑
+`classifyFailure` → bot-wall 冷却 / fallback 换引擎，返回空数组会被当成「这个引擎没结果」
+而静默继续，正是 M4 要防的失败模式。
+
+### 接入点（8 处）
+
+- `route.ts`：`BROWSER_TIER_ENGINES` 常量、`ALL_ENGINES`、`FREE_ENGINES`、
+  `EXPLICIT_ONLY_ENGINES`、`DEFAULT_FALLBACK_ORDER`
+- `index.ts`：provider dispatch 分支、`runEngineTest` switch 分支、import/export
+- `client/ui.ts`：设置页三条引擎卡片（含搜狗验证码警告）
+
+### 门禁
+
+build ✓ / typecheck（host + client）✓ / test **256/256** ✓（+14 `browser-provider` 单测）。
+导出面基线 149→154。
+
+关键回归是**路由语义**而不是抽取正确性——`browser-provider.test.mjs` 里用真
+`routeEngines()` 跑中英文查询，断言两个显式专用引擎绝不出现在自动链里。
+这类错误「跑通测试」是看不出来的。
+
+## 0.22.0-rc.1 (2026-11-30)
+
+**段 4 MVP · 浏览器 SERP 桥（把「模拟人在浏览器里搜」接成可调用链路）。**
+
+真机验证的问题：国内搜索引擎的 HTTP 直连会撞风控墙（搜狗 4/4 次触发图片点选验证码），
+而 `dsh-browser-cdp` 提供的 `browser-fetch` 能借用户已登录的浏览器渲染真实页面。
+本版本把这条通道接到 union-search，并把 SERP DOM 直接抽成结构体。
+
+### 关键修复（这是 MVP 能跑起来的前提）
+
+`browser-fetch` 服务此前**读不到**：`getBrowserFetch` 用 `ctx.get("browser-fetch")`，
+但 `ctx.get` 走 cordis Proxy 的「未注入即抛」陷阱——本插件 `inject` 只有 `web`，
+调用必然抛错被 `catch` 吞成 `null`，整条浏览器升级档 / SERP 桥是死代码。
+改用 `fence.ts` 里 0.19.1 就写好的 `readService`（`ctx.reflect.get` 优先，再退回 `get`），
+并把它从 `registerFetchProvider` 的 `if` 块提升到 `apply` 作用域供桥路由共用。
+—— 与 0.19.1 修 `connection` 服务是同一个坑，第二次踩。
+
+### 新增
+
+- `src/engines/browser/serp.ts`：单引擎 SERP 抓取 + 抽取 + 判定一条龙。
+  - `browserSearch(svc, {engine, query, page, maxResults, includeKinds})`：主入口。
+    返回 `{ok:true,value:{sources, allCount, visibleCount, kindCounts, finalUrl, ...}}`；
+    失败分四种明确码：`bot-wall`（验证码）/ `empty-serp`（选择器 0 命中）/ `fetch-failed` /
+    `browser-unavailable`。**验证码绝不返回空数组**——空数组会让人误判成「引擎没结果」。
+  - 已支持引擎：`baidu`（`#content_left .c-container` + 容器 `[mu]`）、
+    `so360`（`li.res-list` + `a[data-mdurl]`）、`sogou`（`.vrwrap` + `.r-sech[data-url]`）。
+  - `UNSUPPORTED_SERP_ENGINES = ["toutiao","quark"]`：已知但未实现（头条真链是
+    `search/jump?url=` 嵌套需二次解码；夸克 `[class*=card]` 选择器过宽且撞 `punish` 风控）。
+    写进代码而不是只写文档，避免下次重新踩。
+- 桥路由 `POST ${BRIDGE_PREFIX}/browser-search` 与 `GET ${BRIDGE_PREFIX}/browser-search-probe`。
+- 新导出（段 4 累计 145→149）：`browserSearch`、`listSerpEngines`、`SERP_ENGINES`、
+  `UNSUPPORTED_SERP_ENGINES`。
+
+### 真机发现的缺陷（已修）
+
+百度 `new_baikan_index` 卡落在 `nourl.ubs.baidu.com`——**没有可点真链的百科占位卡**。
+早期 `classifyBaidu` 按 tpl 先判 → 被标成 `baike` 混进默认呈现层。
+修法：**URL 可点性优先于 tpl**，无真链的一律 `aggregate`（数据层保留、呈现层默认隐藏）。
+真机复测：`kindCounts {baike:2, aggregate:3, web:5}`，默认呈现层 5 条干净 web 结果。
+
+### 真机验证（ego 浏览器，非 fixture）
+
+百度 `DeepSeek Harness` 实测：11 个 `.c-container`，10 个带 `[mu]`（第 11 个是无 tpl 无 mu
+的广告位，被自然丢弃），**零验证码**。
+
+| 判据 | 结果 |
+|---|---|
+| M1 sources[] 带 url/title | ✓ 10/10 |
+| M2 零跳转壳（无 `baidu.com/link`） | ✓ |
+| M3 真机 ≥5 条 | ✓ 10 条 |
+| M4 验证码页报明确错误 | ✓ `bot-wall` |
+| M5 一条命令可观测 | ✓ `node test/live-baidu.mjs` |
+
+真机 HTML 存为 `test/fixtures/baidu-serp-live.html`（1.4 MB）+ golden，进入常驻回归。
+
+### 门禁
+
+build ✓ / typecheck ✓ / test **242/242** ✓（+14 `browser-serp` 单测，含上面那条缺陷回归）。
+桥路由 13→15：`test/fence.test.mjs` 的路由计数与「全部经闸门」用例同步更新。
+导出面基线 145→149。
+
+### 已知未做（下一 rc）
+
+cdp 的 `humanCheck` 状态位、设置页开关、`toutiao`/`quark` 支持、垂类参数（`vertical`）、
+回退链与冷却。本 rc 只保证「单引擎单请求能出结构体」。
+
 ## 0.21.0 (2026-11-30)
 
 **段 2 收口 · 外网经代理（出口矩阵）。** 本版本把“开代理即可用的国外主流引擎/平台”接入逐引擎出口路由，与段 1（国内直连）合并成完整出口矩阵。

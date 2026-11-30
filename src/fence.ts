@@ -71,7 +71,7 @@ export function fenceMode(admission: HostAdmission, restrictLoopback: boolean): 
  * `ctx.reflect.get(name)` 是 cordis 提供的「不需要 inject 声明」的读取口，用它优先；
  * 老版 cordis 没有 reflect 时再退回 `get`（至少被 inject 过的宿主仍可用）。
  */
-function readService(ctx, name) {
+export function readService(ctx, name) {
   try {
     const reflect = ctx?.reflect;
     if (reflect !== undefined && reflect !== null && typeof reflect.get === "function") {

@@ -1,0 +1,318 @@
+[
+  {
+    "engine": "ddg",
+    "query": "DeepSeek Harness",
+    "ms": 39057,
+    "ok": false,
+    "error": "connection error: aborted"
+  },
+  {
+    "engine": "ddg",
+    "query": "2026 春节",
+    "ms": 39056,
+    "ok": false,
+    "error": "connection error: aborted"
+  },
+  {
+    "engine": "ddg-lite",
+    "query": "DeepSeek Harness",
+    "ms": 39051,
+    "ok": false,
+    "error": "connection error: aborted"
+  },
+  {
+    "engine": "ddg-lite",
+    "query": "2026 春节",
+    "ms": 39044,
+    "ok": false,
+    "error": "connection error: aborted"
+  },
+  {
+    "engine": "bing",
+    "query": "DeepSeek Harness",
+    "ms": 507,
+    "ok": true,
+    "n": 6,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 0,
+    "sample": [
+      {
+        "u": "https://www.deepseek.com/en/harness/",
+        "t": "DeepSeek Harness | Explore the limits of intellige",
+        "p": ""
+      },
+      {
+        "u": "https://www.deepseek.com/harness/",
+        "t": "DeepSeek Harness | Explore the limits of intellige",
+        "p": ""
+      },
+      {
+        "u": "https://github.com/deepseek-ai/deepseek-harness",
+        "t": "GitHub - deepseek -ai/ deepseek-harness : DeepSeek",
+        "p": ""
+      }
+    ]
+  },
+  {
+    "engine": "bing",
+    "query": "2026 春节",
+    "ms": 223,
+    "ok": true,
+    "n": 6,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 0,
+    "sample": [
+      {
+        "u": "https://zhuanlan.zhihu.com/p/1969105221952181935",
+        "t": "春节 假期共9天！ 2026 年放假安排公布 - 知乎",
+        "p": ""
+      },
+      {
+        "u": "https://its.holiday/zh/cn/2026/holiday/spring-festival",
+        "t": "2026春节 放假：2月15日至23日连休9天",
+        "p": ""
+      },
+      {
+        "u": "https://www.gov.cn/zhengce/content/202511/content_7047090.htm",
+        "t": "国务院办公厅关于 2026 年部分节假日安排的通知_其他_中国 ...",
+        "p": ""
+      }
+    ]
+  },
+  {
+    "engine": "searxng",
+    "query": "DeepSeek Harness",
+    "ms": 40336,
+    "ok": false,
+    "error": "all SearXNG instances failed: https://opnxng.com: This operation was aborted, https://priv.au: This operation was aborted, https://searx.be: This operation was aborted, https://searx.tiekoetter.com: fetch failed, https://search.inetol.net: This operation was aborted, https://paulgo.io: This operatio"
+  },
+  {
+    "engine": "searxng",
+    "query": "2026 春节",
+    "ms": 40279,
+    "ok": false,
+    "error": "all SearXNG instances failed: https://opnxng.com: This operation was aborted, https://priv.au: This operation was aborted, https://searx.be: This operation was aborted, https://searx.tiekoetter.com: fetch failed, https://search.inetol.net: This operation was aborted, https://paulgo.io: This operatio"
+  },
+  {
+    "engine": "anysearch",
+    "query": "DeepSeek Harness",
+    "ms": 1302,
+    "ok": true,
+    "n": 6,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 0,
+    "sample": [
+      {
+        "u": "https://www.deepseek.com/en/harness/",
+        "t": "DeepSeek Harness | Explore the limits of intellige",
+        "p": ""
+      },
+      {
+        "u": "https://github.com/deepseek-ai/deepseek-harness",
+        "t": "DeepSeek Harness: Everything is a Plugin.",
+        "p": ""
+      },
+      {
+        "u": "https://www.reddit.com/r/DeepSeek/comments/1vnpt5n/my_first_impressions_of_deepseek_harnes",
+        "t": "My First Impressions of Deepseek Harness",
+        "p": ""
+      }
+    ]
+  },
+  {
+    "engine": "anysearch",
+    "query": "2026 春节",
+    "ms": 1788,
+    "ok": true,
+    "n": 6,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 0,
+    "sample": [
+      {
+        "u": "https://www.beijing.gov.cn/ywdt/yaowen/202511/t20251104_4258911.html",
+        "t": "2026年春节腊月廿八放假休9天！清明、端午、中秋不调休！2026年放假日历来了",
+        "p": ""
+      },
+      {
+        "u": "https://www.eoffcn.com/kszx/detail/1863114.html",
+        "t": "2026年春节是几月几日",
+        "p": ""
+      },
+      {
+        "u": "https://baike.baidu.com/item/2026%E5%B9%B4/9536516",
+        "t": "2026年",
+        "p": ""
+      }
+    ]
+  },
+  {
+    "engine": "so360",
+    "query": "DeepSeek Harness",
+    "ms": 3820,
+    "ok": false,
+    "error": "DuckDuckGo is rate-limited right now (anti-bot challenge, usually temporary) - Bing works"
+  },
+  {
+    "engine": "so360",
+    "query": "2026 春节",
+    "ms": 4480,
+    "ok": false,
+    "error": "DuckDuckGo is rate-limited right now (anti-bot challenge, usually temporary) - Bing works"
+  },
+  {
+    "engine": "so360-baike",
+    "query": "DeepSeek Harness",
+    "ms": 930,
+    "ok": true,
+    "n": 6,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 6,
+    "sample": [
+      {
+        "u": "https://baike.so.com/doc/30562644-32450128.html",
+        "t": "方浩明_360百科",
+        "p": "2026-04-15"
+      },
+      {
+        "u": "https://baike.so.com/doc/30562112-32449532.html",
+        "t": "养龙虾_360百科",
+        "p": "2026-04-02"
+      },
+      {
+        "u": "https://baike.so.com/doc/1932742-2044732.html",
+        "t": "深圳大学_360百科",
+        "p": "2026-05-15"
+      }
+    ]
+  },
+  {
+    "engine": "so360-baike",
+    "query": "2026 春节",
+    "ms": 963,
+    "ok": true,
+    "n": 6,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 6,
+    "sample": [
+      {
+        "u": "https://baike.so.com/doc/30561774-32449172.html",
+        "t": "天马巡春春满东方·2026东方卫视春节晚会_360百科",
+        "p": "2026-03-27"
+      },
+      {
+        "u": "https://baike.so.com/doc/30558381-32445448.html",
+        "t": "2026年春节档_360百科",
+        "p": "2026-07-06"
+      },
+      {
+        "u": "https://baike.so.com/doc/2671883-2821515.html",
+        "t": "2026年(年份)_360百科",
+        "p": "2026-07-07"
+      }
+    ]
+  },
+  {
+    "engine": "so360-image",
+    "query": "DeepSeek Harness",
+    "ms": 553,
+    "ok": true,
+    "n": 1,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 0,
+    "sample": [
+      {
+        "u": "https://finance.sina.com.cn/tech/roll/2026-08-16/doc-ininnqpr1534828.shtml",
+        "t": "实测DeepSeek Harness:梁文锋把智能体拼成乐高",
+        "p": ""
+      }
+    ]
+  },
+  {
+    "engine": "so360-image",
+    "query": "2026 春节",
+    "ms": 438,
+    "ok": true,
+    "n": 4,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 0,
+    "sample": [
+      {
+        "u": "http://baijiahao.baidu.com/s?id=1853639017932750589&wfr=spider&for=pc",
+        "t": "2026年春节真少见,初一正好进七九,咱羽绒服今年要失宠了?",
+        "p": ""
+      },
+      {
+        "u": "http://baijiahao.baidu.com/s?id=1823206287726968110&wfr=spider&for=pc",
+        "t": "2026年春节连休9天,腊月二十八至正月初七",
+        "p": ""
+      },
+      {
+        "u": "http://weibo.com/5623185245/Ql0Ck4hWg",
+        "t": "2026马年春节手机宣传海报",
+        "p": ""
+      }
+    ]
+  },
+  {
+    "engine": "so360-news",
+    "query": "DeepSeek Harness",
+    "ms": 522,
+    "ok": true,
+    "n": 6,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 2,
+    "sample": [
+      {
+        "u": "https://www.woshipm.com/ai/6502222.html",
+        "t": "DeepSeek Harness 最夯玩法,让你做DIY Agent达人",
+        "p": ""
+      },
+      {
+        "u": "http://www.gongkong.com/article/202611/Deepseek-Harness",
+        "t": "Deepseek Harness 配置西门子博途MCP",
+        "p": ""
+      },
+      {
+        "u": "https://www.163.com/dy/article/LCMPPC0M0556KHRQ.html",
+        "t": "厦大文科生开发 DeepSeek Harness 爆款插件,不到一个月下载超33万次!",
+        "p": ""
+      }
+    ]
+  },
+  {
+    "engine": "so360-news",
+    "query": "2026 春节",
+    "ms": 335,
+    "ok": true,
+    "n": 6,
+    "noTitle": 0,
+    "noSnippet": 0,
+    "dates": 6,
+    "sample": [
+      {
+        "u": "https://scnews.newssc.org/system/20261122/001656317.html",
+        "t": "\"年味美姑·回家 过年 \"--感受美姑县 2026年 彝历 新年 独特魅力",
+        "p": "2026-11-23"
+      },
+      {
+        "u": "https://dg.bendibao.com/dgzffw/20261120/183844.shtm",
+        "t": "东莞 2026年春节 企业新招用员工一次性新增就业补贴咨询电话",
+        "p": "2026-11-20"
+      },
+      {
+        "u": "http://sh.bendibao.com/xiuxian/20261119/310496.shtm",
+        "t": "2026年 12月31日上海音乐厅 新年 音乐会时间+票价+购票入口",
+        "p": "2026-11-19"
+      }
+    ]
+  }
+]

@@ -1,6 +1,9 @@
 ALL_ENGINES
 ANYSEARCH_URL
 BING_URL
+BROWSER_EXPLICIT_ONLY
+BROWSER_FALLBACK_ENGINES
+BROWSER_PROVIDER_IDS
 COOLDOWN_SESSION_MS
 Config
 DDG_HTML_URL
@@ -25,11 +28,13 @@ PLATFORMS
 PLATFORM_DEFAULT_EGRESS
 REQUIRES_BROWSER_ENGINES
 SEARXNG_INSTANCES
+SERP_ENGINES
 TAVILY_URL
 TIME_ENGINES
 TIME_RANGES
 TOOL_TOPICS
 UNION_SEARCH_NS
+UNSUPPORTED_SERP_ENGINES
 ZHIHU_MCP_URL
 absolutizeRelativeLinks
 advanceFetch
@@ -38,6 +43,7 @@ apply
 approximateTimeRange
 assertFetchTargetAllowed
 assertSchemasterySupportsVolatile
+browserSearch
 browserUpgradeNeeded
 classifyFailure
 classifyPin
@@ -51,6 +57,7 @@ detectSearxngLanguage
 enabledEngines
 engineCooldowns
 extractBySelector
+extractRows
 extractSo360Image
 extractSo360News
 extractSo360Web
@@ -64,8 +71,12 @@ httpsFetchText
 httpsLikeFetch
 httpsViaProxy
 inject
+isBrowserProvider
 isPrivateHost
 isPrivateIpCase
+isSelfHostUrl
+isUsableResultUrl
+listSerpEngines
 looksRelevant
 matchCookieEntry
 name
@@ -93,6 +104,7 @@ searchBaidu
 searchBilibili
 searchBing
 searchBingVideos
+searchBrowserProvider
 searchClaude
 searchDdgHtml
 searchDdgLite
@@ -134,7 +146,9 @@ searchZhihuGlobal
 searchZhihuSite
 searxngFailureHint
 searxngLanguage
+selectForPresentation
 smartTruncate
+splitByPresentation
 stripBoundaryTags
 verifyInstalledVersion
 wrapUntrustedBlock

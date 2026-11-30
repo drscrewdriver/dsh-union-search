@@ -1,0 +1,1324 @@
+
+> dsh-union-search@0.21.0 pretest
+> pnpm run build
+
+$ pnpm run build:host
+$ tsdown
+ℹ tsdown v0.23.7 powered by rolldown v1.3.4
+ℹ config file: E:\test\rewrite-agently\mine-dsh-plugins\dsh-union-search\tsdown.config.ts 
+ℹ [dsh-union-search] entry: src/index.ts
+ℹ [dsh-union-search] target: es2024
+
+ WARN  `external` is deprecated. Use `deps.neverBundle` instead.
+
+ℹ [dsh-union-search/mcp_adapter] entry: src/mcp_adapter.ts
+ℹ [dsh-union-search/mcp_adapter] target: es2024
+ℹ [dsh-union-search/client] entry: src/client/index.ts
+ℹ [dsh-union-search/client] target: es2020
+
+ WARN  `external` is deprecated. Use `deps.neverBundle` instead.
+
+ℹ [dsh-union-search/restore] entry: src/cli/restore.ts
+ℹ [dsh-union-search/restore] target: es2022
+ℹ [dsh-union-search/server] entry: src/cli/server.ts
+ℹ [dsh-union-search/server] target: es2022
+ℹ Build start
+
+ WARN  [dsh-union-search/client] The `cjs` format always targets Node.js, so `platform: 'browser'` is ignored for it.
+Use `platform: 'neutral'` if the code isn't browser-only, or set `inputOptions: { platform: 'browser' }` to build CJS for the browser anyway.
+
+ℹ [dsh-union-search/restore] [ESM] bin\restore.js  3.18 kB │ gzip: 1.36 kB
+ℹ [dsh-union-search/restore] [ESM] 1 files, total: 3.18 kB
+ℹ [dsh-union-search/mcp_adapter] [ESM] lib\mcp_adapter.js  6.14 kB │ gzip: 2.62 kB
+ℹ [dsh-union-search/mcp_adapter] [ESM] 1 files, total: 6.14 kB
+ℹ [dsh-union-search/server] [ESM] tools\server.mjs  2.81 kB │ gzip: 1.19 kB
+ℹ [dsh-union-search/server] [ESM] 1 files, total: 2.81 kB
+✔ [dsh-union-search/mcp_adapter] Build complete in 83ms
+✔ [dsh-union-search/restore] Build complete in 83ms
+✔ [dsh-union-search/server] Build complete in 83ms
+ℹ [dsh-union-search/client] [CJS] lib\client.js  155.26 kB │ gzip: 40.33 kB
+ℹ [dsh-union-search/client] [CJS] 1 files, total: 155.26 kB
+✔ [dsh-union-search/client] Build complete in 84ms
+ℹ [dsh-union-search] [ESM] lib\index.js  272.16 kB │ gzip: 65.64 kB
+ℹ [dsh-union-search] [ESM] 1 files, total: 272.16 kB
+✔ [dsh-union-search] Build complete in 85ms
+
+> dsh-union-search@0.21.0 test
+> node --test test/md.test.mjs test/egress.test.mjs test/relevance.test.mjs test/upgrade.test.mjs test/alpn.test.mjs test/restore.test.mjs test/fetch-provider.test.mjs test/browser-tier.test.mjs test/deepseek-tools.test.mjs test/restore-auto.test.mjs test/credentials.test.mjs test/tool-face.test.mjs test/notes-channel.test.mjs test/fence.test.mjs test/export-surface.test.mjs test/client-smoke.test.mjs test/so360.test.mjs test/proxy.test.mjs
+
+TAP version 13
+# Subtest: alpnHttpsAgent 显式声明 ALPN http/1.1 且 keepAlive
+ok 1 - alpnHttpsAgent 显式声明 ALPN http/1.1 且 keepAlive
+  ---
+  duration_ms: 3.1436
+  type: 'test'
+  ...
+# Subtest: httpsFetchText: gzip 响应自动解压 + charset 解码
+ok 2 - httpsFetchText: gzip 响应自动解压 + charset 解码
+  ---
+  duration_ms: 29.4314
+  type: 'test'
+  ...
+# Subtest: httpsFetchText: raw deflate 回包兼容（inflate 失败落 inflateRaw）
+ok 3 - httpsFetchText: raw deflate 回包兼容（inflate 失败落 inflateRaw）
+  ---
+  duration_ms: 8.4355
+  type: 'test'
+  ...
+# Subtest: httpsFetchText: 跟随 302 链到终点；超 5 跳报错
+ok 4 - httpsFetchText: 跟随 302 链到终点；超 5 跳报错
+  ---
+  duration_ms: 15.8144
+  type: 'test'
+  ...
+# Subtest: httpsLikeFetch: 非 2xx 不 throw，状态透传给调用方判定
+ok 5 - httpsLikeFetch: 非 2xx 不 throw，状态透传给调用方判定
+  ---
+  duration_ms: 4.2496
+  type: 'test'
+  ...
+# Subtest: httpsLikeFetch: 外部 signal 已 abort 时立即失败
+ok 6 - httpsLikeFetch: 外部 signal 已 abort 时立即失败
+  ---
+  duration_ms: 3014.0699
+  type: 'test'
+  ...
+# Subtest: hostInAllowlist: 空表全放行（总开关在调用方）
+ok 7 - hostInAllowlist: 空表全放行（总开关在调用方）
+  ---
+  duration_ms: 1.085
+  type: 'test'
+  ...
+# Subtest: hostInAllowlist: 全名与子域命中，无关域不命中
+ok 8 - hostInAllowlist: 全名与子域命中，无关域不命中
+  ---
+  duration_ms: 0.2294
+  type: 'test'
+  ...
+# Subtest: browserUpgradeNeeded: 登录墙/反爬/挑战页错误触发升级
+ok 9 - browserUpgradeNeeded: 登录墙/反爬/挑战页错误触发升级
+  ---
+  duration_ms: 0.3608
+  type: 'test'
+  ...
+# Subtest: browserUpgradeNeeded: 网络错/5xx/超时不升级（浏览器帮助有限且贵）
+ok 10 - browserUpgradeNeeded: 网络错/5xx/超时不升级（浏览器帮助有限且贵）
+  ---
+  duration_ms: 0.1645
+  type: 'test'
+  ...
+# Subtest: browserUpgradeNeeded: 成功结果按 note 特征判定
+ok 11 - browserUpgradeNeeded: 成功结果按 note 特征判定
+  ---
+  duration_ms: 0.3753
+  type: 'test'
+  ...
+# Subtest: provider 关闭态零行为：browserFetchTier=false 时判据不参与（形状断言）
+ok 12 - provider 关闭态零行为：browserFetchTier=false 时判据不参与（形状断言）
+  ---
+  duration_ms: 0.1743
+  type: 'test'
+  ...
+# Subtest: client bundle registers under package name via __ModuleLoader__
+ok 13 - client bundle registers under package name via __ModuleLoader__
+  ---
+  duration_ms: 4.0684
+  type: 'test'
+  ...
+# Subtest: client factory exports only apply/inject; inject shape stable
+ok 14 - client factory exports only apply/inject; inject shape stable
+  ---
+  duration_ms: 26.4842
+  type: 'test'
+  ...
+# Subtest: apply(ctx) executes under universal stub and injects card + guide CSS
+ok 15 - apply(ctx) executes under universal stub and injects card + guide CSS
+  ---
+  duration_ms: 3.0012
+  type: 'test'
+  ...
+# Subtest: parseCookieMap: 空串与纯注释返回空表
+ok 16 - parseCookieMap: 空串与纯注释返回空表
+  ---
+  duration_ms: 1.6081
+  type: 'test'
+  ...
+# Subtest: parseCookieMap: 行式解析,值含 = 与分号无歧义
+ok 17 - parseCookieMap: 行式解析,值含 = 与分号无歧义
+  ---
+  duration_ms: 0.4974
+  type: 'test'
+  ...
+# Subtest: parseCookieMap: 坏行(无空白分隔/缺 cookie 值)静默丢弃
+ok 18 - parseCookieMap: 坏行(无空白分隔/缺 cookie 值)静默丢弃
+  ---
+  duration_ms: 0.2221
+  type: 'test'
+  ...
+# Subtest: matchCookieEntry: 精确域 + 子域命中,前缀相似不误命中
+ok 19 - matchCookieEntry: 精确域 + 子域命中,前缀相似不误命中
+  ---
+  duration_ms: 0.2381
+  type: 'test'
+  ...
+# Subtest: advanceFetch: 三配置全生效(UA/Referer/按域 cookie)
+ok 20 - advanceFetch: 三配置全生效(UA/Referer/按域 cookie)
+  ---
+  duration_ms: 58.3708
+  type: 'test'
+  ...
+# Subtest: advanceFetch: 零配置 = 内置行为(无 Referer/无 Cookie)
+ok 21 - advanceFetch: 零配置 = 内置行为(无 Referer/无 Cookie)
+  ---
+  duration_ms: 3.0979
+  type: 'test'
+  ...
+# Subtest: advanceFetch: 非匹配域不带 Cookie 头
+ok 22 - advanceFetch: 非匹配域不带 Cookie 头
+  ---
+  duration_ms: 2.3758
+  type: 'test'
+  ...
+# Subtest: advanceFetch: 跨域重定向 cookie 不外流(localhost → 127.0.0.1)
+ok 23 - advanceFetch: 跨域重定向 cookie 不外流(localhost → 127.0.0.1)
+  ---
+  duration_ms: 4.731
+  type: 'test'
+  ...
+# Subtest: advanceFetch: 跨域重定向后新域 cookie 正常附带
+ok 24 - advanceFetch: 跨域重定向后新域 cookie 正常附带
+  ---
+  duration_ms: 4.2692
+  type: 'test'
+  ...
+# Subtest: resolveDeepSeekToolsEndpoint: 空/非法回落官方默认端点
+ok 25 - resolveDeepSeekToolsEndpoint: 空/非法回落官方默认端点
+  ---
+  duration_ms: 1.395
+  type: 'test'
+  ...
+# Subtest: resolveDeepSeekToolsEndpoint: 完整端点 URL 原样用（/tools/search 与 /v1/search 后缀）
+ok 26 - resolveDeepSeekToolsEndpoint: 完整端点 URL 原样用（/tools/search 与 /v1/search 后缀）
+  ---
+  duration_ms: 0.426
+  type: 'test'
+  ...
+# Subtest: resolveDeepSeekToolsEndpoint: base 自动补全（根/带路径/带 /v1/尾斜杠）
+ok 27 - resolveDeepSeekToolsEndpoint: base 自动补全（根/带路径/带 /v1/尾斜杠）
+  ---
+  duration_ms: 0.2982
+  type: 'test'
+  ...
+# Subtest: 注册点: ALL_ENGINES 含 deepseek-tools，回退链排在 deepseek-official 之前
+ok 28 - 注册点: ALL_ENGINES 含 deepseek-tools，回退链排在 deepseek-official 之前
+  ---
+  duration_ms: 0.2066
+  type: 'test'
+  ...
+# Subtest: dedupeSameBilling: 同族只留先点名的一路，其余进 dedupedSameBilling
+ok 29 - dedupeSameBilling: 同族只留先点名的一路，其余进 dedupedSameBilling
+  ---
+  duration_ms: 0.9936
+  type: 'test'
+  ...
+# Subtest: searchDeepSeekTools: 无 key 抛 requires DEEPSEEK_API_KEY
+ok 30 - searchDeepSeekTools: 无 key 抛 requires DEEPSEEK_API_KEY
+  ---
+  duration_ms: 0.7675
+  type: 'test'
+  ...
+# Subtest: searchDeepSeekTools: max_results 钳制 1-20，端点随 baseUrl 解析
+ok 31 - searchDeepSeekTools: max_results 钳制 1-20，端点随 baseUrl 解析
+  ---
+  duration_ms: 0.895
+  type: 'test'
+  ...
+# Subtest: searchDeepSeekTools: summary 优先于 snippet；score/authority 透传
+ok 32 - searchDeepSeekTools: summary 优先于 snippet；score/authority 透传
+  ---
+  duration_ms: 0.4439
+  type: 'test'
+  ...
+# Subtest: searchDeepSeekTools: date 映射为 publishedAt，缺 url 的行被丢弃
+ok 33 - searchDeepSeekTools: date 映射为 publishedAt，缺 url 的行被丢弃
+  ---
+  duration_ms: 0.5198
+  type: 'test'
+  ...
+# Subtest: searchDeepSeekTools: 401/403 报 key 无效；其余非 2xx 带 status 与 detail 前 200 字
+ok 34 - searchDeepSeekTools: 401/403 报 key 无效；其余非 2xx 带 status 与 detail 前 200 字
+  ---
+  duration_ms: 0.949
+  type: 'test'
+  ...
+# Subtest: searchDeepSeekTools: 网络异常包装原始 message 且带解析后端点
+ok 35 - searchDeepSeekTools: 网络异常包装原始 message 且带解析后端点
+  ---
+  duration_ms: 0.5364
+  type: 'test'
+  ...
+# Subtest: multi_search: 同时点名 deepseek-tools 与 deepseek-official 只发一路，note 列 dedupedSameBilling
+ok 36 - multi_search: 同时点名 deepseek-tools 与 deepseek-official 只发一路，note 列 dedupedSameBilling
+  ---
+  duration_ms: 12.6165
+  type: 'test'
+  ...
+# Subtest: cutSafe: limit 落在代理对中间时回退到高代理前
+ok 37 - cutSafe: limit 落在代理对中间时回退到高代理前
+  ---
+  duration_ms: 1.0634
+  type: 'test'
+  ...
+# Subtest: cutSafe: 不跨界时等价原生截断;短串透传
+ok 38 - cutSafe: 不跨界时等价原生截断;短串透传
+  ---
+  duration_ms: 0.2368
+  type: 'test'
+  ...
+# Subtest: cleanSnippet: 300 上限尾部恰有 emoji 不出孤立代理
+ok 39 - cleanSnippet: 300 上限尾部恰有 emoji 不出孤立代理
+  ---
+  duration_ms: 0.7903
+  type: 'test'
+  ...
+# Subtest: cleanSnippet: 噪声词剔除逻辑不回退(既有行为锚点)
+ok 40 - cleanSnippet: 噪声词剔除逻辑不回退(既有行为锚点)
+  ---
+  duration_ms: 0.4498
+  type: 'test'
+  ...
+# Subtest: smartTruncate: 词边界回退后仍 well-formed(代理对恰在 limit)
+ok 41 - smartTruncate: 词边界回退后仍 well-formed(代理对恰在 limit)
+  ---
+  duration_ms: 0.3855
+  type: 'test'
+  ...
+# Subtest: extractBySelector: fields 500 字切割代理对安全
+ok 42 - extractBySelector: fields 500 字切割代理对安全
+  ---
+  duration_ms: 7.1646
+  type: 'test'
+  ...
+# Subtest: decodeEntities: 星平面十进制实体出正确字符,不再造孤立代理
+ok 43 - decodeEntities: 星平面十进制实体出正确字符,不再造孤立代理
+  ---
+  duration_ms: 0.4508
+  type: 'test'
+  ...
+# Subtest: decodeEntities: 越界与孤立代理区实体丢空,不污染文本
+ok 44 - decodeEntities: 越界与孤立代理区实体丢空,不污染文本
+  ---
+  duration_ms: 0.1824
+  type: 'test'
+  ...
+# Subtest: decodeEntities: 组合场景——实体解码产物再截断仍 well-formed
+ok 45 - decodeEntities: 组合场景——实体解码产物再截断仍 well-formed
+  ---
+  duration_ms: 0.5965
+  type: 'test'
+  ...
+# Subtest: lib/index.js export surface matches baseline (name-for-name)
+ok 46 - lib/index.js export surface matches baseline (name-for-name)
+  ---
+  duration_ms: 798.1339
+  type: 'test'
+  ...
+# Subtest: bridgeRestrictLoopback 热生效：改设置立即改变判定，不重注册
+ok 47 - bridgeRestrictLoopback 热生效：改设置立即改变判定，不重注册
+  ---
+  duration_ms: 5.2188
+  type: 'test'
+  ...
+# Subtest: authorize: loopback request is admitted
+ok 48 - authorize: loopback request is admitted
+  ---
+  duration_ms: 0.4756
+  type: 'test'
+  ...
+# Subtest: authorize: non-loopback request
+ok 49 - authorize: non-loopback request
+  ---
+  duration_ms: 0.4452
+  type: 'test'
+  ...
+# Subtest: authorize+loopback: loopback request is admitted
+ok 50 - authorize+loopback: loopback request is admitted
+  ---
+  duration_ms: 0.5012
+  type: 'test'
+  ...
+# Subtest: authorize+loopback: non-loopback request
+ok 51 - authorize+loopback: non-loopback request
+  ---
+  duration_ms: 0.4839
+  type: 'test'
+  ...
+# Subtest: rejection: loopback request is admitted
+ok 52 - rejection: loopback request is admitted
+  ---
+  duration_ms: 0.41
+  type: 'test'
+  ...
+# Subtest: rejection: non-loopback request
+ok 53 - rejection: non-loopback request
+  ---
+  duration_ms: 0.3901
+  type: 'test'
+  ...
+# Subtest: rejection+loopback: loopback request is admitted
+ok 54 - rejection+loopback: loopback request is admitted
+  ---
+  duration_ms: 0.3518
+  type: 'test'
+  ...
+# Subtest: rejection+loopback: non-loopback request
+ok 55 - rejection+loopback: non-loopback request
+  ---
+  duration_ms: 0.8432
+  type: 'test'
+  ...
+# Subtest: loopback: loopback request is admitted
+ok 56 - loopback: loopback request is admitted
+  ---
+  duration_ms: 0.8264
+  type: 'test'
+  ...
+# Subtest: loopback: non-loopback request
+ok 57 - loopback: non-loopback request
+  ---
+  duration_ms: 0.5545
+  type: 'test'
+  ...
+# Subtest: 宿主无鉴权能力时强制回环，且只 warn 一次
+ok 58 - 宿主无鉴权能力时强制回环，且只 warn 一次
+  ---
+  duration_ms: 0.433
+  type: 'test'
+  ...
+# Subtest: hostAuth=none 且开关为 true 时仍是回环（开关不能关掉安全底线）
+ok 59 - hostAuth=none 且开关为 true 时仍是回环（开关不能关掉安全底线）
+  ---
+  duration_ms: 0.7702
+  type: 'test'
+  ...
+# Subtest: rejection 代次：宿主返回的 401 原样回传，不改成 403
+ok 60 - rejection 代次：宿主返回的 401 原样回传，不改成 403
+  ---
+  duration_ms: 0.4662
+  type: 'test'
+  ...
+# Subtest: connection 探测后被摘除：fail closed 回落到回环
+ok 61 - connection 探测后被摘除：fail closed 回落到回环
+  ---
+  duration_ms: 0.3398
+  type: 'test'
+  ...
+# Subtest: requestRejection 抛错时 fail closed（403，不是放行）
+ok 62 - requestRejection 抛错时 fail closed（403，不是放行）
+  ---
+  duration_ms: 0.3441
+  type: 'test'
+  ...
+# Subtest: 13 条路由全部经闸门（回环 + 非回环逐路对拍）
+ok 63 - 13 条路由全部经闸门（回环 + 非回环逐路对拍）
+  ---
+  duration_ms: 0.9927
+  type: 'test'
+  ...
+# Subtest: 探测只在 apply 期执行一次，不随请求重复
+ok 64 - 探测只在 apply 期执行一次，不随请求重复
+  ---
+  duration_ms: 0.4176
+  type: 'test'
+  ...
+# Subtest: providerTextFrom: extracted 字段表按 - label: value 渲染
+ok 65 - providerTextFrom: extracted 字段表按 - label: value 渲染
+  ---
+  duration_ms: 1.7938
+  type: 'test'
+  ...
+# Subtest: providerTextFrom: markdown 优先于 text；皆空回空串
+ok 66 - providerTextFrom: markdown 优先于 text；皆空回空串
+  ---
+  duration_ms: 0.218
+  type: 'test'
+  ...
+# Subtest: advanceFetch: statusCode 与 finalUrl 随结果透传（重定向链后为终点状态）
+ok 67 - advanceFetch: statusCode 与 finalUrl 随结果透传（重定向链后为终点状态）
+  ---
+  duration_ms: 47.7904
+  type: 'test'
+  ...
+# Subtest: advanceFetch: 非 2xx 抛错由宿主 provider 调用方接收为工具失败
+ok 68 - advanceFetch: 非 2xx 抛错由宿主 provider 调用方接收为工具失败
+  ---
+  duration_ms: 7.4576
+  type: 'test'
+  ...
+# Subtest: golden: backtest-baidu-portal
+ok 69 - golden: backtest-baidu-portal
+  ---
+  duration_ms: 26.2709
+  type: 'test'
+  ...
+# Subtest: golden: backtest-bilibili-portal
+ok 70 - golden: backtest-bilibili-portal
+  ---
+  duration_ms: 5.0946
+  type: 'test'
+  ...
+# Subtest: golden: baseurl-utm-strip
+ok 71 - golden: baseurl-utm-strip
+  ---
+  duration_ms: 21.5506
+  type: 'test'
+  ...
+# Subtest: golden: fix-carousel-keep-2
+ok 72 - golden: fix-carousel-keep-2
+  ---
+  duration_ms: 1.2668
+  type: 'test'
+  ...
+# Subtest: golden: fix-carousel-keep-3
+ok 73 - golden: fix-carousel-keep-3
+  ---
+  duration_ms: 1.4562
+  type: 'test'
+  ...
+# Subtest: golden: fix-carousel-keep
+ok 74 - golden: fix-carousel-keep
+  ---
+  duration_ms: 1.2971
+  type: 'test'
+  ...
+# Subtest: golden: fix-colspan
+ok 75 - golden: fix-colspan
+  ---
+  duration_ms: 2.84
+  type: 'test'
+  ...
+# Subtest: golden: fix-double-h1
+ok 76 - golden: fix-double-h1
+  ---
+  duration_ms: 1.2293
+  type: 'test'
+  ...
+# Subtest: golden: fix-heading-skip
+ok 77 - golden: fix-heading-skip
+  ---
+  duration_ms: 1.7554
+  type: 'test'
+  ...
+# Subtest: golden: fix-mixed-header
+ok 78 - golden: fix-mixed-header
+  ---
+  duration_ms: 1.868
+  type: 'test'
+  ...
+# Subtest: golden: fix-nbsp-zero-width
+ok 79 - golden: fix-nbsp-zero-width
+  ---
+  duration_ms: 3.9499
+  type: 'test'
+  ...
+# Subtest: golden: fix-nested-list-3
+ok 80 - golden: fix-nested-list-3
+  ---
+  duration_ms: 1.1061
+  type: 'test'
+  ...
+# Subtest: golden: fix-nested-list-4
+ok 81 - golden: fix-nested-list-4
+  ---
+  duration_ms: 1.1291
+  type: 'test'
+  ...
+# Subtest: golden: fix-nested-table
+ok 82 - golden: fix-nested-table
+  ---
+  duration_ms: 2.7279
+  type: 'test'
+  ...
+# Subtest: golden: fix-sr-only
+ok 83 - golden: fix-sr-only
+  ---
+  duration_ms: 1.2276
+  type: 'test'
+  ...
+# Subtest: golden: fix-wiki-page
+ok 84 - golden: fix-wiki-page
+  ---
+  duration_ms: 2.5736
+  type: 'test'
+  ...
+# Subtest: golden: guard-blank-trailing
+ok 85 - golden: guard-blank-trailing
+  ---
+  duration_ms: 0.9362
+  type: 'test'
+  ...
+# Subtest: golden: guard-boilerplate-visible
+ok 86 - golden: guard-boilerplate-visible
+  ---
+  duration_ms: 1.1886
+  type: 'test'
+  ...
+# Subtest: golden: guard-carousel-drop
+ok 87 - golden: guard-carousel-drop
+  ---
+  duration_ms: 0.8041
+  type: 'test'
+  ...
+# Subtest: golden: guard-cjk-bold
+ok 88 - golden: guard-cjk-bold
+  ---
+  duration_ms: 1.0168
+  type: 'test'
+  ...
+# Subtest: golden: guard-cjk-em
+ok 89 - golden: guard-cjk-em
+  ---
+  duration_ms: 0.7364
+  type: 'test'
+  ...
+# Subtest: golden: guard-class-hidden-limit
+ok 90 - golden: guard-class-hidden-limit
+  ---
+  duration_ms: 0.9544
+  type: 'test'
+  ...
+# Subtest: golden: guard-details
+ok 91 - golden: guard-details
+  ---
+  duration_ms: 1.0675
+  type: 'test'
+  ...
+# Subtest: golden: guard-duplicate-links
+ok 92 - golden: guard-duplicate-links
+  ---
+  duration_ms: 1.1755
+  type: 'test'
+  ...
+# Subtest: golden: guard-empty-label-link
+ok 93 - golden: guard-empty-label-link
+  ---
+  duration_ms: 0.9676
+  type: 'test'
+  ...
+# Subtest: golden: guard-escape-chars
+ok 94 - golden: guard-escape-chars
+  ---
+  duration_ms: 0.7072
+  type: 'test'
+  ...
+# Subtest: golden: guard-escape-version
+ok 95 - golden: guard-escape-version
+  ---
+  duration_ms: 1.363
+  type: 'test'
+  ...
+# Subtest: golden: guard-frameset-text
+ok 96 - golden: guard-frameset-text
+  ---
+  duration_ms: 3.7401
+  type: 'test'
+  ...
+# Subtest: golden: guard-headings-inline
+ok 97 - golden: guard-headings-inline
+  ---
+  duration_ms: 2.3732
+  type: 'test'
+  ...
+# Subtest: golden: guard-img-button
+ok 98 - golden: guard-img-button
+  ---
+  duration_ms: 1.4243
+  type: 'test'
+  ...
+# Subtest: golden: guard-img-title-block
+ok 99 - golden: guard-img-title-block
+  ---
+  duration_ms: 3.6693
+  type: 'test'
+  ...
+# Subtest: golden: guard-invisible
+ok 100 - golden: guard-invisible
+  ---
+  duration_ms: 2.6041
+  type: 'test'
+  ...
+# Subtest: golden: guard-legit-pipe-cell
+ok 101 - golden: guard-legit-pipe-cell
+  ---
+  duration_ms: 2.005
+  type: 'test'
+  ...
+# Subtest: golden: guard-number-with-text
+ok 102 - golden: guard-number-with-text
+  ---
+  duration_ms: 1.0847
+  type: 'test'
+  ...
+# Subtest: golden: guard-p-newline
+ok 103 - golden: guard-p-newline
+  ---
+  duration_ms: 0.9398
+  type: 'test'
+  ...
+# Subtest: golden: guard-parens-url
+ok 104 - golden: guard-parens-url
+  ---
+  duration_ms: 0.7492
+  type: 'test'
+  ...
+# Subtest: golden: guard-protocol-relative
+ok 105 - golden: guard-protocol-relative
+  ---
+  duration_ms: 0.7583
+  type: 'test'
+  ...
+# Subtest: golden: guard-pseudo-link
+ok 106 - golden: guard-pseudo-link
+  ---
+  duration_ms: 0.7864
+  type: 'test'
+  ...
+# Subtest: golden: guard-qa-page
+ok 107 - golden: guard-qa-page
+  ---
+  duration_ms: 1.0496
+  type: 'test'
+  ...
+# Subtest: golden: guard-relative-no-base
+ok 108 - golden: guard-relative-no-base
+  ---
+  duration_ms: 0.8253
+  type: 'test'
+  ...
+# Subtest: golden: guard-spa-shell-text
+ok 109 - golden: guard-spa-shell-text
+  ---
+  duration_ms: 0.9423
+  type: 'test'
+  ...
+# Subtest: golden: guard-strong-nest
+ok 110 - golden: guard-strong-nest
+  ---
+  duration_ms: 0.9922
+  type: 'test'
+  ...
+# Subtest: golden: guard-table-align
+ok 111 - golden: guard-table-align
+  ---
+  duration_ms: 1.5541
+  type: 'test'
+  ...
+# Subtest: golden: guard-tasklist-strike
+ok 112 - golden: guard-tasklist-strike
+  ---
+  duration_ms: 1.3418
+  type: 'test'
+  ...
+# Subtest: golden: shape-clean-blog
+ok 113 - golden: shape-clean-blog
+  ---
+  duration_ms: 2.0022
+  type: 'test'
+  ...
+# Subtest: golden: shape-docs-site
+ok 114 - golden: shape-docs-site
+  ---
+  duration_ms: 2.5722
+  type: 'test'
+  ...
+# Subtest: golden: shape-ecommerce
+ok 115 - golden: shape-ecommerce
+  ---
+  duration_ms: 3.217
+  type: 'test'
+  ...
+# Subtest: golden: shape-landing-hero
+ok 116 - golden: shape-landing-hero
+  ---
+  duration_ms: 1.8076
+  type: 'test'
+  ...
+# Subtest: golden: shape-malformed
+ok 117 - golden: shape-malformed
+  ---
+  duration_ms: 2.2954
+  type: 'test'
+  ...
+# Subtest: golden: shape-news-article
+ok 118 - golden: shape-news-article
+  ---
+  duration_ms: 2.5789
+  type: 'test'
+  ...
+# Subtest: golden: shape-qa-forum
+ok 119 - golden: shape-qa-forum
+  ---
+  duration_ms: 2.3854
+  type: 'test'
+  ...
+# Subtest: golden: textmode-blocks
+ok 120 - golden: textmode-blocks
+  ---
+  duration_ms: 1.9913
+  type: 'test'
+  ...
+# Subtest: server: GBK via content-type header decodes
+ok 121 - server: GBK via content-type header decodes
+  ---
+  duration_ms: 26.9757
+  type: 'test'
+  ...
+# Subtest: server: GB2312 via meta charset decodes (no header hint)
+ok 122 - server: GB2312 via meta charset decodes (no header hint)
+  ---
+  duration_ms: 2.6763
+  type: 'test'
+  ...
+# Subtest: server: utf-8 without declaration unchanged
+ok 123 - server: utf-8 without declaration unchanged
+  ---
+  duration_ms: 2.6189
+  type: 'test'
+  ...
+# Subtest: server: Shift-JIS decodes
+ok 124 - server: Shift-JIS decodes
+  ---
+  duration_ms: 3.2521
+  type: 'test'
+  ...
+# Subtest: server: charset declared-vs-actual mismatch — HTTP header wins (WHATWG precedence)
+ok 125 - server: charset declared-vs-actual mismatch — HTTP header wins (WHATWG precedence)
+  ---
+  duration_ms: 3.4198
+  type: 'test'
+  ...
+# Subtest: server: 403 rejected as failure
+ok 126 - server: 403 rejected as failure
+  ---
+  duration_ms: 2.231
+  type: 'test'
+  ...
+# Subtest: server: 301 redirect followed, finalUrl updated
+ok 127 - server: 301 redirect followed, finalUrl updated
+  ---
+  duration_ms: 3.3138
+  type: 'test'
+  ...
+# Subtest: server: json passthrough
+ok 128 - server: json passthrough
+  ---
+  duration_ms: 2.7578
+  type: 'test'
+  ...
+# Subtest: server: rss/feed xml passed through as text
+ok 129 - server: rss/feed xml passed through as text
+  ---
+  duration_ms: 2.617
+  type: 'test'
+  ...
+# Subtest: server: xhtml still converted via html path
+ok 130 - server: xhtml still converted via html path
+  ---
+  duration_ms: 2.145
+  type: 'test'
+  ...
+# Subtest: server: challenge page (200+captcha) throws
+ok 131 - server: challenge page (200+captcha) throws
+  ---
+  duration_ms: 1.7689
+  type: 'test'
+  ...
+# Subtest: server: long article merely mentioning captcha does not throw
+ok 132 - server: long article merely mentioning captcha does not throw
+  ---
+  duration_ms: 8.7703
+  type: 'test'
+  ...
+# Subtest: server: meta-refresh without challenge keywords is not a failure
+ok 133 - server: meta-refresh without challenge keywords is not a failure
+  ---
+  duration_ms: 2.2623
+  type: 'test'
+  ...
+# Subtest: server: truncation never ends inside an unclosed fence
+ok 134 - server: truncation never ends inside an unclosed fence
+  ---
+  duration_ms: 6.2566
+  type: 'test'
+  ...
+# Subtest: server: truncation does not split surrogate pairs
+ok 135 - server: truncation does not split surrogate pairs
+  ---
+  duration_ms: 2.5331
+  type: 'test'
+  ...
+# Subtest: server: relative links absolutized against finalUrl
+ok 136 - server: relative links absolutized against finalUrl
+  ---
+  duration_ms: 6.4598
+  type: 'test'
+  ...
+# Subtest: server: tracking params stripped
+ok 137 - server: tracking params stripped
+  ---
+  duration_ms: 2.4827
+  type: 'test'
+  ...
+# Subtest: server: SPA shell flagged via note
+ok 138 - server: SPA shell flagged via note
+  ---
+  duration_ms: 7.5744
+  type: 'test'
+  ...
+# Subtest: server: frameset flagged via note
+ok 139 - server: frameset flagged via note
+  ---
+  duration_ms: 2.0832
+  type: 'test'
+  ...
+# Subtest: note 通道：三个工具的输出面声明了 note
+ok 140 - note 通道：三个工具的输出面声明了 note
+  ---
+  duration_ms: 4.137
+  type: 'test'
+  ...
+# Subtest: note 通道：execute 已接收 exec（首触去重的前置条件）
+ok 141 - note 通道：execute 已接收 exec（首触去重的前置条件）
+  ---
+  duration_ms: 0.2182
+  type: 'test'
+  ...
+# Subtest: 首触去重：同会话同工具只发一次，跨会话各发一次
+ok 142 - 首触去重：同会话同工具只发一次，跨会话各发一次
+  ---
+  duration_ms: 0.1507
+  type: 'test'
+  ...
+# Subtest: 首触去重：拿不到 sessionId 时退化为进程内一次，不逐调用复制
+ok 143 - 首触去重：拿不到 sessionId 时退化为进程内一次，不逐调用复制
+  ---
+  duration_ms: 0.0922
+  type: 'test'
+  ...
+# Subtest: 渲染边界：插件自撰说明必须在 <untrusted-web-content> 之外
+ok 144 - 渲染边界：插件自撰说明必须在 <untrusted-web-content> 之外
+  ---
+  duration_ms: 0.7969
+  type: 'test'
+  ...
+# Subtest: rc.1 httpsViaProxy: 隧道建立 + 取到目标正文
+ok 145 - rc.1 httpsViaProxy: 隧道建立 + 取到目标正文
+  ---
+  duration_ms: 45.355
+  type: 'test'
+  ...
+# Subtest: rc.1 httpsViaProxy: gzip 响应自动解压
+ok 146 - rc.1 httpsViaProxy: gzip 响应自动解压
+  ---
+  duration_ms: 13.3534
+  type: 'test'
+  ...
+# Subtest: rc.1 httpsViaProxy: 4xx 透传（不抛错，ok=false）
+ok 147 - rc.1 httpsViaProxy: 4xx 透传（不抛错，ok=false）
+  ---
+  duration_ms: 7.9245
+  type: 'test'
+  ...
+# Subtest: rc.1 httpsViaProxy: 跟随 302 到 /ok，finalUrl 落点正确
+ok 148 - rc.1 httpsViaProxy: 跟随 302 到 /ok，finalUrl 落点正确
+  ---
+  duration_ms: 12.8355
+  type: 'test'
+  ...
+# Subtest: rc.1 httpsViaProxy: 代理拒绝(502) → 转发式下回 502 非2xx（不谎报成功）
+ok 149 - rc.1 httpsViaProxy: 代理拒绝(502) → 转发式下回 502 非2xx（不谎报成功）
+  ---
+  duration_ms: 8.2208
+  type: 'test'
+  ...
+# Subtest: rc.2 parseProxy: host:port / 带协议前缀 / 带 user@ 都能解
+ok 150 - rc.2 parseProxy: host:port / 带协议前缀 / 带 user@ 都能解
+  ---
+  duration_ms: 1.3631
+  type: 'test'
+  ...
+# Subtest: rc.2 parseProxy: 空/非法/越界端口 → null
+ok 151 - rc.2 parseProxy: 空/非法/越界端口 → null
+  ---
+  duration_ms: 0.1349
+  type: 'test'
+  ...
+# Subtest: rc.2 resolveEgress: 表标 proxy + httpsProxy 有效 → 隧道；否则直连
+ok 152 - rc.2 resolveEgress: 表标 proxy + httpsProxy 有效 → 隧道；否则直连
+  ---
+  duration_ms: 0.2884
+  type: 'test'
+  ...
+# Subtest: rc.2 resolveEgress: 国内引擎即便被误标 proxy 也永不隧道（ECONNRESET 硬闸）
+ok 153 - rc.2 resolveEgress: 国内引擎即便被误标 proxy 也永不隧道（ECONNRESET 硬闸）
+  ---
+  duration_ms: 0.1714
+  type: 'test'
+  ...
+# Subtest: rc.3 proxyEgressVerdict: 直连与代理都可达 → both
+ok 154 - rc.3 proxyEgressVerdict: 直连与代理都可达 → both
+  ---
+  duration_ms: 0.4801
+  type: 'test'
+  ...
+# Subtest: rc.3 proxyEgressVerdict: 仅直连 → direct-only；仅代理 → proxy-only
+ok 155 - rc.3 proxyEgressVerdict: 仅直连 → direct-only；仅代理 → proxy-only
+  ---
+  duration_ms: 0.1883
+  type: 'test'
+  ...
+# Subtest: rc.3 proxyEgressVerdict: 都不达 → none；空入参不炸
+ok 156 - rc.3 proxyEgressVerdict: 都不达 → none；空入参不炸
+  ---
+  duration_ms: 0.114
+  type: 'test'
+  ...
+# Subtest: rc.4 DEFAULT_EGRESS: 配了 httpsProxy 且未显式设 engineEgress 时，ddg 默认走隧道
+ok 157 - rc.4 DEFAULT_EGRESS: 配了 httpsProxy 且未显式设 engineEgress 时，ddg 默认走隧道
+  ---
+  duration_ms: 0.1578
+  type: 'test'
+  ...
+# Subtest: rc.4 DEFAULT_EGRESS: 用户显式 engineEgress 覆盖默认（ddg 可手动改回 direct）
+ok 158 - rc.4 DEFAULT_EGRESS: 用户显式 engineEgress 覆盖默认（ddg 可手动改回 direct）
+  ---
+  duration_ms: 0.1248
+  type: 'test'
+  ...
+# Subtest: rc.5 requiresBrowser: brave/ecosia/mojeek/yandex 与 baike/bimage 同列为仅浏览器档
+ok 159 - rc.5 requiresBrowser: brave/ecosia/mojeek/yandex 与 baike/bimage 同列为仅浏览器档
+  ---
+  duration_ms: 0.1455
+  type: 'test'
+  ...
+# Subtest: rc.5 不变量：requiresBrowser 引擎与 ALL_ENGINES / DEFAULT_EGRESS 无交集（不会被 HTTP 分发或误路由代理）
+ok 160 - rc.5 不变量：requiresBrowser 引擎与 ALL_ENGINES / DEFAULT_EGRESS 无交集（不会被 HTTP 分发或误路由代理）
+  ---
+  duration_ms: 0.1649
+  type: 'test'
+  ...
+# Subtest: rc.6 PLATFORM_DEFAULT_EGRESS: wikipedia/v2ex/reddit→proxy；github/hn/npm/stackoverflow/bilibili 不入表（默认 direct）
+ok 161 - rc.6 PLATFORM_DEFAULT_EGRESS: wikipedia/v2ex/reddit→proxy；github/hn/npm/stackoverflow/bilibili 不入表（默认 direct）
+  ---
+  duration_ms: 0.0755
+  type: 'test'
+  ...
+# Subtest: rc.6 resolvePlatformEgress: 配了 httpsProxy 时 wiki/v2ex/reddit 走代理，github/npm 直连
+ok 162 - rc.6 resolvePlatformEgress: 配了 httpsProxy 时 wiki/v2ex/reddit 走代理，github/npm 直连
+  ---
+  duration_ms: 0.1978
+  type: 'test'
+  ...
+# Subtest: rc.6 resolvePlatformEgress: 未配 httpsProxy → 全部 null（不挂）；platformEgress 显式项覆盖默认
+ok 163 - rc.6 resolvePlatformEgress: 未配 httpsProxy → 全部 null（不挂）；platformEgress 显式项覆盖默认
+  ---
+  duration_ms: 0.1569
+  type: 'test'
+  ...
+# Subtest: 0.21.0 出口矩阵：开 httpsProxy 后，引擎中只有 ddg/ddg-lite 走代理，平台中只有 wiki/v2ex/reddit 走代理
+ok 164 - 0.21.0 出口矩阵：开 httpsProxy 后，引擎中只有 ddg/ddg-lite 走代理，平台中只有 wiki/v2ex/reddit 走代理
+  ---
+  duration_ms: 0.3682
+  type: 'test'
+  ...
+# Subtest: 0.21.0 出口矩阵：国内硬闸不可越——engineEgress 强标 proxy 也无法把 baidu/so360* 路由到代理（防 ECONNRESET 回归）
+ok 165 - 0.21.0 出口矩阵：国内硬闸不可越——engineEgress 强标 proxy 也无法把 baidu/so360* 路由到代理（防 ECONNRESET 回归）
+  ---
+  duration_ms: 0.2021
+  type: 'test'
+  ...
+# Subtest: 0.21.0 出口矩阵：未配 httpsProxy 时全局一律 direct（无残留代理依赖）
+ok 166 - 0.21.0 出口矩阵：未配 httpsProxy 时全局一律 direct（无残留代理依赖）
+  ---
+  duration_ms: 0.1497
+  type: 'test'
+  ...
+# Subtest: tokens: 中文单字不再入判据，二元组保留
+ok 167 - tokens: 中文单字不再入判据，二元组保留
+  ---
+  duration_ms: 2.0768
+  type: 'test'
+  ...
+# Subtest: 强命中：标题含中文 bigram + 另一 token 命中 → 相关
+ok 168 - 强命中：标题含中文 bigram + 另一 token 命中 → 相关
+  ---
+  duration_ms: 1.0013
+  type: 'test'
+  ...
+# Subtest: 标题零命中：token 只泡在正文/URL 里 → 判无关（缓存页形态）
+ok 169 - 标题零命中：token 只泡在正文/URL 里 → 判无关（缓存页形态）
+  ---
+  duration_ms: 0.2226
+  type: 'test'
+  ...
+# Subtest: 纯符号/单字查询无法判定 → 放行不误杀
+ok 170 - 纯符号/单字查询无法判定 → 放行不误杀
+  ---
+  duration_ms: 0.318
+  type: 'test'
+  ...
+# Subtest: 短 ASCII 词不算标题强命中（gt/max 型号后缀教训）
+ok 171 - 短 ASCII 词不算标题强命中（gt/max 型号后缀教训）
+  ---
+  duration_ms: 0.3681
+  type: 'test'
+  ...
+# Subtest: 命中源占比：6 条里仅 1 条命中 → 不足 1/3 判无关
+ok 172 - 命中源占比：6 条里仅 1 条命中 → 不足 1/3 判无关
+  ---
+  duration_ms: 0.2775
+  type: 'test'
+  ...
+# Subtest: 纯数字查询：标题含数字才放行
+ok 173 - 纯数字查询：标题含数字才放行
+  ---
+  duration_ms: 0.2595
+  type: 'test'
+  ...
+# Subtest: guardRelevance: 无关批次洗空且清掉 content 残留
+ok 174 - guardRelevance: 无关批次洗空且清掉 content 残留
+  ---
+  duration_ms: 0.3015
+  type: 'test'
+  ...
+# Subtest: guardRelevance: 相关批次与空结果原样透传
+ok 175 - guardRelevance: 相关批次与空结果原样透传
+  ---
+  duration_ms: 0.4345
+  type: 'test'
+  ...
+# Subtest: classifyPin: absent/ours/shipped/our-legacy/foreign 五档
+ok 176 - classifyPin: absent/ours/shipped/our-legacy/foreign 五档
+  ---
+  duration_ms: 1.2618
+  type: 'test'
+  ...
+# Subtest: OUR_LEGACY_PROVIDER_IDS 含 dsh-free-search 时代旧 id
+ok 177 - OUR_LEGACY_PROVIDER_IDS 含 dsh-free-search 时代旧 id
+  ---
+  duration_ms: 0.226
+  type: 'test'
+  ...
+# Subtest: computeTakeoverState: 悬空 > 外部占用 > 正常优先级
+ok 178 - computeTakeoverState: 悬空 > 外部占用 > 正常优先级
+  ---
+  duration_ms: 0.2799
+  type: 'test'
+  ...
+# Subtest: rollback: 当前值===写入值 → 生成 unset 并走 mutate（API 主路径）
+ok 179 - rollback: 当前值===写入值 → 生成 unset 并走 mutate（API 主路径）
+  ---
+  duration_ms: 1.2232
+  type: 'test'
+  ...
+# Subtest: rollback: 值已被改成第三方 → 保留不动，mutate 不被调用
+ok 180 - rollback: 值已被改成第三方 → 保留不动，mutate 不被调用
+  ---
+  duration_ms: 0.2457
+  type: 'test'
+  ...
+# Subtest: rollback: 字段本就不存在 → 幂等 noop（不重复写）
+ok 181 - rollback: 字段本就不存在 → 幂等 noop（不重复写）
+  ---
+  duration_ms: 0.1907
+  type: 'test'
+  ...
+# Subtest: rollback: 部分匹配 → 只清匹配到的那一路
+ok 182 - rollback: 部分匹配 → 只清匹配到的那一路
+  ---
+  duration_ms: 0.3489
+  type: 'test'
+  ...
+# Subtest: rollback: 幂等性 —— 首轮 unset 后字段消失，再调无副作用
+ok 183 - rollback: 幂等性 —— 首轮 unset 后字段消失，再调无副作用
+  ---
+  duration_ms: 0.2768
+  type: 'test'
+  ...
+# Subtest: rollback: API 抛错 → 回落文本路径（task_07 双路径）
+ok 184 - rollback: API 抛错 → 回落文本路径（task_07 双路径）
+  ---
+  duration_ms: 0.6098
+  type: 'test'
+  ...
+# Subtest: rollback: 文本路径也抛错 → failed，异常不外泄（task_08 dispose 不中断）
+ok 185 - rollback: 文本路径也抛错 → failed，异常不外泄（task_08 dispose 不中断）
+  ---
+  duration_ms: 0.6781
+  type: 'test'
+  ...
+# Subtest: rollback: our-legacy 旧 id 命中且值匹配 → 安全清除
+ok 186 - rollback: our-legacy 旧 id 命中且值匹配 → 安全清除
+  ---
+  duration_ms: 0.3131
+  type: 'test'
+  ...
+# Subtest: 仅删 web 条目 config 内的 searchProvider: ddg；其他条目/其他值不动
+ok 187 - 仅删 web 条目 config 内的 searchProvider: ddg；其他条目/其他值不动
+  ---
+  duration_ms: 3.163
+  type: 'test'
+  ...
+# Subtest: fetchProvider 默认保留；--include-fetch 才清
+ok 188 - fetchProvider 默认保留；--include-fetch 才清
+  ---
+  duration_ms: 0.603
+  type: 'test'
+  ...
+# Subtest: 宿主出厂值/第三方 provider 不是本插件钉选，绝不删
+ok 189 - 宿主出厂值/第三方 provider 不是本插件钉选，绝不删
+  ---
+  duration_ms: 0.2353
+  type: 'test'
+  ...
+# Subtest: fetchProvider: union-search 钉选残留无条件删（0.12.0）；第三方值不受影响
+ok 190 - fetchProvider: union-search 钉选残留无条件删（0.12.0）；第三方值不受影响
+  ---
+  duration_ms: 0.3301
+  type: 'test'
+  ...
+# Subtest: web 条目后接注释与 CRLF 文件保持行尾风格
+ok 191 - web 条目后接注释与 CRLF 文件保持行尾风格
+  ---
+  duration_ms: 0.5819
+  type: 'test'
+  ...
+# Subtest: findPatchFiles: profiles/*/cordis.patch.yml(.yaml) 枚举
+ok 192 - findPatchFiles: profiles/*/cordis.patch.yml(.yaml) 枚举
+  ---
+  duration_ms: 60.8929
+  type: 'test'
+  ...
+# Subtest: so360 web: >=4 条，URL 全真域名（非 so.com/link 跳转壳），取到标题/摘要/日期
+ok 193 - so360 web: >=4 条，URL 全真域名（非 so.com/link 跳转壳），取到标题/摘要/日期
+  ---
+  duration_ms: 2.9935
+  type: 'test'
+  ...
+# Subtest: rc.1 注册: so360 进 FREE/ALL + CJK 路由头
+ok 194 - rc.1 注册: so360 进 FREE/ALL + CJK 路由头
+  ---
+  duration_ms: 1.2333
+  type: 'test'
+  ...
+# Subtest: rc.2 so360 baike: 链接全部命中 baike.so.com/doc/
+ok 195 - rc.2 so360 baike: 链接全部命中 baike.so.com/doc/
+  ---
+  duration_ms: 1.0417
+  type: 'test'
+  ...
+# Subtest: rc.3 so360 image: JSON 通道解析 >=3 项，字段无 undefined
+ok 196 - rc.3 so360 image: JSON 通道解析 >=3 项，字段无 undefined
+  ---
+  duration_ms: 0.7435
+  type: 'test'
+  ...
+# Subtest: rc.4 so360 news: 专用选择器后达标 ≥5；稀疏页 <5 → invalid-response
+ok 197 - rc.4 so360 news: 专用选择器后达标 ≥5；稀疏页 <5 → invalid-response
+  ---
+  duration_ms: 4.7324
+  type: 'test'
+  ...
+# Subtest: rc.5 百度 bot-wall: 命中 ds_svcp / bioc-static 跳转目标 → bot-wall 分类
+ok 198 - rc.5 百度 bot-wall: 命中 ds_svcp / bioc-static 跳转目标 → bot-wall 分类
+  ---
+  duration_ms: 0.9491
+  type: 'test'
+  ...
+# Subtest: rc.5 搜狗 bot-wall: /captcha/ 跳转目标 或 验证页正文 → bot-wall 分类
+ok 199 - rc.5 搜狗 bot-wall: /captcha/ 跳转目标 或 验证页正文 → bot-wall 分类
+  ---
+  duration_ms: 0.7378
+  type: 'test'
+  ...
+# Subtest: rc.5 360 正常页不得被误判为 bot-wall
+ok 200 - rc.5 360 正常页不得被误判为 bot-wall
+  ---
+  duration_ms: 0.3001
+  type: 'test'
+  ...
+# Subtest: rc.6 收口: baike/bimage 标 requiresBrowser；新 id 全部入 ALL_ENGINES
+ok 201 - rc.6 收口: baike/bimage 标 requiresBrowser；新 id 全部入 ALL_ENGINES
+  ---
+  duration_ms: 0.3145
+  type: 'test'
+  ...
+# Subtest: 常驻面：六工具说明总量在预算内
+ok 202 - 常驻面：六工具说明总量在预算内
+  ---
+  duration_ms: 0.7269
+  type: 'test'
+  ...
+# Subtest: 常驻面：无单条描述超 700 字符
+ok 203 - 常驻面：无单条描述超 700 字符
+  ---
+  duration_ms: 0.1554
+  type: 'test'
+  ...
+# Subtest: 常驻面：说明不平铺 help 语料的长规则
+ok 204 - 常驻面：说明不平铺 help 语料的长规则
+  ---
+  duration_ms: 0.1864
+  type: 'test'
+  ...
+# Subtest: 手册：已注册且描述点名所覆盖的工具，且只写自家工具
+ok 205 - 手册：已注册且描述点名所覆盖的工具，且只写自家工具
+  ---
+  duration_ms: 0.6474
+  type: 'test'
+  ...
+# Subtest: 手册：主题均可由工具名入口达到，无孤儿主题
+ok 206 - 手册：主题均可由工具名入口达到，无孤儿主题
+  ---
+  duration_ms: 0.1307
+  type: 'test'
+  ...
+# Subtest: 手册与描述：不得夹带其他插件或外部工具的名字
+ok 207 - 手册与描述：不得夹带其他插件或外部工具的名字
+  ---
+  duration_ms: 0.1348
+  type: 'test'
+  ...
+# Subtest: 手册：语料非空壳且主题集与范围一致
+ok 208 - 手册：语料非空壳且主题集与范围一致
+  ---
+  duration_ms: 0.176
+  type: 'test'
+  ...
+# Subtest: verifyInstalledVersion: 正常读取版本号
+ok 209 - verifyInstalledVersion: 正常读取版本号
+  ---
+  duration_ms: 7.2583
+  type: 'test'
+  ...
+# Subtest: verifyInstalledVersion: Windows BOM 前缀不干扰解析
+ok 210 - verifyInstalledVersion: Windows BOM 前缀不干扰解析
+  ---
+  duration_ms: 4.7312
+  type: 'test'
+  ...
+# Subtest: verifyInstalledVersion: 文件缺失 / JSON 损坏 / version 空 → null
+ok 211 - verifyInstalledVersion: 文件缺失 / JSON 损坏 / version 空 → null
+  ---
+  duration_ms: 15.8586
+  type: 'test'
+  ...
+1..211
+# tests 211
+# suites 0
+# pass 211
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7209.1559

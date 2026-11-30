@@ -1,0 +1,328 @@
+// browser-serp 单测：MVP 验收 M1–M4 的离线版
+//
+// 全部用 stub svc（不碰真浏览器）——真机验证另开一段（test 只保证「抽取+判定」正确）。
+// fixture 与 row-extract.test.mjs 共用真机采集的 DOM 形态。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES } from "../lib/index.js";
+
+// ── 真机 fixture：百度 SERP（20 容器里取 6 个代表各 tpl）─────────────────
+const BAIDU_HTML = `<html><body>
+<div id="content_left">
+  <div class="result c-container" tpl="www_index" mu="https://www.deepseek.com/harness/">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=BBB">DeepSeek Harness|共探智能上限</a></h3>
+    <div class="c-abstract">Harness 现在,开箱即用</div>
+  </div>
+  <div class="result c-container" tpl="www_index" mu="https://zhuanlan.zhihu.com/p/2109051261307860970">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=CCC">DeepSeek Harness 是什么?怎么用?</a></h3>
+    <div class="c-abstract">DeepSeek Harness 在 2026年8月13日开源</div>
+  </div>
+  <div class="result c-container" tpl="www_index" mu="https://github.com/deepseek-ai/harness">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=DDD">deepseek-ai/harness - GitHub</a></h3>
+  </div>
+  <div class="result c-container" tpl="www_index" mu="https://news.ycombinator.com/item?id=1">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=EEE">DeepSeek Harness on Hacker News</a></h3>
+  </div>
+  <div class="result c-container" tpl="www_index" mu="https://www.zhihu.com/question/999">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=FFF">如何评价 DeepSeek Harness - 知乎</a></h3>
+  </div>
+  <div class="result c-container" tpl="sg_kg_entity_san" mu="https://baike.baidu.com/item/DeepSeek%20Harness/68533699">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=AAA">DeepSeek Harness - 百度百科</a></h3>
+    <div class="c-abstract">深度求索公司推出的智能体运行时框架</div>
+  </div>
+  <div class="result c-container" tpl="recommend_list" mu="http://28608.recommend_list.baidu.com">
+    <div>大家还在搜 deepseek电脑版 deepseek官网下载</div>
+  </div>
+</div></body></html>`;
+
+// ── 真机 fixture：百度验证码页（落点 URL 就带 wappass 签名）────────────
+const BAIDU_CAPTCHA_HTML = `<html><head><title>百度安全验证</title></head>
+<body><div class="vcode-body">请完成安全验证</div></body></html>`;
+
+// ── 真机 fixture：360 / 搜狗 ────────────────────────────────────────────
+const SO360_HTML = `<ul>
+  <li class="res-list">
+    <h3 class="res-title"><a href="https://www.so.com/link?m=xxx" data-mdurl="https://www.deepseek.com/harness/">DeepSeek Harness官网</a></h3>
+    <p class="res-desc">开箱即用，一切皆插件。</p>
+  </li>
+  <li class="res-list">
+    <h3 class="res-title"><a href="https://news.so.com/link?m=yyy" data-mdurl="https://deepseek.csdn.net/6a82c440.html">CSDN 文章</a></h3>
+  </li>
+  <li class="res-list">
+    <h3 class="res-title"><a href="https://www.so.com/link?m=zzz">只有壳没真链</a></h3>
+  </li>
+</ul>`;
+
+const SOGOU_HTML = `<div class="results">
+  <div class="vrwrap">
+    <h3><a class="r-sech" data-url="https://www.deepseek.com/harness/" href="/link?url=X">DeepSeek Harness</a></h3>
+    <div class="text-layout">开箱即用</div>
+  </div>
+  <div class="vrwrap">
+    <h3><a class="r-sech" data-url="https://github.com/deepseek-ai/harness" href="/link?url=Y">GitHub</a></h3>
+  </div>
+</div>`;
+
+/** 造一个只回固定 html 的 stub svc。 */
+function stubSvc(html, opts = {}) {
+  return {
+    calls: [],
+    async fetchRenderedHtml(req) {
+      this.calls.push(req);
+      if (opts.throw) throw new Error(opts.throw);
+      if (opts.fail) return { ok: false, error: opts.fail };
+      return {
+        ok: true,
+        finalUrl: opts.finalUrl ?? req.url,
+        statusCode: opts.statusCode ?? 200,
+        html,
+        truncated: opts.truncated ?? false,
+        ...(opts.humanCheck !== undefined ? { humanCheck: opts.humanCheck } : {}),
+      };
+    },
+  };
+}
+
+// ── M1：baidu 能出 sources[]，带 url/title ──────────────────────────────
+test("browserSearch: baidu 返回带 url/title 的 sources", async () => {
+  const svc = stubSvc(BAIDU_HTML);
+  const res = await browserSearch(svc, { engine: "baidu", query: "DeepSeek Harness" });
+  assert.equal(res.ok, true, res.ok ? "" : `${res.code}: ${res.message}`);
+  assert.ok(Array.isArray(res.value.sources));
+  assert.ok(res.value.sources.length >= 5, `期望 ≥5 条，实际 ${res.value.sources.length}`);
+  for (const s of res.value.sources) {
+    assert.match(s.url, /^https:\/\//);
+    assert.ok(typeof s.title === "string" && s.title.length > 0);
+  }
+});
+
+// ── M2：sources 里零跳转壳 ──────────────────────────────────────────────
+test("browserSearch: baidu sources 零 baidu.com/link 跳转壳", async () => {
+  const svc = stubSvc(BAIDU_HTML);
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.ok, true);
+  for (const s of res.value.sources) {
+    assert.doesNotMatch(s.url, /baidu\.com\/link/i, `跳转壳漏出来了: ${s.url}`);
+  }
+});
+
+// ── 百科卡：数据层保留，呈现层默认隐藏（用户决定）──────────────────────
+test("browserSearch: 百科卡在数据层保留 / 呈现层默认隐藏 / 可显式放开", async () => {
+  const svc = stubSvc(BAIDU_HTML);
+  const hidden = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(hidden.ok, true);
+  // 数据层：百科 + 聚合都在
+  assert.equal(hidden.value.kindCounts.baike, 1, `kindCounts: ${JSON.stringify(hidden.value.kindCounts)}`);
+  assert.equal(hidden.value.kindCounts.aggregate, 1);
+  assert.equal(hidden.value.allCount, 7);
+  // 呈现层：默认只有 web
+  assert.ok(hidden.value.sources.every((s) => s.kind === "web"));
+  assert.equal(hidden.value.visibleCount, 5);
+
+  // 放开百科 + 聚合
+  const shown = await browserSearch(svc, {
+    engine: "baidu",
+    query: "q",
+    includeKinds: ["web", "baike", "aggregate"],
+  });
+  assert.equal(shown.ok, true);
+  assert.equal(shown.value.visibleCount, 7);
+  assert.ok(shown.value.sources.some((s) => s.kind === "baike"));
+});
+
+// ── 真机缺陷回归：new_baikan_index 落在 nourl.ubs → 必须 aggregate，不能当 baike ──
+// 2026-11-30 真机抓到：nourl.ubs.baidu.com/61344 是「不可点」的百科占位卡，
+// 早期按 tpl 先判 → 被标 baike → 混进默认呈现层。修法：URL 可点性优先于 tpl。
+test("browserSearch: 无真链的百科占位卡（nourl.ubs）标 aggregate 而非 baike", async () => {
+  const html = `<div id="content_left">
+    <div class="result c-container" tpl="sg_kg_entity_san" mu="https://baike.baidu.com/item/Real/1">
+      <h3 class="t"><a href="http://www.baidu.com/link?url=A">真百科卡</a></h3>
+    </div>
+    <div class="result c-container" tpl="new_baikan_index" mu="http://nourl.ubs.baidu.com/61344">
+      <h3 class="t"><a href="http://www.baidu.com/link?url=B">百科占位卡（无真链）</a></h3>
+    </div>
+    <div class="result c-container" tpl="www_index" mu="https://example.com/a">
+      <h3 class="t"><a href="http://www.baidu.com/link?url=C">真网页</a></h3>
+    </div>
+  </div>`;
+  const res = await browserSearch(stubSvc(html), { engine: "baidu", query: "q", includeKinds: ["web", "baike", "aggregate"] });
+  assert.equal(res.ok, true);
+  const placeholder = res.value.sources.find((s) => s.url.includes("nourl.ubs"));
+  assert.ok(placeholder, "占位卡应保留在数据层");
+  assert.equal(placeholder.kind, "aggregate", "占位卡必须是 aggregate（不可点），不能是 baike");
+  // 真百科卡仍然是 baike
+  const real = res.value.sources.find((s) => s.url.includes("baike.baidu.com"));
+  assert.equal(real.kind, "baike");
+});
+
+// ── M4：验证码页 → 明确错误，不是空数组 ────────────────────────────────
+test("browserSearch: 验证码页返回 bot-wall 而非空数组", async () => {
+  const svc = stubSvc(BAIDU_CAPTCHA_HTML, {
+    finalUrl: "https://wappass.baidu.com/static/captcha/tuxing.html?ak=x",
+  });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "bot-wall");
+  assert.match(res.message, /captcha|verification/i);
+  // 落点信息要带上，方便人判断
+  assert.match(res.value.finalUrl, /wappass/);
+});
+
+// ── 选择器 0 命中 → empty-serp（不是静默空数组，且带落点）──────────────
+test("browserSearch: 选择器 0 命中返回 empty-serp 并带 finalUrl", async () => {
+  const svc = stubSvc("<html><body><p>nothing here</p></body></html>");
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "empty-serp");
+  assert.match(res.message, /no result containers matched/);
+  assert.ok(res.value.finalUrl);
+});
+
+// ── 服务不在位 → browser-unavailable（不是崩）──────────────────────────
+test("browserSearch: 无 browser-fetch 服务时给 browser-unavailable", async () => {
+  for (const svc of [null, undefined, {}]) {
+    const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, "browser-unavailable");
+    assert.match(res.message, /dsh-browser-cdp/);
+  }
+});
+
+// ── 参数校验 ────────────────────────────────────────────────────────────
+test("browserSearch: 缺 engine/query 报 bad-request", async () => {
+  const svc = stubSvc(BAIDU_HTML);
+  assert.equal((await browserSearch(svc, { query: "q" })).code, "bad-request");
+  assert.equal((await browserSearch(svc, { engine: "baidu" })).code, "bad-request");
+  assert.equal((await browserSearch(svc, { engine: "baidu", query: "   " })).code, "bad-request");
+});
+
+test("browserSearch: 未知引擎 unknown-engine，已知不支持引擎 engine-unsupported", async () => {
+  const svc = stubSvc(BAIDU_HTML);
+  const unknown = await browserSearch(svc, { engine: "nosuch", query: "q" });
+  assert.equal(unknown.code, "unknown-engine");
+  const unsupported = await browserSearch(svc, { engine: "toutiao", query: "q" });
+  assert.equal(unsupported.code, "engine-unsupported");
+  assert.match(unsupported.message, /not implemented/);
+});
+
+// ── fetch 抛错/失败 → fetch-failed（不吞成空结果）──────────────────────
+test("browserSearch: fetch 抛错或返回 ok:false 都给 fetch-failed", async () => {
+  const thrown = await browserSearch(stubSvc("", { throw: "boom" }), { engine: "baidu", query: "q" });
+  assert.equal(thrown.code, "fetch-failed");
+  assert.match(thrown.message, /boom/);
+
+  const failed = await browserSearch(stubSvc("", { fail: "timeout" }), { engine: "baidu", query: "q" });
+  assert.equal(failed.code, "fetch-failed");
+  assert.match(failed.message, /timeout/);
+});
+
+// ── 360：子节点 data-mdurl，壳卡自然跳过 ────────────────────────────────
+test("browserSearch: so360 从 data-mdurl 取真链，跳过只有 href 壳的卡", async () => {
+  const svc = stubSvc(SO360_HTML);
+  const res = await browserSearch(svc, { engine: "so360", query: "q" });
+  assert.equal(res.ok, true);
+  assert.equal(res.value.allCount, 2, `期望 2 条真链，实际 ${res.value.allCount}`);
+  for (const s of res.value.sources) {
+    assert.doesNotMatch(s.url, /so\.com\/link/);
+    assert.match(s.url, /^https:\/\//);
+  }
+});
+
+// ── 搜狗：.r-sech[data-url]，href 是 /link? 壳 ──────────────────────────
+test("browserSearch: sogou 从 .r-sech[data-url] 取真链", async () => {
+  const svc = stubSvc(SOGOU_HTML);
+  const res = await browserSearch(svc, { engine: "sogou", query: "q" });
+  assert.equal(res.ok, true);
+  assert.equal(res.value.sources.length, 2);
+  for (const s of res.value.sources) {
+    assert.doesNotMatch(s.url, /\/link\?/, `搜狗跳转壳漏出: ${s.url}`);
+  }
+});
+
+// ── URL 构造：query 编码 + 翻页 ────────────────────────────────────────
+test("browserSearch: 引擎 URL 正确编码 query 并支持翻页", async () => {
+  const svc = stubSvc(BAIDU_HTML);
+  await browserSearch(svc, { engine: "baidu", query: "a b&c" });
+  assert.match(svc.calls[0].url, /wd=a%20b%26c/);
+
+  const paged = stubSvc(BAIDU_HTML);
+  await browserSearch(paged, { engine: "baidu", query: "q", page: 3 });
+  assert.match(paged.calls[0].url, /pn=20/);
+});
+
+// ── maxResults 上限生效 ────────────────────────────────────────────────
+test("browserSearch: maxResults 生效且夹在 1~50", async () => {
+  const svc = stubSvc(BAIDU_HTML);
+  const small = await browserSearch(svc, { engine: "baidu", query: "q", maxResults: 2 });
+  assert.equal(small.value.sources.length, 2);
+
+  const big = await browserSearch(svc, { engine: "baidu", query: "q", maxResults: 999 });
+  // 上限 50，但只有 5 条 web，所以还是 5
+  assert.equal(big.value.visibleCount, 5);
+});
+
+// ── 引擎表自洽 ─────────────────────────────────────────────────────────
+test("listSerpEngines/SERP_ENGINES: id 与 key 一致，不支持表不重叠", () => {
+  const list = listSerpEngines();
+  assert.ok(list.length >= 3);
+  for (const e of list) {
+    assert.equal(SERP_ENGINES[e.id].id, e.id);
+    assert.ok(e.label);
+  }
+  // 已支持 / 已知不支持 不得重叠
+  const supported = new Set(Object.keys(SERP_ENGINES));
+  for (const id of UNSUPPORTED_SERP_ENGINES) {
+    assert.ok(!supported.has(id), `${id} 同时出现在支持与不支持表`);
+  }
+});
+
+// ── rc.3：humanCheck 双路径 + 指引文案（0.22.0-rc.3）──────────────────────
+test("rc.3: humanCheck.detected=true 直接采信，即使关键词层漏判也报 bot-wall", async () => {
+  // 关键词层故意喂「干净」HTML：老逻辑漏判，humanCheck 兜住
+  const svc = stubSvc("<html><body>looks clean</body></html>", {
+    humanCheck: { detected: true, kind: "captcha" },
+  });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "bot-wall");
+});
+
+test("rc.3: humanCheck.detected=false 且关键词层也没命中 → 正常抽取", async () => {
+  const svc = stubSvc(BAIDU_HTML, { humanCheck: { detected: false, kind: null } });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.ok, true);
+});
+
+test("rc.3: humanCheck 字段缺失（老 transport）→ 退回关键词路径", async () => {
+  const svc = stubSvc("<html><body>百度安全验证 wappass</body></html>", {
+    finalUrl: "https://wappass.baidu.com/static/captcha/tuxing.html?ak=x",
+    // 不带 humanCheck —— 模拟 1.16.0 老 transport
+  });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "bot-wall");
+});
+
+test("rc.3: bot-wall 文案带 SERP URL 与 ego-LITE 措辞", async () => {
+  const svc = stubSvc("<html><body>wall</body></html>", {
+    humanCheck: { detected: true, kind: "captcha" },
+  });
+  const res = await browserSearch(svc, { engine: "baidu", query: "DeepSeek Harness" });
+  assert.equal(res.code, "bot-wall");
+  assert.match(res.message, /ego-LITE/);
+  assert.match(res.message, /NOT your ego app/);
+  assert.match(res.message, /www\.baidu\.com\/s\?/); // SERP URL 在文案里
+});
+
+test("rc.3: SERP 请求带引擎首页 referer", async () => {
+  const svc = stubSvc(BAIDU_HTML);
+  await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(svc.calls[0].headers?.referer, "https://www.baidu.com/");
+});
+
+test("rc.3: 截断 notes 用中文显性措辞", async () => {
+  const svc = stubSvc(BAIDU_HTML, { truncated: true });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.ok, true);
+  assert.ok(res.value.notes.some((n) => n.includes("结果可能不全")));
+});

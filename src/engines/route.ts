@@ -1,8 +1,14 @@
 // 引擎注册/智能路由/失败感知回退与同计费去重（rc.6 逐字搬移）
 // AUTO-EXTRACT rc.6：正文自 src/index.js 逐字搬移，除加 export 外未改动。
 
-export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360"];
-export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news"];
+export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser"];
+// 段 4 · rc.2（0.22.0）：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器
+// 访问搜索引擎再结构化（见 engines/browser/serp.ts）。与 req.engine="baidu"（keyed 官方 API）
+// 并存不冲突：id 不同、免 key、走浏览器。
+// 命名统一下划线后缀（与 zhihu_global/zhihu_site 同风格），不用计划里的 browser-baidu 连字符。
+export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser"];
+export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(engine);
+export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES];
 // 段 1 · rc.6 元数据：百度百科/图片（HTTP 侧实测空壳/403/antiFlag）标为仅浏览器档可救，段 4 承接。
 // 段 2 · rc.5 元数据：Brave(429)/Ecosia(403)/Mojeek(403)/Yandex(200-验证页) 两端都难 HTTP 抽（见 findings 三-b），
 // 不塞进代理 egress 表，而是前向声明为仅浏览器档——段 4 承接。它们不在 ALL_ENGINES，此表仅作约束：
@@ -11,7 +17,9 @@ export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "
 export const REQUIRES_BROWSER_ENGINES = ["baike", "bimage", "brave", "ecosia", "mojeek", "yandex"];
 export const requiresBrowser = (engine) => REQUIRES_BROWSER_ENGINES.includes(engine);
 // 模型内置搜索（按次计费）：只在你显式选中该引擎时使用；自动回退链与 auto 路由都不会兜底到它们。
-export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok"];
+// 段 4 rc.2 追加：so360_browser / sogou_browser 同样显式专用——自动调用只会制造失败
+// （搜狗 4/4 验证码、360 已有免 key HTTP 通路，浏览器通道属冗余），理由见 serp.ts BROWSER_EXPLICIT_ONLY。
+export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so360_browser", "sogou_browser"];
 // ---- Failure-aware fallback (issue #36) ----
 // Not every failure means the same thing. quota/auth are terminal for the process (the
 // engine cannot succeed again without user action), so they take a session-long cooldown;
@@ -86,7 +94,7 @@ export const TIME_ENGINES = ["tavily", "exa", "keenable", "firecrawl", "parallel
 // 虚拟搜索模式：不是单个引擎，而是 provider.search 内部的路由/并发策略
 export const SEARCH_MODES = ["auto", "multi"];
 
-export const DEFAULT_FALLBACK_ORDER = ["exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhipu", "bocha", "metaso", "bing", "anysearch", "ddg", "ddg-lite", "searxng"];
+export const DEFAULT_FALLBACK_ORDER = ["exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhipu", "bocha", "metaso", "bing", "anysearch", "ddg", "ddg-lite", "searxng", "baidu_browser"];
 
 export function normalizeDisabledEngines(value) {
   if (!Array.isArray(value)) return [];

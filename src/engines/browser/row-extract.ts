@@ -1,0 +1,294 @@
+// SERP 逐容器抽取器（0.24.0 · 段 4）
+//
+// 为什么需要它：现有 `extractBySelector`（advance.ts:388）里 `const hit = $(sel).first()`
+// 是给「单页面的单字段提取」（如文章标题）设计的；SERP 是列表页，必须**按容器循环、每容器取多字段**。
+// 实测：3 个 .c-container 各带不同 mu，extractBySelector 只抽出 1 条。
+//
+// 三层设计（真机实测支撑，见 .agents/plans/browser-serp-bridge/provider-gap-analysis.md §6）：
+//   1. URL 位置三家不同 —— 百度在容器自身 [mu]（20/20）、360 在子节点 a[data-mdurl]（5/7）、
+//      搜狗在 .r-sech[data-url]。故 url 描述是**分层对象**，不是单个属性名。
+//   2. URL 形态必须校验 —— 搜狗同一容器混着真链 / `/link?` 壳 / `?user_ip=183&...` 噪音。
+//   3. 结果卡类型（kind）与呈现分离 —— 百科卡在数据层保留，纯网页搜索呈现时可隐藏。
+import * as cheerio from "cheerio";
+
+/** URL 取值位置：[from] 决定从容器自身、子节点还是子链接取。 */
+export type RowUrlSource =
+  | { from: "self"; attr: string }
+  | { from: "child"; sel: string; attr: string }
+  | { from: "href"; sel: string };
+
+/** 结果卡类型。数据层全保留；呈现层可按键筛。 */
+export type RowKind = "web" | "baike" | "news" | "video" | "aggregate" | "other";
+
+export interface RowSpec {
+  /** 容器选择器。 */
+  row: string;
+  /** URL 取值位置。 */
+  url: RowUrlSource;
+  /** 标题选择器（容器内）；空 = 取容器 innerText 首行。 */
+  title?: string;
+  /** 摘要选择器（容器内）。 */
+  snippet?: string;
+  /** 日期选择器（容器内）。 */
+  date?: string;
+  /** 基础 URL，用于相对链接绝对化。 */
+  baseUrl?: string;
+  /**
+   * 卡片类型判定：(容器属性, 容器选择器类名, 已取到的 url) → RowKind。
+   * 不传则一律 "web"。用于百度按 tpl、按 url 域名识别百科卡。
+   */
+  classify?: (ctx: { attrs: Record<string, string>; classes: string; url: string }) => RowKind;
+  /**
+   * 是否保留该容器。不传 = 全保留。
+   * 注意：**不要在这里过滤百科卡**——百科在数据层要保留，只在呈现层隐藏。
+   */
+  keepRow?: (ctx: { attrs: Record<string, string>; classes: string }) => boolean;
+}
+
+export interface RowResult {
+  url: string;
+  title?: string;
+  snippet?: string;
+  publishedAt?: string;
+  /** 卡片类型，供呈现层筛选（百科卡 = "baike"）。 */
+  kind: RowKind;
+  /** 该卡片命中的原始模板标识（百度 tpl / 360 类名等），便于排查。 */
+  _tpl?: string;
+}
+
+export interface ExtractRowsOptions {
+  /** 丢弃非绝对 URL（`?user_ip=...` 这类相对噪音）。默认 true。 */
+  requireAbsolute?: boolean;
+  /** 默认拒绝的跳转壳 / 噪音模式。可在 spec 上追加。 */
+  rejectUrlPatterns?: RegExp[];
+}
+
+/** 默认拒绝的 URL 模式：跳转壳 + 搜索引擎自身域。 */
+const DEFAULT_REJECT: RegExp[] = [
+  // 跳转壳：点了才解析真链，直接给用户等于给壳
+  /\/link\?(?:url=|m=)/i,
+  /[?&]url=/i,
+  // 搜索引擎自身域名（不是结果）
+  /^https?:\/\/(?:[\w-]+\.)*so\.com\//i,
+  /^https?:\/\/(?:[\w-]+\.)*baidu\.com\/link/i,
+  // 「大家还在搜」这类站内检索噪音（搜狗实测 `?user_ip=183&bh=1&hintidx=0&query=...`）
+  /^\?/,
+  /hintidx=/i,
+];
+
+/**
+ * 站内/聚合卡域名后缀。
+ *
+ * ⚠️ **命中不丢弃**：这些是「大家还在搜」之类的聚合卡，数据层必须保留，
+ * 由 `kind: "aggregate"` 标记后交给呈现层决定是否给模型看（见 selectForPresentation）。
+ * 早期实现把它们当无效 URL 丢弃，导致「数据层全保留」的契约失效（测试实测 5→4）。
+ */
+const SELF_HOSTS = [
+  "recommend_list.baidu.com",
+  "nourl.ubs.baidu.com",
+  "ubs.baidu.com",
+];
+
+function isAbsolute(url: string): boolean {
+  return /^https?:\/\//i.test(url);
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** 是否站内/聚合卡域名（recommend_list 等）——用于标记 aggregate，数据层仍保留。 */
+export function isSelfHostUrl(url: string): boolean {
+  const h = hostOf(url);
+  if (!h) return false;
+  if (SELF_HOSTS.some((self) => h === self || h.endsWith(`.${self}`))) return true;
+  // 真机实测补充：`rel_base_realtime` 这类卡指向搜索引擎自身的 /s?tn=news 站内检索页，
+  // 不是外部结果（百度 SERP 实测 2/20 属此形态），同样应标记 aggregate。
+  return isSearchEngineSelfUrl(url);
+}
+
+/** 搜索引擎自身的站内检索/聚合路径（非外部结果）。 */
+const SELF_SEARCH_PATHS: Array<{ host: RegExp; path: RegExp }> = [
+  { host: /(^|\.)baidu\.com$/i, path: /^\/s\?/ },
+  { host: /(^|\.)so\.com$/i, path: /^\/s\?/ },
+  { host: /(^|\.)sogou\.com$/i, path: /^\/(web|s)\?/ },
+  { host: /(^|\.)toutiao\.com$/i, path: /^\/search\/jump/ },
+];
+
+function isSearchEngineSelfUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const h = u.hostname;
+    return SELF_SEARCH_PATHS.some((r) => r.host.test(h) && r.path.test(u.pathname + u.search));
+  } catch {
+    return false;
+  }
+}
+
+/** 判断一个候选 URL 是否可作结果链接。 */
+export function isUsableResultUrl(url: unknown, extraReject: RegExp[] = []): url is string {
+  if (typeof url !== "string") return false;
+  const s = url.trim();
+  if (!s) return false;
+  if (!isAbsolute(s)) return false;
+  for (const re of [...DEFAULT_REJECT, ...extraReject]) {
+    if (re.test(s)) return false;
+  }
+  const h = hostOf(s);
+  if (!h) return false;
+  return true;
+}
+
+/** 取容器自身属性快照（小写名）。cheerio 1.2 未导出 AnyNode，这里用宽松类型。 */
+function attrsOf($: cheerio.CheerioAPI, el: any): Record<string, string> {
+  const raw = (el as any).attribs ?? {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) out[String(k).toLowerCase()] = String(v ?? "");
+  return out;
+}
+
+/** 按 RowUrlSource 从容器取 URL 候选（可能为空）。 */
+function pickUrl($: cheerio.CheerioAPI, $row: cheerio.Cheerio<any>, src: RowUrlSource): string {
+  if (src.from === "self") {
+    const v = $row.attr(src.attr);
+    return typeof v === "string" ? v.trim() : "";
+  }
+  if (src.from === "child") {
+    const node = $row.find(src.sel).first();
+    if (node.length === 0) return "";
+    const v = node.attr(src.attr);
+    return typeof v === "string" ? v.trim() : "";
+  }
+  // from === "href"：先按 spec 的选择器找，找不到再退回任意链接
+  const direct = $row.find(src.sel).first();
+  const target = direct.length > 0 ? direct : $row.find("a[href]").first();
+  if (target.length === 0) return "";
+  const v = target.attr("href");
+  return typeof v === "string" ? v.trim() : "";
+}
+
+/** 相对链接 → 绝对。失败则原样返回。 */
+function absolutize(url: string, baseUrl?: string): string {
+  if (!baseUrl) return url;
+  try {
+    return new URL(url, baseUrl).toString();
+  } catch {
+    return url;
+  }
+}
+
+/** 归一空白、截断过长文本。 */
+function clean(text: string | undefined, max = 400): string | undefined {
+  if (!text) return undefined;
+  const s = String(text).replace(/\s+/g, " ").trim();
+  if (!s) return undefined;
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+}
+
+/**
+ * 按容器循环抽取 SERP 结果。
+ *
+ * 与 extractBySelector 的关键差异：**不走 `.first()`**，对每个容器独立抽字段。
+ * 返回空数组表示选择器没命中（调用方应 fallback 到整页 markdown + 噪声过滤）。
+ */
+export function extractRows(
+  html: string,
+  spec: RowSpec,
+  options: ExtractRowsOptions = {},
+): RowResult[] {
+  if (!html || !spec?.row) return [];
+  const $ = cheerio.load(html);
+  // 脚本/样式/模板不该参与文本抽取
+  $("script, style, noscript, template").remove();
+
+  const requireAbsolute = options.requireAbsolute !== false;
+  const extraReject = options.rejectUrlPatterns ?? [];
+  const rows = $(spec.row);
+  if (rows.length === 0) return [];
+
+  const out: RowResult[] = [];
+  const seen = new Set<string>();
+
+  rows.each((_, el) => {
+    const $row = $(el);
+    const attrs = attrsOf($, el);
+    const classes = String(attrs.class ?? "");
+
+    if (spec.keepRow && !spec.keepRow({ attrs, classes })) return;
+
+    let rawUrl = pickUrl($, $row, spec.url);
+    if (!rawUrl) return;
+    rawUrl = absolutize(rawUrl, spec.baseUrl);
+
+    if (requireAbsolute && !isAbsolute(rawUrl)) return;
+    if (!isUsableResultUrl(rawUrl, extraReject)) return;
+
+    // 标题：显式选择器优先；否则容器 innerText 首行（头条/搜狗部分卡无 h3）
+    let title: string | undefined;
+    if (spec.title) {
+      const t = $row.find(spec.title).first();
+      if (t.length > 0) title = clean(t.text(), 200);
+    }
+    if (!title) {
+      const whole = clean($row.text(), 200);
+      if (whole) title = whole.split(/[。！？\n]/)[0]?.trim() || whole;
+    }
+    if (!title) return;
+
+    const snippet = spec.snippet ? clean($row.find(spec.snippet).first().text(), 400) : undefined;
+    const publishedAt = spec.date ? clean($row.find(spec.date).first().text(), 40) : undefined;
+
+    // 去重（同一容器可能被多个选择器命中）
+    const key = rawUrl.replace(/\/+$/, "");
+    if (seen.has(key)) return;
+    seen.add(key);
+
+    const tpl = attrs.tpl || undefined;
+    // kind：显式 classify 优先；否则站内聚合域自动标 aggregate（数据层保留，呈现层可隐藏）
+    const kind: RowKind = spec.classify
+      ? spec.classify({ attrs, classes, url: rawUrl })
+      : isSelfHostUrl(rawUrl)
+        ? "aggregate"
+        : "web";
+
+    const item: RowResult = { url: rawUrl, kind };
+    if (title) item.title = title;
+    if (snippet) item.snippet = snippet;
+    if (publishedAt) item.publishedAt = publishedAt;
+    if (tpl) item._tpl = tpl;
+    out.push(item);
+  });
+
+  return out;
+}
+
+/**
+ * 呈现层过滤：把数据层保留的卡片按模式筛掉，避免把聚合卡/百科卡塞给 LLM。
+ *
+ * **这是"隐藏"而不是"丢弃"**——数据层已经拿到全部结果，这里只决定给模型看哪些。
+ * 默认纯网页搜索 = 只给 web；百科卡保留在数据里，需要时（如 `includeKinds`）可放出来。
+ */
+export function selectForPresentation(
+  rows: RowResult[],
+  opts: { includeKinds?: RowKind[]; max?: number } = {},
+): RowResult[] {
+  const include = opts.includeKinds ?? ["web"];
+  const allow = new Set<RowKind>(include);
+  const picked = rows.filter((r) => allow.has(r.kind));
+  return typeof opts.max === "number" && opts.max > 0 ? picked.slice(0, opts.max) : picked;
+}
+
+/**
+ * 数据层 → 呈现层的一次性便捷函数。
+ * 返回 `{ all, visible }`：`all` 供日志/诊断，`visible` 才是喂给 LLM 的。
+ */
+export function splitByPresentation(
+  rows: RowResult[],
+  opts: { includeKinds?: RowKind[]; max?: number } = {},
+): { all: RowResult[]; visible: RowResult[] } {
+  return { all: rows, visible: selectForPresentation(rows, opts) };
+}

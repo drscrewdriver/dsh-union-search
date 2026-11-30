@@ -10,7 +10,7 @@ import http from "node:http";
 import zlib from "node:zlib";
 import { exec } from "node:child_process";
 import { mcpCall, mcpContentText } from "./mcp_adapter.js";
-import { createBridgeGate, fenceMode, getRequestRejection, isLoopbackRequest, probeHostAdmission, type HostAdmission } from "./fence";
+import { createBridgeGate, fenceMode, getRequestRejection, isLoopbackRequest, probeHostAdmission, readService, type HostAdmission } from "./fence";
 import TurndownService from "turndown";
 import { gfm } from "@joplin/turndown-plugin-gfm";
 import * as cheerio from "cheerio";
@@ -44,6 +44,8 @@ import { zhihuMcpHeaders, zhihuToSources, searchZhihuGlobal, searchZhihuSite } f
 import { REL_TO_ONE, searchZhipu, searchBocha, searchMetaso } from "./engines/keyed/domestic";
 import { doubaoTimeRange, DOUBAO_ERROR_HINTS, searchDoubao } from "./engines/keyed/doubao";
 import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict } from "./engines/common";
+// 段 4（0.24.0）：浏览器 SERP 桥 —— 真浏览器访问搜索引擎并把 DOM 抽成结构体。
+import { browserSearch as browserSearchEngine, listSerpEngines, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, isBrowserProvider, searchBrowserProvider } from "./engines/browser/serp";
 import { OUR_LEGACY_PROVIDER_IDS, classifyPin, computeTakeoverState, rollbackPinnedFields } from "./provider-takeover";
 import { PLUGIN_VERSION, NPM_REGISTRY_URL, PLUGIN_NPM_URL, PLUGIN_REPO_URL, fetchLatestVersion, verifyInstalledVersion, compareVersions, detectInstallMode } from "./provider-update";
 import { ADVANCE_FETCH_TIMEOUT_MS, ADVANCE_FETCH_MAX_CHARS_DEFAULT, ADVANCE_FETCH_MAX_CHARS_LIMIT, buildHostTwinTurndown, hostTwinTurndown, repairBrokenLinks, TRACKING_PARAM_PATTERN, absolutizeRelativeLinks, postprocessMarkdown, normalizeHeadings, smartTruncate, htmlToMarkdownGfm, parseFieldSpecs, extractBySelector, isPrivateIpCase, isPrivateHost, assertFetchTargetAllowed, CHALLENGE_PAGE_PATTERN, parseCookieMap, matchCookieEntry, advanceFetch } from "./advance";
@@ -155,7 +157,7 @@ function toView(descriptor) {
   };
 }
 
-function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate) {
+function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate, getBrowserFetch?) {
   const allowlisted = () =>
     settings
       .describe({ redactSecrets: true })
@@ -163,6 +165,29 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
       .map((descriptor) => String(descriptor.ns));
 
   const handlers = {
+    // ── 浏览器 SERP 桥（0.24.0 · 段 4 MVP）──────────────────────────────────
+    // 借 dsh-browser-cdp 的已登录浏览器访问搜索引擎，把 SERP DOM 直接抽成结构体。
+    // 与 rawSearch 的区别：rawSearch 走 HTTP（国内引擎会撞风控墙），这条走真浏览器。
+    async browserSearch(request) {
+      const req = request && typeof request === "object" ? request : {};
+      const svc = typeof getBrowserFetch === "function" ? getBrowserFetch() : null;
+      const res = await browserSearchEngine(svc, req);
+      if (res.ok) return { ok: true, value: res.value };
+      const failed = res as Extract<typeof res, { ok: false }>;
+      return { ok: false, code: failed.code, message: failed.message, ...(failed.value ? { value: failed.value } : {}) };
+    },
+    // 探测口：告诉调用方当前可用性（浏览器服务在不在位 + 支持哪些引擎）
+    async browserSearchProbe() {
+      const svc = typeof getBrowserFetch === "function" ? getBrowserFetch() : null;
+      return {
+        ok: true,
+        value: {
+          serviceAvailable: Boolean(svc && typeof svc.fetchRenderedHtml === "function"),
+          engines: listSerpEngines(),
+          unsupported: [...UNSUPPORTED_SERP_ENGINES],
+        },
+      };
+    },
     async checkUpdate() {
       const latest = await fetchLatestVersion();
       if (latest === null) {
@@ -618,6 +643,27 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
     },
     {
       kind: "exact",
+      path: `${BRIDGE_PREFIX}/browser-search`,
+      handler: async (req, res) => {
+        if (!gate(req, res)) return;
+        const body = await readJsonBody(req);
+        if (body === undefined) {
+          writeJson(res, 400, { ok: false, code: "search-rejected", message: "malformed JSON body" });
+          return;
+        }
+        writeJson(res, 200, await handlers.browserSearch(body));
+      },
+    },
+    {
+      kind: "exact",
+      path: `${BRIDGE_PREFIX}/browser-search-probe`,
+      handler: async (req, res) => {
+        if (!gate(req, res)) return;
+        writeJson(res, 200, await handlers.browserSearchProbe());
+      },
+    },
+    {
+      kind: "exact",
       path: `${BRIDGE_PREFIX}/debug-generation`,
       handler: (req, res) => {
         if (!gate(req, res)) return;
@@ -972,6 +1018,17 @@ function apply(ctx, config) {
             result = await searchSo360Image(request.query, request.maxResults, cfg, effSignal);
           } else if (engine === "so360-news") {
             result = await searchSo360News(request.query, request.maxResults, cfg, effSignal);
+          } else if (isBrowserProvider(engine)) {
+            // 段 4 · rc.2：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器。
+            // 服务不在位时抛错（browser-unavailable），让 classifyFailure/回退链正常接手；
+            // 不要在这里静默返回空数组。
+            result = await searchBrowserProvider(
+              BROWSER_PROVIDER_IDS[engine],
+              getBrowserFetch(),
+              request.query,
+              request.maxResults,
+              effSignal,
+            );
           } else if (engine === "exa") {
             // exa：有 key 走 REST，无 key 走 keyless MCP（免费）
             const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
@@ -1356,7 +1413,10 @@ function apply(ctx, config) {
         (args) => runEngineTests(args),
         getCredentials,
         () => ({ ...takeoverSelfCheck, autoRestore: current().autoRestoreOnDispose !== false, pinned: pinnedSnapshot }),
-        gate
+        gate,
+        // 延迟求值：getBrowserFetch 在本函数之后才定义（TDZ），但桥接 handler 只在
+        // 请求到达时调用，那时 apply 早已跑完，闭包读取安全。
+        () => getBrowserFetch()
       ).map((route) =>
         // 0.2.3+ 的 auth 由宿主执行；0.2.2 及更早不认该字段（静默忽略），闸门在 gate 里。
         structuralMode === "authorize"
@@ -1472,20 +1532,21 @@ function apply(ctx, config) {
 
   ctx.web.registerSearchProvider(provider);
 
+  // 惰性探测 dsh-browser-cdp 的 browser-fetch 服务（cordis 服务总线）。
+  //
+  // 0.24.0 修：原来只用 `ctx.get`，但 `get` 走 Proxy 的「未注入即抛」陷阱——本插件
+  // 的 inject 只有 web，`ctx.get("browser-fetch")` 必然抛错被 catch 吞成 null，
+  // 浏览器升级档 / SERP 桥成死代码（与 0.19.1 fence.ts readService 同一个坑）。
+  // 改用 readService：`ctx.reflect.get` 优先（不需要 inject 声明），再退回 `get`。
+  //
+  // 提到 apply 作用域：注册 fetch provider 的分支和 SERP 桥路由共用同一个探测口。
+  const getBrowserFetch = () => readService(ctx, "browser-fetch") ?? null;
+
   // fetch provider 注册（0.12.0，上游 #161 结构性免疫）：把内置 advanceFetch 栈接到宿主
   // web_fetch 出口。可用性或钉选都由 fetchTakeover 控制：默认关 → available()=false，
   // 宿主选择规则里根本不参与（不引入 AMBIGUOUS）；开启 → 单可用自动选或随 takeover 钉选。
   // 旧宿主无 registerFetchProvider 缝：能力探测跳过，不崩。
   if (typeof ctx.web.registerFetchProvider === "function") {
-    // 惰性探测 dsh-browser-cdp 的 browser-fetch 服务（cordis 服务总线）：未装/未启用时
-    // ctx.get 回 undefined，升级档自动惰性降级，不需要任何配置联动。
-    const getBrowserFetch = () => {
-      try {
-        return ctx.get("browser-fetch") ?? null;
-      } catch {
-        return null;
-      }
-    };
     ctx.web.registerFetchProvider({
       id: "union-search",
       available: () => current().fetchTakeover === true,
@@ -1696,6 +1757,11 @@ function apply(ctx, config) {
           return await searchSo360Image(q, n, cfg);
         case "so360-news":
           return await searchSo360News(q, n, cfg);
+        // 段 4 rc.2：设置页「测试引擎」也要能测浏览器族
+        case "baidu_browser":
+        case "so360_browser":
+        case "sogou_browser":
+          return await searchBrowserProvider(BROWSER_PROVIDER_IDS[engine], getBrowserFetch(), q, n);
         case "exa": {
           const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
           if (key) return await searchExa(q, n, key, tr);
@@ -2621,6 +2687,19 @@ function apply(ctx, config) {
 }
 
 export { assertFetchTargetAllowed };
+
+// 段 4（0.24.0）：SERP 逐容器抽取 —— 现有 extractBySelector 的 .first() 只取单条，
+// 列表页必须按容器循环（真机：3 个 .c-container 各带不同 mu，旧实现只出 1 条）。
+export {
+  extractRows,
+  isUsableResultUrl,
+  isSelfHostUrl,
+  selectForPresentation,
+  splitByPresentation,
+} from "./engines/browser/row-extract";
+
+// 段 4（0.24.0）：浏览器 SERP 桥 —— 借 dsh-browser-cdp 登录态访问搜索引擎并结构化。
+export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, isBrowserProvider, searchBrowserProvider } from "./engines/browser/serp";
 
 export {
   ALL_ENGINES,
