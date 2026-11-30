@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.22.1 (2026-11-30)
+
+**补漏：`timeRange` 分支同样受 `allowFallback` 控制（rc.6 只堵了一个入口）。**
+
+### 问题（真机实测暴露）
+
+```js
+advanced_search({ engine: 'baidu_browser', query: 'a', timeRange: 'day' })
+// → Search (exa, timeRange=day):
+//   Note: baidu_browser does not support time filtering ..., using exa.
+```
+
+0.22.0-rc.6 修好了「显式点名不静默换引擎」，但只覆盖了**无 timeRange** 的 `else` 分支。
+`if (timeRange)` 分支仍无条件拼 `[otherTime, noTime]`：
+
+```ts
+chain = [...preferredFirst, ...otherTime, ...noTime];   // ← 无视 allowFallback
+```
+
+而 `baidu_browser` / `so360_browser` / `sogou_browser` **不在 `TIME_ENGINES` 里**，
+落进 `noTime` 被排到最后；`otherTime` 里的 exa 先跑并成功 → 又是静默替换。
+
+这不是理论问题：本仓 1.19.0 的 obscura 真机验收就撞上了（当时用带 timeRange 的查询）。
+
+### 改动
+
+- `timeRange` 分支读取 `allowFallback`（与 `else` 分支同一语义）：
+  - **默认（严格）**：`chain = [preferred]`，只跑点名的引擎。
+    点名引擎不支持时间过滤时，**按无过滤跑它**（用户要的是这个引擎，不是时间过滤），
+    而不是回退到别的引擎。
+  - **`allowFallback:true`**：保留原行为 `[preferred, ...otherTime, ...noTime]`。
+- 回归测试 2 条（`test/strict-engine.test.mjs`）：
+  - `timeRange` 块内拼接语句必须位于 `if (allowFallback) {` 之后，且严格分支存在；
+  - `TIME_ENGINES` 不得包含任何 browser 系引擎（防止有人"顺手"加进去又踩回去）。
+
+### 门禁
+
+- `npm test` **273/273**（基线 271 → +2）
+- `tsc -p tsconfig.host.json` / `tsconfig.client.json` 无输出
+
 ## 0.22.0-rc.6 (2026-11-30)
 
 **显式点名引擎 = 严格请求（不再静默替换）。**

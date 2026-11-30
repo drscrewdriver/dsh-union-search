@@ -33,3 +33,39 @@ test('源码契约：显式引擎的链默认不追加 others，allowFallback �
   // 报错必须给出可执行的下一步
   assert.match(src, /allowFallback:true to let another engine substitute/, '报错缺少 allowFallback 提示')
 })
+
+// 0.22.0-rc.7 补漏：timeRange 分支同样受 allowFallback 控制
+// 背景：rc.6 只堵了 `else`（无 timeRange）分支，`if (timeRange)` 分支仍无条件拼
+// [otherTime, noTime]。而 baidu_browser/so360_browser/sogou_browser 不在 TIME_ENGINES
+// 里 → 落进 noTime 排最后 → `engine=baidu_browser` + timeRange 会先跑 exa 并成功，
+// 静默替换用户点名的引擎。
+test('源码契约：timeRange 分支也受 allowFallback 控制（rc.7 补漏）', async () => {
+  const fs = await import('node:fs')
+  const src = fs.readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
+  // 两个分支各自读一次 allowFallback（不是共用外层变量）
+  const reads = src.match(/const allowFallback = request\.allowFallback === true/g) || []
+  assert.ok(reads.length >= 2, `timeRange 分支未读取 allowFallback（只找到 ${reads.length} 处）`)
+  // timeRange 分支的严格模式只能包含点名的那个引擎
+  assert.match(src, /chain = preferredFirst;/, '缺少 timeRange 严格模式（chain = preferredFirst）')
+  // 严格模式下不得再把 otherTime/noTime 拼进去：
+  // 在 timeRange 块内部，拼接语句必须位于 `if (allowFallback) {` 之后、
+  // 且 timeRange 块里必须出现 `} else {` + `chain = preferredFirst;` 这一对。
+  const block = src.slice(
+    src.indexOf('if (timeRange) {'),
+    src.indexOf('chain = [...preferredFirst, ...others]'),
+  )
+  assert.ok(block.length > 0, '未找到 timeRange 块')
+  const openIdx = block.indexOf('if (allowFallback) {')
+  const concatIdx = block.indexOf('chain = [...preferredFirst, ...otherTime, ...noTime];')
+  const strictIdx = block.indexOf('chain = preferredFirst;')
+  assert.ok(openIdx >= 0, 'timeRange 块内缺少 allowFallback 分支')
+  assert.ok(concatIdx > openIdx, 'otherTime/noTime 拼接必须在 allowFallback 分支内')
+  assert.ok(strictIdx > concatIdx, '缺少严格模式分支（chain = preferredFirst）')
+})
+
+test('TIME_ENGINES 不含任何 browser 系引擎（这就是漏的成因，防止有人误加）', async () => {
+  const { TIME_ENGINES } = await import('../lib/index.js')
+  for (const id of ['baidu_browser', 'so360_browser', 'sogou_browser']) {
+    assert.ok(!TIME_ENGINES.includes(id), `${id} 不该进 TIME_ENGINES（browser SERP 不支持时间过滤）`)
+  }
+})

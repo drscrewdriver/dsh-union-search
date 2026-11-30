@@ -943,12 +943,27 @@ function apply(ctx, config) {
         const enabledOrder = enabledEngines(disabledEngines, fallbackOrder);
         if (disabledSet.has(preferred)) preferredSkippedReason = "disabled";
         if (timeRange) {
-          const timeEngines = enabledOrder.filter((engine) => TIME_ENGINES.includes(engine));
-          const preferredFirst = [preferred].filter((engine) => !disabledSet.has(engine) && TIME_ENGINES.includes(engine));
-          const otherTime = timeEngines.filter((engine) => engine !== preferred);
-          const noTime = enabledOrder.filter((engine) => !TIME_ENGINES.includes(engine) && engine !== preferred);
-          chain = [...preferredFirst, ...otherTime, ...noTime];
-          if (!disabledSet.has(preferred) && !TIME_ENGINES.includes(preferred)) preferredSkippedReason = "time-filter";
+          // 显式点名 = 严格请求（0.22.0-rc.7 补漏）：这个分支原先**无视** allowFallback，
+          // 无条件拼上 [otherTime, noTime] 整条回退链。而 baidu_browser/so360_browser/
+          // sogou_browser 恰好不在 TIME_ENGINES 里 → 落进 noTime 排到最后，于是
+          // `engine=baidu_browser` + timeRange 会先跑 exa 并成功，静默替换掉用户点名的引擎。
+          // rc.6 只堵了 else 分支，这里是同一个洞的第二个入口。
+          const allowFallback = request.allowFallback === true;
+          const preferredFirst = [preferred].filter((engine) => !disabledSet.has(engine));
+          if (!disabledSet.has(preferred) && !TIME_ENGINES.includes(preferred)) {
+            // 点名的引擎不支持时间过滤：说清楚，但绝不偷偷换成别的引擎。
+            preferredSkippedReason = "time-filter";
+          }
+          if (allowFallback) {
+            const timeEngines = enabledOrder.filter((engine) => TIME_ENGINES.includes(engine));
+            const otherTime = timeEngines.filter((engine) => engine !== preferred);
+            const noTime = enabledOrder.filter((engine) => !TIME_ENGINES.includes(engine) && engine !== preferred);
+            chain = [...preferredFirst, ...otherTime, ...noTime];
+          } else {
+            // 严格模式：只跑点名的那个（点名引擎不支持 timeRange 时，仍按无过滤跑它，
+            // 而不是回退——用户要的是这个引擎，不是时间过滤）。
+            chain = preferredFirst;
+          }
         } else {
           const preferredFirst = disabledSet.has(preferred) ? [] : [preferred];
           // 显式点名 = 严格请求（0.22.0-rc.6）：默认**不再**把整条回退链追加在后面。
