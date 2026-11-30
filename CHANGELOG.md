@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.22.0-rc.5 (2026-11-30)
+
+**接入 dsh-browser-cdp 1.18.0 的 `quickSearch`：`*_browser` 引擎在 ego-cli 下终于可用。**
+
+- `BrowserSearchRequest.quickSearch`（默认 **true**）：端点不可达时让 transport 拉起
+  一个独立 profile 的临时 Chrome。ego-cli 通道下没有可 CDP 连的浏览器是**常态**，
+  默认 false 会让 `*_browser` 在主流配置下永远不可用。
+- 老 transport（<1.18.0）忽略该字段，行为不变。
+- `BrowserFetchService` 接口同步补 `quickSearch`。
+
+### 真机端到端（browser-cdp 仓内跑，避免跨仓 peer 解析）
+
+```
+RUN_QUICK_E2E=1 vitest run tests/quicksearch-e2e.test.ts
+ok: true | allCount: 10 | visibleCount: 5
+kindCounts: {baike:2,aggregate:3,web:5}   ← 与历史真机数据一致
+htmlBytes: 1,104,421 | first: deepseek.com/harness
+无 baidu.com/link 残留 | 3.3s
+```
+
+全量 262/262 全绿。
+
 ## 0.22.0-rc.4 (2026-11-30)
 
 **错误文案可读性：干掉 `[object Object]`。**

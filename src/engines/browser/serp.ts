@@ -24,7 +24,15 @@ import {
 /** browser-fetch 服务的最小结构契约（只依赖我们用到的那个方法）。 */
 export interface BrowserFetchService {
   fetchRenderedHtml(
-    req: { url: string; waitUntil?: string; maxBytes?: number; timeoutMs?: number; headers?: Record<string, string> },
+    req: {
+      url: string
+      waitUntil?: string
+      maxBytes?: number
+      timeoutMs?: number
+      headers?: Record<string, string>
+      /** dsh-browser-cdp ≥1.18.0：端点不可达时拉起临时 Chrome（独立 profile）。 */
+      quickSearch?: boolean
+    },
     signal?: AbortSignal,
   ): Promise<
     | {
@@ -143,6 +151,15 @@ export interface BrowserSearchRequest {
   includeKinds?: RowKind[];
   /** 第几页，默认 1。 */
   page?: number;
+  /**
+   * 端点不可达时是否让 transport 拉起一个临时 Chrome（dsh-browser-cdp ≥1.18.0）。
+   *
+   * 为什么默认 true：ego-cli 通道下没有可 CDP 连的浏览器是**常态**，而不是
+   * 异常——若默认 false，`*_browser` 引擎在主流配置下永远不可用。临时 Chrome
+   * 用独立 profile（不带登录态），搜索 SERP 不需要登录，代价可接受。
+   * 老 transport（<1.18.0）会忽略这个字段，行为不变。
+   */
+  quickSearch?: boolean;
 }
 
 export interface BrowserSearchValue {
@@ -235,6 +252,9 @@ export async function browserSearch(
         // 0.22.0-rc.3：带引擎首页 referer，降低「无来源直跳」的风控特征。
         // 白名单头由 transport 侧把关（cookie 被整体拒绝），这里只管给。
         headers: { referer: engine.spec.baseUrl },
+        // 0.22.0-rc.5：默认允许 transport 在无 CDP 端点时拉起临时 Chrome。
+        // ego-cli 通道下没有可连的浏览器是常态，断言默认 true 才能让 *_browser 可用。
+        quickSearch: request.quickSearch !== false,
       },
       signal,
     );
