@@ -326,3 +326,14 @@ test("rc.3: 截断 notes 用中文显性措辞", async () => {
   assert.equal(res.ok, true);
   assert.ok(res.value.notes.some((n) => n.includes("结果可能不全")));
 });
+// ── 落点 URL 必须出现在 bot-wall 文案里（obscura 实测 run3 形态）────────
+test("bot-wall 文案带上实际落点（obscura run3：跳 ds_svcp 中间页）", async () => {
+  const svc = stubSvc("<html><head><title>百度安全验证</title></head><body></body></html>", {
+    finalUrl: "https://bioc-static.cdn.bcebos.com/pages/ds_svcp.html?backurl=x",
+  });
+  const res = await browserSearch(svc, { engine: "baidu", query: "dsh plugin" });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "bot-wall");
+  assert.match(res.message, /landed on .*ds_svcp\.html/);
+  assert.equal(res.value.finalUrl, "https://bioc-static.cdn.bcebos.com/pages/ds_svcp.html?backurl=x");
+});

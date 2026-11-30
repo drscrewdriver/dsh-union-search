@@ -75,6 +75,17 @@ export function uniqueSources(sources, limit) {
 // 命中任一签名即视为风控墙，抛出的消息含 "captcha"，classifyFailure 归 bot-wall（60s 冷却）。
 export const DOMESTIC_BOT_WALL_URL = /bioc-static\.cdn\.bcebos\.com|\/pages\/ds_svcp|\/captcha\/|wappass|seccaptcha|\/antip=|risk\/verify/i;
 export const DOMESTIC_BOT_WALL_BODY = /ds_svcp|bioc-static\.cdn\.bcebos\.com|请完成安全验证|安全验证|人机验证|访问验证|百度安全验证|captcha/i;
+// 段 5 rc.1（bcdp obscura 实测 run3）：百度安全验证中间页的**标题**是最后一道可判据。
+// 落点是 bioc-static.cdn.bcebos.com/pages/ds_svcp.html 时 URL 已能命中，但
+// 该中间页也可能挂在带 backurl 的其它域名下——那一档只有 <title>百度安全验证</title>
+// 是稳定的（正文里没有常规关键词，findings §3 run3）。
+export const DOMESTIC_BOT_WALL_TITLE = /百度安全验证|安全验证|人机验证|访问验证|验证码|captcha/i;
+
+/** 抽 <title>…</title>（截断防超长 body 回溯）。空 = 没有标题。 */
+function titleOf(html: string): string {
+  const m = /<title[^>]*>([\s\S]{0,200}?)<\/title>/i.exec(html.slice(0, 20000));
+  return (m?.[1] ?? "").replace(/\s+/g, " ").trim();
+}
 // 返回命中的引擎名（"baidu"/"sogou"/"generic"）用于错误文案；未命中返回 null。
 // 主判据是落点 URL，正文签名仅在 baidu/sogou 宿主上作兵底，避免误伤 360 等其它引擎。
 export function detectDomesticBotWall(finalUrl?: string, html?: string): string | null {
@@ -87,7 +98,15 @@ export function detectDomesticBotWall(finalUrl?: string, html?: string): string 
     if (/\/captcha\/|\/antip=|risk\/verify/i.test(u) || isSogou) return "sogou";
     return "generic";
   }
-  if ((isBaidu || isSogou) && DOMESTIC_BOT_WALL_BODY.test(String(html ?? "").slice(0, 6000))) {
+  const body = String(html ?? "");
+  // 标题判据放在正文之前：中间页的正文是渲染脚本，标题才是那句「百度安全验证」。
+  const title = titleOf(body);
+  if (title !== "" && DOMESTIC_BOT_WALL_TITLE.test(title)) {
+    if (isBaidu) return "baidu";
+    if (isSogou) return "sogou";
+    return "generic";
+  }
+  if ((isBaidu || isSogou) && DOMESTIC_BOT_WALL_BODY.test(body.slice(0, 6000))) {
     return isBaidu ? "baidu" : "sogou";
   }
   return null;

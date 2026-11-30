@@ -299,6 +299,7 @@ export async function browserSearch(
   // 字段存在即**采信**（DOM/JS 特征页面内判定最准）；字段缺失（老 transport）
   // 退回 detectDomesticBotWall 关键词匹配。
   const hc = rendered.humanCheck;
+  const landed = String(finalUrl ?? "");
   const wall = hc && typeof hc.detected === "boolean"
     ? (hc.detected ? (hc.kind ?? "generic") : "")
     : detectDomesticBotWall(finalUrl, html);
@@ -310,7 +311,11 @@ export async function browserSearch(
         (wall === "generic"
           ? `engine "${engineId}" landed on an anti-bot verification page (captcha)`
           : `${wall} served an anti-bot verification page (captcha)`) +
-        ` - solve it in the ego-LITE browser window (the plain-Chrome window WITHOUT a space button, NOT your ego app) at: ${url}`,
+        ` - solve it in the ego-LITE browser window (the plain-Chrome window WITHOUT a space button, NOT your ego app) at: ${url}` +
+        // 落点与请求地址不同时必须把落点说出来：obscura 实测 run3 跳到
+        // bioc-static.cdn.bcebos.com/pages/ds_svcp.html，只说 baidu.com/s?wd=…
+        // 会让人以为「百度结果页被判成验证码」，其实页面早被重定向走了。
+        (landed !== "" && landed !== url ? ` (landed on ${landed})` : ""),
       value: { engine: engineId, engineLabel: engine.label, query, finalUrl, statusCode },
     };
   }
