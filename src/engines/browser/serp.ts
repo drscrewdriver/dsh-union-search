@@ -462,6 +462,8 @@ export const BROWSER_PROVIDER_IDS: Record<string, string> = {
   baidu_browser: "baidu",
   so360_browser: "so360",
   sogou_browser: "sogou",
+  // 0.23.0-rc.5（egress Phase 3 / task_3.2）：唯一跑通的外网浏览器档（真机 200/10 真链）。
+  yandex_browser: "yandex",
 };
 
 export const isBrowserProvider = (engine: string): boolean =>
@@ -474,11 +476,13 @@ export const isBrowserProvider = (engine: string): boolean =>
  * 未被禁用的引擎都追加进链——注册进 ALL_ENGINES 就等于「允许自动调用」。
  * 而这两个自动调用只会制造失败：
  *   - `sogou_browser`：真机 4/4 次触发图片点选验证码，自动跑等于每次都失败 + 60s 冷却。
+ *   - `yandex_browser`：无头必撞 SmartCaptcha（要人工接管成有头窗口过一次才能拿到 cookie）。
+ *     自动跑意味着「用户什么都没点，弹出一个验证码窗口」——比失败更糟。
  *   - `so360_browser`：360 的 HTTP 直连已稳定免 key（实测 10/10），浏览器通道属冗余，
  *     自动调用只会多花一次真浏览器加载（秒级）。
  * 两者仍可显式点名（`engine: "sogou_browser"`）——人工过完验证码后就想直连时有用。
  */
-export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser"];
+export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];

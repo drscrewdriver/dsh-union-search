@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.23.0-rc.5 (2026-12-01)
+
+**段 5 第五步：`yandex_browser` 注册 + 路由同步（Phase 3 / task_3.2 + task_3.3，二者必须同落）。**
+
+### 为什么合并两个 task 成一个 rc
+
+`test/browser-provider.test.mjs` 里有三条**跨文件一致性**断言：`BROWSER_PROVIDER_IDS` 的每个 id
+都必须（a）在 `ALL_ENGINES` 里、（b）是 `FREE_ENGINES`、（c）若在 `BROWSER_EXPLICIT_ONLY` 则
+`EXPLICIT_ONLY_ENGINES` 必须同步。只改 serp.ts 会让这三条同时红——和 Phase 1 的 rc.1 一样，
+「分开落地 tsc/测试就过不去」，所以合并。
+
+### 改动
+
+- `serp.ts`：`BROWSER_PROVIDER_IDS.yandex_browser = "yandex"`；
+  `BROWSER_EXPLICIT_ONLY` 加 `yandex_browser`（无头必撞 SmartCaptcha，自动调用 = 无故弹窗）。
+- `route.ts`：`FREE_ENGINES` / `BROWSER_TIER_ENGINES`（`ALL_ENGINES` 由它展开）/
+  `EXPLICIT_ONLY_ENGINES` 三处同步。
+- `index.ts`：设置页「测试引擎」开关加 `yandex_browser` 分支。
+- 测试：把既有「三个 _browser 引擎」断言更新为四个；新增「只显式点名、不进默认回退链」与
+  「`routeEngines` 自动链里不出现」两条。
+
+### 门禁
+
+- `npm test` **288 → 289/289 全绿**
+- `tsc host/client` 无输出
+- 产物：`dsh-union-search-0.23.0-rc.5.tgz`；`publishConfig.tag` = `next`
+
 ## 0.23.0-rc.4 (2026-12-01)
 
 **段 5 第四步：新引擎 —— `yandex`（Phase 3 / task_3.1）。**
