@@ -18,6 +18,8 @@ import {
   isBrowserProvider,
   searchBrowserProvider,
   routeEngines,
+  REQUIRES_BROWSER_ENGINES,
+  requiresBrowser,
 } from "../lib/index.js";
 
 // ── 注册自洽 ────────────────────────────────────────────────────────────
@@ -177,4 +179,15 @@ test("yandex_browser 不进自动路由链：注册 ≠ 允许自动调用", () 
   const chain = routeEngines("deepseek", {});
   assert.ok(chain.includes("yandex_browser") === false, "自动链里不得出现 yandex_browser");
   assert.ok(chain.includes("baidu_browser"), "baidu_browser 仍应在链上（唯一免 key 百度通路）");
+});
+
+// ── rc.6 / task_3.4：REQUIRES_BROWSER_ENGINES 是 egress 分组，不是「必须浏览器」────
+test("REQUIRES_BROWSER_ENGINES 装的是 HTTP id：拒发 HTTP，但不影响 _browser 档", () => {
+  for (const id of ["brave", "ecosia", "mojeek", "yandex"]) {
+    assert.ok(REQUIRES_BROWSER_ENGINES.includes(id), id + " 应继续拦 HTTP 路径");
+    assert.equal(requiresBrowser(id), true);
+  }
+  // 浏览器档 id 不带后缀混淆：yandex_browser 是已注册引擎，不得被当成「要拒发」
+  assert.equal(requiresBrowser("yandex_browser"), false);
+  assert.equal(requiresBrowser("brave_browser"), false, "brave_browser 未注册，但也不在这张表里");
 });

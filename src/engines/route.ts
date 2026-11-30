@@ -13,10 +13,17 @@ export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_br
 export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(engine);
 export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES];
 // 段 1 · rc.6 元数据：百度百科/图片（HTTP 侧实测空壳/403/antiFlag）标为仅浏览器档可救，段 4 承接。
-// 段 2 · rc.5 元数据：Brave(429)/Ecosia(403)/Mojeek(403)/Yandex(200-验证页) 两端都难 HTTP 抽（见 findings 三-b），
-// 不塞进代理 egress 表，而是前向声明为仅浏览器档——段 4 承接。它们不在 ALL_ENGINES，此表仅作约束：
-// 若将来注册为引擎，HTTP 路径会直接拒发（unsupported-http），不会被误路由到代理。
-// HTTP 路径命中这些 id 应直接拒发请求（unsupported-http），不浪费一次抓取。
+// ⚠️ 名字骗人：这张表**实为 egress 分组**，不是「必须用浏览器」。
+//   · 它的 id 是 **HTTP 档 id**（baike/bimage/brave/ecosia/mojeek/yandex），不是 <id>_browser；
+//     真正的浏览器档注册表是上面的 BROWSER_TIER_ENGINES。
+//   · 语义：HTTP 路径命中这些 id 就直接拒发（unsupported-http），**不浪费一次抓取**，
+//     也不把它们误塞进代理 egress 表（见 resolveEgress 的 DEFAULT_EGRESS）。
+//   · 名字保留是为了不破坏未知引用（bridge / 设置页 / 宿主侧可能按此名取）。
+//
+// 段 5 · rc.6 复测更新（2026-12-01，走代理 + 有头，用本仓 browser-fetch 抓）：
+//   yandex 200/584 KB/10 真链 → 已由 yandex_browser 承接（本表里留 HTTP id 继续拦 HTTP 路径）；
+//   brave  200/329 KB 真结果页，但链接是 /go/v1 跟踪壳 → 仍不进浏览器档；
+//   mojeek 403 IP 级封禁、ecosia 403 Cloudflare → 维持不可用。
 export const REQUIRES_BROWSER_ENGINES = ["baike", "bimage", "brave", "ecosia", "mojeek", "yandex"];
 export const requiresBrowser = (engine) => REQUIRES_BROWSER_ENGINES.includes(engine);
 // 模型内置搜索（按次计费）：只在你显式选中该引擎时使用；自动回退链与 auto 路由都不会兜底到它们。

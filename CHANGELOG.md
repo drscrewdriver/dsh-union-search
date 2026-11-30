@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.23.0-rc.6 (2026-12-01)
+
+**段 5 第六步：`REQUIRES_BROWSER_ENGINES` 注释澄清（Phase 3 / task_3.4 —— Phase 3 收口）。**
+
+### 改动
+
+- `route.ts`：表名前一行加 ⚠️ 说明——这张表**实为 egress 分组**，装的是 **HTTP 档 id**
+  （`baike/bimage/brave/ecosia/mojeek/yandex`），语义是「HTTP 路径直接拒发，别浪费一次抓取」；
+  真正的浏览器档注册表是 `BROWSER_TIER_ENGINES`。**不删不改内容**（避免破坏未知引用）。
+- 注释里带上 rc.6 复测结论：yandex 已由 `yandex_browser` 承接、brave 因 `/go/v1` 跟踪壳仍不放行、
+  mojeek/ecosia 仍不可用。
+- 新增一致性测试：HTTP id 全部 `requiresBrowser === true`，而 `yandex_browser`/`brave_browser`
+  这类浏览器档 id 不被误判。
+
+### 门禁
+
+- `npm test` **290 → 291/291 全绿**
+- 产物：`dsh-union-search-0.23.0-rc.6.tgz`；`publishConfig.tag` = `next`
+
 ## 0.23.0-rc.5 (2026-12-01)
 
 **段 5 第五步：`yandex_browser` 注册 + 路由同步（Phase 3 / task_3.2 + task_3.3，二者必须同落）。**
@@ -23,7 +42,7 @@
 
 ### 门禁
 
-- `npm test` **288 → 289/289 全绿**
+- `npm test` **288 → 290/290 全绿**
 - `tsc host/client` 无输出
 - 产物：`dsh-union-search-0.23.0-rc.5.tgz`；`publishConfig.tag` = `next`
 
