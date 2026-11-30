@@ -951,7 +951,15 @@ function apply(ctx, config) {
           if (!disabledSet.has(preferred) && !TIME_ENGINES.includes(preferred)) preferredSkippedReason = "time-filter";
         } else {
           const preferredFirst = disabledSet.has(preferred) ? [] : [preferred];
-          const others = enabledOrder.filter((engine) => engine !== preferred && !EXPLICIT_ONLY_ENGINES.includes(engine));
+          // 显式点名 = 严格请求（0.22.0-rc.6）：默认**不再**把整条回退链追加在后面。
+          // 为什么改：用户点名 baidu_browser，百度撞 bot-wall，旧逻辑会继续试到 exa 成功，
+          // 然后输出 "Note: baidu_browser is rate-limited ..., using exa."——用户以为自己
+          // 拿到了百度结果，实际是 exa。这是**静默替换用户意图**，比失败更糟。
+          // 需要替换时显式传 allowFallback:true。
+          const allowFallback = request.allowFallback === true;
+          const others = allowFallback
+            ? enabledOrder.filter((engine) => engine !== preferred && !EXPLICIT_ONLY_ENGINES.includes(engine))
+            : [];
           chain = [...preferredFirst, ...others];
         }
       }
@@ -1307,6 +1315,19 @@ function apply(ctx, config) {
           'search stopped after "' + blockedFailure.engine + '" failed: ' + blockedFailure.failure.message +
             ' — the failure class "' + blockedFailure.failure.class + '" is not enabled in fallbackOn, so no other engine was tried'
         );
+      }
+      // 0.22.0-rc.6：显式点名且未允许回退时，chain 只含该引擎。失败要给出**可执行**的下一步，
+      // 而不是一句 "all search engines failed" 让人摸不着头脑。
+      if (preferred !== "auto" && request.allowFallback !== true && disabledSet.has(preferred) === false) {
+        const failClass = preferredFailureClass ?? classifyFailure(lastError).class
+        const label = FAILURE_CLASS_LABELS[failClass] ?? FAILURE_CLASS_LABELS.unknown
+        throw new Error(
+          `engine "${preferred}" ${label}` + (preferredFailure ? ` (${preferredFailure})` : '') +
+            ` — no fallback was attempted because you named it explicitly. ` +
+            `Options: (a) retry after the block clears` +
+            (failClass === 'bot-wall' ? ' (solve the captcha in the ego-LITE window first)' : '') +
+            `; (b) pass allowFallback:true to let another engine substitute; (c) omit engine to use auto routing.`,
+        )
       }
       throw lastError ?? new Error("all search engines failed");
     },
@@ -2306,7 +2327,11 @@ function apply(ctx, config) {
             },
             engine: {
               type: "string",
-              description: "Optional engine id; search_fetch_tool_manual topic 'engines' and the union-search system-prompt section both list what is currently enabled. Keyed and model-based engines apply only when named explicitly.",
+              description: "Optional engine id (see manual topic 'engines'). STRICT: a named engine's failure is reported, not silently substituted.",
+            },
+            allowFallback: {
+              type: "boolean",
+              description: "With an explicit engine, allow the fallback chain to substitute another engine on failure (default: report instead).",
             },
           },
           output: {
@@ -2377,8 +2402,10 @@ function apply(ctx, config) {
               maxResults: Math.min(args.maxResults ?? 5, 10),
             };
             if (parseTimeRange(args.timeRange) !== undefined) request.timeRange = args.timeRange;
-            // engine 指定时：仅当该引擎可用才优先（仍走回退链，失败自动换引擎）
+            // engine 指定时：默认**严格**（0.22.0-rc.6）——该引擎失败就如实报告，
+            // 不再静默换引擎把结果冒充成用户点名的那家。要允许替换传 allowFallback:true。
             if (args.engine && (ALL_ENGINES.includes(args.engine) || args.engine === "auto" || args.engine === "multi")) request.engine = args.engine;
+            if (args.allowFallback === true) request.allowFallback = true;
             const result: any = await provider.search(request);
             // lossless JSON 不允许 undefined 字段：按存在的值构造对象，缺字段直接省略
             return {

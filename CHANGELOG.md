@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.22.0-rc.6 (2026-11-30)
+
+**显式点名引擎 = 严格请求（不再静默替换）。**
+
+### 问题（真机实测暴露）
+
+用户点名 `baidu_browser`，百度撞 bot-wall，旧逻辑继续试完整条链直到 exa 成功，
+然后输出 `Note: baidu_browser is rate-limited (anti-bot) ..., using exa.`。
+**用户以为自己拿到了百度结果，实际是 exa** —— 这是静默替换用户意图，比失败更糟。
+
+根因：`src/index.ts` 链构建
+```ts
+const others = enabledOrder.filter(e => e !== preferred && !EXPLICIT_ONLY_ENGINES.includes(e))
+chain = [preferred, ...others]   // ← 显式点名也追加整条回退链
+```
+
+### 改动
+
+- 显式 `engine` 时 **chain 只含该引擎**，失败即报错，不换引擎。
+- 新增 `allowFallback`（默认 false）：显式点名想保留替换能力时传 `true`。
+- 失败报错给出**可执行的下一步**（真实文案）：
+  ```
+  engine baidu_browser is rate-limited (anti-bot) (...) — no fallback was
+  attempted because you named it explicitly. Options: (a) retry after the
+  block clears (solve the captcha in the ego-LITE window first);
+  (b) pass allowFallback:true to let another engine substitute;
+  (c) omit engine to use auto routing.
+  ```
+- `auto` 路由不受影响（它本来就要多引擎轮转）。
+
+### 门禁
+
+build ✓ / typecheck ✓ / test **265/265**（+3 strict-engine 契约测试）。
+常驻面预算 2328→压回 2300 以内（工具描述精简）。
+
 ## 0.22.0-rc.5 (2026-11-30)
 
 **接入 dsh-browser-cdp 1.18.0 的 `quickSearch`：`*_browser` 引擎在 ego-cli 下终于可用。**
