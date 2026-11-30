@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.23.0-rc.1 (2026-12-01)
+
+**段 5 第一步：`browserProxy` / `browserEgress` 两个配置面落地（Phase 2 / task_2.1）。**
+
+### 为什么是两个代理而不是一个
+
+`httpsProxy` 作用于**本进程内的 fetch**（走 CONNECT 隧道，改完即热生效）；
+`browserProxy` 作用于**Chrome 进程**（最终变成 `--proxy-server`，只在浏览器冷启动时生效）。
+两者的生命周期、生效时机、失败模式完全不同——合并会让「改了配置为什么没生效」
+变成每天的困惑。所以这一版只加字段、不改语义。
+
+### 改动
+
+- `settings.ts`：新增
+  - `browserProxy: z.string().default("").volatile()` —— 传给 Chrome 的代理串；
+    `host:port` 或 `http://host:port`，空 = 直连；带 `@`（认证）不承诺支持（密码会明文落配置）。
+  - `browserEgress: z.dict(z.string()).default({}).volatile()` —— 逐引擎浏览器出口表，
+    值域 `"direct" | "proxy"`，缺省全 direct。
+- **不加 `browserHeaded`**：有头是撞墙后的运行时接管（`escalateQuickSearchChromeToHeaded`），
+  不是静态配置项。这条用测试钉住，防止以后有人「顺手」加回来。
+
+### 注意（写测试时踩到的）
+
+volatile 字段读出来是**冻结的活引用**：把 `resolveConfig()` 的结果直接喂回 `Config()`
+会抛 `Cannot assign to read only property`。往返必须以面板提交的普通对象为输入——
+这正是 Loader 的实际调用方式。
+
+### 门禁
+
+- `npm test` **277/277**（基线 273 → +4）
+- `tsc -p tsconfig.host.json` / `tsconfig.client.json` 无输出
+- 产物：`dsh-union-search-0.23.0-rc.1.tgz`；`publishConfig.tag` = `next`
+
 ## 0.22.1 (2026-11-30)
 
 **补漏：`timeRange` 分支同样受 `allowFallback` 控制（rc.6 只堵了一个入口）。**

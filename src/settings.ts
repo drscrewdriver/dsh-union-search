@@ -59,6 +59,17 @@ export const Config = z.object({
   httpsProxy: z.string().default("").volatile(),
   // 逐引擎出口表 `Record<engineId, "direct"|"proxy">`，缺省全 direct（国内引擎受硬闸保护永不为 proxy）。
   engineEgress: z.dict(z.string()).default({}).volatile(),
+  // 段 5（0.23.0，浏览器层代理）：与 httpsProxy **独立**——这个值最终变成 Chrome 进程的
+  // `--proxy-server`（经 dsh-browser-cdp 的 quickSearch 实例池），只在浏览器**冷启动**时
+  // 生效；httpsProxy 则是本进程内 fetch 的 CONNECT 隧道（热生效）。两者生命周期与失败
+  // 模式完全不同，合并会让「改了配置为什么没生效」变成常见困惑。
+  // 只接受 `host:port` / `http://host:port`；含 `@`（带认证）不支持（密码会明文落配置）。
+  // 空 = 直连。
+  browserProxy: z.string().default("").volatile(),
+  // 浏览器档逐引擎出口表 `Record<engineId, "direct"|"proxy">`，缺省全 direct。
+  // 国内浏览器档（baidu_browser / so360_browser / sogou_browser）受硬闸保护，
+  // 即使在这里显式写 proxy 也不生效（见 engines/common.ts resolveBrowserEgress）。
+  browserEgress: z.dict(z.string()).default({}).volatile(),
   // SearXNG 返回语言（0.10.3）："auto"（缺省）= query 文字检测优先、设置页语言兜底；
   // 显式值（如 zh-CN/en/ja/all）= 锁定档，不再随 query 变化
   searxngLanguage: z.string().default("auto").volatile(),
