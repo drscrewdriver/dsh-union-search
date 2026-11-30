@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.23.0-rc.4 (2026-12-01)
+
+**段 5 第四步：新引擎 —— `yandex`（Phase 3 / task_3.1）。**
+
+### 依据（真机复测，2026-12-01）
+
+挂代理 `http://127.0.0.1:30987` + 有头窗口，用本仓自己的 `browser-fetch` 抓取：
+
+| 引擎 | 结果 |
+|---|---|
+| **yandex** | **200 / 584 KB / title「deepseek — Yandex: found 44 thousand results」，10 个 `.serp-item` 全带真链** |
+| brave | 200 / 329 KB 真结果页，但每个卡的 `<a href>` 是 `/go/v1#<base64>` 点击跟踪壳（真链不在 DOM） |
+| mojeek | 403「automated queries」（代理出口 IP 在黑名单，有头也过不去） |
+| ecosia | 403 Cloudflare Turnstile「Just a moment...」 |
+
+→ 只有 **yandex** 能给出干净的真链，因此本版只加它；其余三个写进
+`UNSUPPORTED_SERP_ENGINES` + 原因注释（task_0.5 的口径：「跑不通的写进代码注释为什么不支持」）。
+
+### 改动
+
+- `engines/browser/serp.ts`：`SERP_ENGINES.yandex`（row/url/title/snippet/baseUrl）+
+  `UNSUPPORTED_SERP_ENGINES` 扩到 `["toutiao","quark","mojeek","ecosia","brave"]`。
+- `test/fixtures/engines/yandex-serp-deepseek.html`：真机页面切下来的 4 个 `.serp-item`
+  （19.7 KB，不是手写 HTML）。
+- `test/browser-serp.test.mjs`：断言 ≥3 条、绝对真链、不把 yandex 自身域名当结果、标题非空、
+  默认只留 web。
+
+### 门禁
+
+- `npm test` **287 → 288/288 全绿**
+- 产物：`dsh-union-search-0.23.0-rc.4.tgz`；`publishConfig.tag` = `next`
+
 ## 0.23.0-rc.3 (2026-12-01)
 
 **段 5 第三步：出口真的传到了 browser-fetch（Phase 2 / task_2.3 —— Phase 2 收口）。**

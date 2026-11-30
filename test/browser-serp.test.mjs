@@ -4,6 +4,7 @@
 // fixture 与 row-extract.test.mjs 共用真机采集的 DOM 形态。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES } from "../lib/index.js";
 
 // ── 真机 fixture：百度 SERP（20 容器里取 6 个代表各 tpl）─────────────────
@@ -336,4 +337,33 @@ test("bot-wall 文案带上实际落点（obscura run3：跳 ds_svcp 中间页�
   assert.equal(res.code, "bot-wall");
   assert.match(res.message, /landed on .*ds_svcp\.html/);
   assert.equal(res.value.finalUrl, "https://bioc-static.cdn.bcebos.com/pages/ds_svcp.html?backurl=x");
+});
+
+
+// ── rc.4 / task_3.1：Yandex 真机 fixture（2026-12-01 走代理 + 有头采集）──────
+// fixture 是从真机页面（200 / 584 KB）里切下来的 4 个 .serp-item，不是手写 HTML——
+// 手写 HTML 只能证明「选择器写对了我的想象」，证明不了「真页面上能抽出东西」。
+const YANDEX_HTML = readFileSync(new URL("./fixtures/engines/yandex-serp-deepseek.html", import.meta.url), "utf8");
+
+test("yandex：真机 fixture 抽出 ≥3 条真链，且不把搜索引擎自身域名当结果", async () => {
+  const calls = [];
+  const svc = {
+    fetchRenderedHtml: async (req) => {
+      calls.push(req);
+      return { ok: true, finalUrl: req.url, statusCode: 200, html: YANDEX_HTML, truncated: false, humanCheck: { detected: false, kind: null } };
+    },
+  };
+  const res = await browserSearch(svc, { engine: "yandex", query: "deepseek" });
+  assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
+  assert.ok(calls[0].url.includes("yandex.com/search/?text=deepseek"), "URL 拼接: " + calls[0].url);
+  assert.equal(calls[0].headers.referer, "https://yandex.com/");
+  const v = res.value;
+  assert.ok(v.sources.length >= 3, "行数 " + v.sources.length + " < 3");
+  for (const s of v.sources) {
+    assert.match(s.url, /^https?:\/\//, "必须是绝对真链: " + s.url);
+    assert.ok(!/(^|\.)yandex\.(com|ru)$/.test(new URL(s.url).hostname), "引擎自身域名不得当结果: " + s.url);
+    assert.ok(s.title && s.title.length > 0, "标题不得为空: " + s.url);
+  }
+  assert.ok(v.sources.some((s) => /deepseek\.com/.test(s.url)), "真机首屏必然有 deepseek.com 结果");
+  assert.ok(v.sources.every((s) => s.kind === "web"), "默认呈现层只留 web");
 });

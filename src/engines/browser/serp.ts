@@ -142,6 +142,25 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
     },
     note: "⚠️ 真机 4/4 次触发图片点选验证码；需先在浏览器里人工过一次，之后的 cookie 可复用 2-3 次",
   },
+  // 0.23.0-rc.4（egress Phase 3 / task_3.1）：Yandex —— **唯一**在真机复测里跑通的
+  // 外网浏览器档：走代理 + 有头窗口时 200 / 584 KB / 「found 44 thousand results」，
+  // 10 个 .serp-item 全部带真链（chat.deepseek.com / www.deepseek.com/en/ …）。
+  // 无头会被 SmartCaptcha 拦（需要接管成有头过一次，profile 里留下 cookie 后可用）。
+  // 选择器全部由 test/fixtures/engines/yandex-serp-deepseek.html（真机切 4 个 .serp-item）校准。
+  yandex: {
+    id: "yandex",
+    label: "Yandex",
+    buildUrl: (q, page) =>
+      `https://yandex.com/search/?text=${encodeURIComponent(q)}${page > 1 ? `&p=${page - 1}` : ""}`,
+    spec: {
+      row: ".serp-item",
+      url: { from: "child", sel: "a.OrganicTitle-Link, a.organic__url, a", attr: "href" },
+      title: ".OrganicTitle-LinkText, .organic__url-text, h2",
+      snippet: ".OrganicTextContentSpan, .text-container",
+      baseUrl: "https://yandex.com/",
+    },
+    note: "走代理+有头实测 10/10 真链；无头会撞 SmartCaptcha（需接管过一次）",
+  },
 };
 
 /**
@@ -149,8 +168,15 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
  *   - toutiao：真链在 `search/jump?url=<嵌套编码>`，必须二次解码，且 `[?&]url=` 命中
  *     row-extract 的 DEFAULT_REJECT。要支持需先解嵌套。
  *   - quark：`_____tmd_____/punish` 风控 + `[class*=card]` 过于宽泛（15~39 命中，含大量非结果卡）。
+ *   - mojeek：走代理 + 有头仍 403「automated queries」（出口 IP 在黑名单里）；
+ *     直连同样 403。属 IP 级封禁，换 UA/窗口没用（2026-12-01 复测）。
+ *   - ecosia：走代理 + 有头 403 Cloudflare「Just a moment...」（Turnstile 挑战）；
+ *     直连被按地域 302 到 cn.bing.com。需要人工过挑战，且过了也不保证稳定。
+ *   - brave：走代理 + 有头 **200 / 329 KB / 真结果页**，但每个结果卡的 `<a href>` 是
+ *     `/go/v1#<base64>` 点击跟踪壳，真链不在 DOM 里（只在 `<cite>` 里显示域名 + 面包屑）。
+ *     要支持得先做 /go/v1 解析（每结果一次请求）；暂不做，避免给出半错的 URL。
  */
-export const UNSUPPORTED_SERP_ENGINES = ["toutiao", "quark"] as const;
+export const UNSUPPORTED_SERP_ENGINES = ["toutiao", "quark", "mojeek", "ecosia", "brave"] as const;
 
 export interface BrowserSearchRequest {
   engine?: string;
