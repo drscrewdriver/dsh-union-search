@@ -246,7 +246,20 @@ export async function browserSearch(
     };
   }
   if (!rendered || rendered.ok !== true) {
-    const why = (rendered as { error?: string } | null | undefined)?.error;
+    // browser-fetch 的 error 是结构体 {code, message}（1.15.0 起就不是字符串）。
+    // 早期直接 `${why}` 拼出 "[object Object]"，把真实失败原因整个吞掉——
+    // 真机排障时连"浏览器没起来"和"页面加载失败"都分不清。这里逐层取。
+    const errObj = (rendered as { error?: unknown } | null | undefined)?.error;
+    const why = typeof errObj === "string"
+      ? errObj
+      : errObj && typeof errObj === "object"
+        ? (() => {
+            const e = errObj as { code?: unknown; message?: unknown };
+            const code = typeof e.code === "string" ? e.code : "";
+            const msg = typeof e.message === "string" ? e.message : "";
+            return code && msg ? `${code}: ${msg}` : code || msg || JSON.stringify(errObj);
+          })()
+        : "";
     return {
       ok: false,
       code: "fetch-failed",

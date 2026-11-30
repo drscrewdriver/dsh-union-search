@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.22.0-rc.4 (2026-11-30)
+
+**错误文案可读性：干掉 `[object Object]`。**
+
+- `fetch-failed` 分支原先把 browser-fetch 的 error 结构体直接拼进模板字符串，
+  产出 `browser fetch failed: [object Object]`——真实原因（`no-browser` /
+  `nav-failed` / `timeout`）被整个吞掉，真机排障时连「浏览器没起来」和
+  「页面加载失败」都分不清。
+- 改为逐层取：`string` 直用；`{code,message}` 拼成 `code: message`；
+  其它对象退 `JSON.stringify`。
+- 现输出：`browser fetch failed: no-browser: no live browser endpoint
+  (state files unprobed) — start the agent browser first (url: ...)`
+- 测试沿用既有 262 条全绿（该分支已被覆盖）。
+
 # Changelog
 
 ## 0.22.0-rc.3 (2026-11-30)
