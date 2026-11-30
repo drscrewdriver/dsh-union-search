@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.23.0-rc.3 (2026-12-01)
+
+**段 5 第三步：出口真的传到了 browser-fetch（Phase 2 / task_2.3 —— Phase 2 收口）。**
+
+### 改动
+
+- `engines/browser/serp.ts`
+  - `BrowserSearchRequest` 加 `proxy` / `slotKey` / `headless`；`browserSearch` 折成
+    `quickSearchOptions` 只带非空项下发（`proxy:''` 会被 transport 当成「出口=空串」，
+    与「没配代理」在日志里无法区分，所以全空时整个字段不发）。
+  - `BrowserFetchService` 的最小契约补 `quickSearchOptions`（dsh-browser-cdp ≥1.20.0）。
+  - `searchBrowserProvider` 加第 6 个形参 `egress`，透传到 transport。
+- `index.ts`：两处 `_browser` 调用点（搜索主链 + 设置页「测试引擎」）都改传
+  `resolveBrowserEgress(cfg, engine)`。
+
+### 为什么这一层要单独钉
+
+字段名写错不会报错，只会被 transport 忽略——症状是「配了代理，Chrome 还是直连」。
+所以单测断的是「发给 transport 的 quickSearchOptions」，不是解析结果（那是 rc.2 的事）。
+
+### 门禁
+
+- `npm test` **283 → 287/287 全绿**（+4 条透传用例）
+- `tsc -p tsconfig.host.json` / `tsconfig.client.json` 无输出
+- 产物：`dsh-union-search-0.23.0-rc.3.tgz`；`publishConfig.tag` = `next`
+
 ## 0.23.0-rc.2 (2026-12-01)
 
 **段 5 第二步：浏览器层出口解析 `resolveBrowserEgress`（Phase 2 / task_2.2）。**

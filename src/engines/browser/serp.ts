@@ -32,6 +32,16 @@ export interface BrowserFetchService {
       headers?: Record<string, string>
       /** dsh-browser-cdp ≥1.18.0：端点不可达时拉起临时 Chrome（独立 profile）。 */
       quickSearch?: boolean
+      /**
+       * dsh-browser-cdp ≥1.20.0：实例池出口。同一个出口复用同一个槽；
+       * 换出口会在下次取用时杀旧建新（--proxy-server 是进程级参数）。
+       */
+      quickSearchOptions?: {
+        slotKey?: string
+        proxy?: string
+        headless?: boolean
+        allowHeadedTakeover?: boolean
+      }
     },
     signal?: AbortSignal,
   ): Promise<
@@ -160,6 +170,18 @@ export interface BrowserSearchRequest {
    * 老 transport（<1.18.0）会忽略这个字段，行为不变。
    */
   quickSearch?: boolean;
+  /**
+   * 本次抓取走哪个浏览器出口（0.23.0-rc.3 起）。由上层
+   * `resolveBrowserEgress(cfg, engine)` 决定，本层只负责透传：
+   *   - `proxy` 空/缺省 → 直连（`direct` 槽）；
+   *   - 有值 → 该槽的 Chrome 带 `--proxy-server` 启动。
+   * 老 transport（<1.20.0）忽略整个字段，行为不变。
+   */
+  proxy?: string;
+  /** 池键；缺省由 transport 决定（'direct'）。 */
+  slotKey?: string;
+  /** 是否无头；缺省 true。有头是运行时接管，不是常规配置。 */
+  headless?: boolean;
 }
 
 export interface BrowserSearchValue {
@@ -240,6 +262,20 @@ export async function browserSearch(
     };
   }
 
+  // 0.23.0-rc.3：把这个引擎的出口折成 transport 的 quickSearchOptions。
+  // 全空时**不传**（保留 1.18 行为，也避免在日志里出现含义不清的 proxy:''）。
+  const proxy = typeof request.proxy === "string" ? request.proxy.trim() : "";
+  const slotKey = typeof request.slotKey === "string" ? request.slotKey.trim() : "";
+  const headedRequested = request.headless === false;
+  const quickSearchOptions =
+    proxy || slotKey || headedRequested
+      ? {
+          ...(slotKey ? { slotKey } : {}),
+          ...(proxy ? { proxy } : {}),
+          ...(headedRequested ? { headless: false } : {}),
+        }
+      : undefined;
+
   const url = engine.buildUrl(query, page);
   let rendered;
   try {
@@ -255,6 +291,9 @@ export async function browserSearch(
         // 0.22.0-rc.5：默认允许 transport 在无 CDP 端点时拉起临时 Chrome。
         // ego-cli 通道下没有可连的浏览器是常态，断言默认 true 才能让 *_browser 可用。
         quickSearch: request.quickSearch !== false,
+        // 0.23.0-rc.3：出口透传。只带非空项——把 proxy:'' 显式传下去会让 transport
+        // 认为「出口=空串」，与「没配代理」在日志里无法区分。
+        ...(quickSearchOptions ? { quickSearchOptions } : {}),
       },
       signal,
     );
@@ -434,10 +473,20 @@ export async function searchBrowserProvider(
   query: string,
   maxResults?: number,
   signal?: AbortSignal,
+  /** 0.23.0-rc.3：该引擎的浏览器出口（由 resolveBrowserEgress 算出）。缺省 = 直连。 */
+  egress?: { slotKey?: string; proxy?: string; headless?: boolean },
 ): Promise<{ sources: Array<{ url: string; title?: string; snippet?: string; publishedAt?: string }>; truncated: boolean }> {
   const res = await browserSearch(
     svc,
-    { engine: engineId, query, maxResults: maxResults ?? 10, includeKinds: ["web"] },
+    {
+      engine: engineId,
+      query,
+      maxResults: maxResults ?? 10,
+      includeKinds: ["web"],
+      ...(egress?.slotKey ? { slotKey: egress.slotKey } : {}),
+      ...(egress?.proxy ? { proxy: egress.proxy } : {}),
+      ...(egress?.headless === false ? { headless: false } : {}),
+    },
     signal,
   );
   if (!res.ok) {

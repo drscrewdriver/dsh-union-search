@@ -1051,6 +1051,8 @@ function apply(ctx, config) {
               request.query,
               request.maxResults,
               effSignal,
+              // 段 5 · rc.3：浏览器层出口（硬闸 > 显式 > 默认表 > 直连）。
+              resolveBrowserEgress(cfg, engine),
             );
           } else if (engine === "exa") {
             // exa：有 key 走 REST，无 key 走 keyless MCP（免费）
@@ -1797,7 +1799,7 @@ function apply(ctx, config) {
         case "baidu_browser":
         case "so360_browser":
         case "sogou_browser":
-          return await searchBrowserProvider(BROWSER_PROVIDER_IDS[engine], getBrowserFetch(), q, n);
+          return await searchBrowserProvider(BROWSER_PROVIDER_IDS[engine], getBrowserFetch(), q, n, undefined, resolveBrowserEgress(cfg, engine));
         case "exa": {
           const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
           if (key) return await searchExa(q, n, key, tr);

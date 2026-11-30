@@ -10,7 +10,7 @@
 //   ③ rc.3：egress 结果真的传到了 browser-fetch 的请求体里。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Config, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS } from "../lib/index.js";
+import { Config, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS, browserSearch, searchBrowserProvider } from "../lib/index.js";
 
 // 与 src/settings.ts 的 resolveConfig 同构：volatile 字段读出来是 {get()} 包装。
 const unwrap = (v) => (v !== null && typeof v === "object" && typeof v.get === "function" ? v.get() : v);
@@ -103,4 +103,66 @@ test("headless 恒真：有头只能由运行时接管进入，不是配置项",
   const cfg = { browserProxy: "http://127.0.0.1:7890", browserHeaded: true };
   assert.equal(resolveBrowserEgress(cfg, "brave_browser").headless, true);
   assert.equal(resolveBrowserEgress(cfg, "baidu_browser").headless, true);
+});
+
+// ── rc.3 / task_2.3：出口透传到 browser-fetch ─────────────────────────────
+// 断言的是「browserSearch 发给 transport 的 quickSearchOptions」，不是解析结果本身
+// （解析已在 rc.2 钉住）——这一层错的典型症状是「配了代理但 Chrome 还是直连」，
+// 因为字段名写错不会报错，只会被 transport 忽略。
+const BAIDU_HTML =
+  '<html><body><div id="content_left">' +
+  '<div class="c-container" mu="https://example.com/a"><h3 class="t">标题甲</h3><div class="c-abstract">摘要甲</div></div>' +
+  '<div class="c-container" mu="https://example.com/b"><h3 class="t">标题乙</h3><div class="c-abstract">摘要乙</div></div>' +
+  "</div></body></html>";
+
+const stubSvc = () => {
+  const calls = [];
+  return {
+    calls,
+    svc: {
+      fetchRenderedHtml: async (req) => {
+        calls.push(req);
+        return { ok: true, finalUrl: req.url, statusCode: 200, html: BAIDU_HTML, truncated: false, humanCheck: { detected: false, kind: null } };
+      },
+    },
+  };
+};
+
+test("browserSearch：proxy/slotKey 透传到 quickSearchOptions（trim 后）", async () => {
+  const { calls, svc } = stubSvc();
+  const res = await browserSearch(svc, { engine: "baidu", query: "deepseek", proxy: " http://127.0.0.1:7890 ", slotKey: "proxy" });
+  assert.equal(res.ok, true, JSON.stringify(res).slice(0, 200));
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].quickSearchOptions, { slotKey: "proxy", proxy: "http://127.0.0.1:7890" });
+  assert.equal(calls[0].quickSearch, true, "quickSearch 默认仍为 true（Phase 1 行为不变）");
+});
+
+test("browserSearch：没有出口时不下发 quickSearchOptions（保留 1.18 行为）", async () => {
+  const { calls, svc } = stubSvc();
+  await browserSearch(svc, { engine: "baidu", query: "deepseek" });
+  assert.equal("quickSearchOptions" in calls[0], false, "空出口不得写成 proxy:''（会和「没配代理」混为一谈）");
+});
+
+test("browserSearch：headless:false 是显式请求才下发（有头只走接管）", async () => {
+  const { calls, svc } = stubSvc();
+  await browserSearch(svc, { engine: "baidu", query: "q", proxy: "http://127.0.0.1:7890", slotKey: "proxy", headless: false });
+  assert.deepEqual(calls[0].quickSearchOptions, { slotKey: "proxy", proxy: "http://127.0.0.1:7890", headless: false });
+  const second = stubSvc();
+  await browserSearch(second.svc, { engine: "baidu", query: "q", headless: true });
+  assert.equal("headless" in (second.calls[0].quickSearchOptions ?? {}), false, "headless:true 不显式下发");
+});
+
+test("searchBrowserProvider：egress 一路传到 transport（含硬闸的国内档=direct）", async () => {
+  const { calls, svc } = stubSvc();
+  const egress = resolveBrowserEgress({ browserProxy: "http://127.0.0.1:7890" }, "brave_browser");
+  assert.deepEqual(egress, { slotKey: "proxy", proxy: "http://127.0.0.1:7890", headless: true });
+  await searchBrowserProvider("baidu", svc, "deepseek", 10, undefined, egress);
+  assert.equal(calls[0].quickSearchOptions.slotKey, "proxy");
+  assert.equal(calls[0].quickSearchOptions.proxy, "http://127.0.0.1:7890");
+
+  // 国内档被硬闸按住：即使 browserEgress 显式写 proxy，也只落 direct 槽
+  const cn = stubSvc();
+  await searchBrowserProvider("baidu", cn.svc, "deepseek", 10, undefined,
+    resolveBrowserEgress({ browserProxy: "http://127.0.0.1:7890", browserEgress: { baidu: "proxy" } }, "baidu_browser"));
+  assert.deepEqual(cn.calls[0].quickSearchOptions, { slotKey: "direct" });
 });
