@@ -179,6 +179,25 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
     },
     note: "代理+有头+人工过验证码后 10/10 真链；其中 3 条是 clu-result 聚合卡（数据层保留，呈现层按 kind 筛）",
   },
+  // 0.23.0-rc.9（egress Phase 3.7）：Ecosia —— 用户人工过掉 Cloudflare 后复测 10/10 真链。
+  // 真机（2026-12-01，代理 30987 + 有头）：title「deepseek - Ecosia」，body 2.7 KB，
+  // article.result × 10，"Search region: Singapore" 证明走的是代理出口。
+  // ⚠️ 真链在 a.result__link（data-test-id=result-link）；同卡里还有 learn-more/report 两个
+  // 噪音链接，指向 support.ecosia.org / support.google.com——只认 result__link 才不会抽歪。
+  ecosia: {
+    id: "ecosia",
+    label: "Ecosia",
+    buildUrl: (q, page) =>
+      `https://www.ecosia.org/search?q=${encodeURIComponent(q)}${page > 1 ? `&p=${page}` : ""}`,
+    spec: {
+      row: "article.result",
+      url: { from: "child", sel: "a.result__link, a[data-test-id=result-link]", attr: "href" },
+      title: ".result__title",
+      snippet: ".result__description",
+      baseUrl: "https://www.ecosia.org/",
+    },
+    note: "Cloudflare 挑战：冷 profile 需人工过一次；过了之后 10/10 真链（a.result__link）",
+  },
 };
 
 /**
@@ -188,13 +207,13 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
  *   - quark：`_____tmd_____/punish` 风控 + `[class*=card]` 过于宽泛（15~39 命中，含大量非结果卡）。
  *   - ~~mojeek~~：**已转正**（0.23.0-rc.8）——代理 + 有头 + 人工过一次验证码后 10/10 真链。
  *     早先「IP 级封禁、有头也过不去」的结论是错的：那次用的是**未过验证码的冷 profile**。
- *   - ecosia：走代理 + 有头 403 Cloudflare「Just a moment...」（Turnstile 挑战）；
- *     直连被按地域 302 到 cn.bing.com。需要人工过挑战，且过了也不保证稳定。
+ *   - ~~ecosia~~：**已转正**（0.23.0-rc.9）——人工过一次 Cloudflare 后 10/10 真链。
+ *     早先「403 挑战页」的结论同样只对冷 profile 成立（和 mojeek 同一类错误）。
  *   - brave：走代理 + 有头 **200 / 329 KB / 真结果页**，但每个结果卡的 `<a href>` 是
  *     `/go/v1#<base64>` 点击跟踪壳，真链不在 DOM 里（只在 `<cite>` 里显示域名 + 面包屑）。
  *     要支持得先做 /go/v1 解析（每结果一次请求）；暂不做，避免给出半错的 URL。
  */
-export const UNSUPPORTED_SERP_ENGINES = ["toutiao", "quark", "ecosia", "brave"] as const;
+export const UNSUPPORTED_SERP_ENGINES = ["toutiao", "quark", "brave"] as const;
 
 export interface BrowserSearchRequest {
   engine?: string;
@@ -486,6 +505,8 @@ export const BROWSER_PROVIDER_IDS: Record<string, string> = {
   yandex_browser: "yandex",
   // 0.23.0-rc.8：Mojeek —— 代理 + 有头 + 人工过一次验证码后 10/10（同日真机）。
   mojeek_browser: "mojeek",
+  // 0.23.0-rc.9：Ecosia —— 人工过一次 Cloudflare 后 10/10（同日真机）。
+  ecosia_browser: "ecosia",
 };
 
 export const isBrowserProvider = (engine: string): boolean =>
@@ -504,7 +525,7 @@ export const isBrowserProvider = (engine: string): boolean =>
  *     自动调用只会多花一次真浏览器加载（秒级）。
  * 两者仍可显式点名（`engine: "sogou_browser"`）——人工过完验证码后就想直连时有用。
  */
-export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser"];
+export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];

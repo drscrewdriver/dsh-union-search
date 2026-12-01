@@ -394,3 +394,29 @@ test("mojeek：真机 fixture 抽出 ≥3 条真链，且不把 mojeek 自身域
   }
   assert.ok(v.sources.some((s) => /deepseek\.com/.test(s.url)));
 });
+
+
+// ── rc.9：Ecosia 真机 fixture（2026-12-01 人工过 Cloudflare 后采集）──────────────
+const ECOSIA_HTML = readFileSync(new URL("./fixtures/engines/ecosia-serp-deepseek.html", import.meta.url), "utf8");
+
+test("ecosia：真机 fixture 抽出 ≥3 条真链，且不吃 learn-more/report 噪音链接", async () => {
+  const calls = [];
+  const svc = {
+    fetchRenderedHtml: async (req) => {
+      calls.push(req);
+      return { ok: true, finalUrl: req.url, statusCode: 200, html: ECOSIA_HTML, truncated: false, humanCheck: { detected: false, kind: null } };
+    },
+  };
+  const res = await browserSearch(svc, { engine: "ecosia", query: "deepseek" });
+  assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
+  assert.ok(calls[0].url.includes("ecosia.org/search?q=deepseek"), "URL 拼接: " + calls[0].url);
+  const v = res.value;
+  assert.ok(v.sources.length >= 3, "行数 " + v.sources.length + " < 3");
+  for (const s of v.sources) {
+    assert.match(s.url, /^https?:\/\//);
+    assert.ok(!/support\.(ecosia|google)\./.test(s.url), "学到/举报这类噪音链接不得当结果: " + s.url);
+    assert.ok(!/(^|\.)ecosia\.org$/.test(new URL(s.url).hostname), "引擎自身域名不得当结果: " + s.url);
+    assert.ok(s.title && s.title.length > 0, "标题不得为空");
+  }
+  assert.ok(v.sources.some((s) => /deepseek\.com/.test(s.url)));
+});

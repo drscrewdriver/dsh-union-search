@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.23.0-rc.9 (2026-12-01)
+
+**Ecosia 转正（Phase 3.7）——用户人工过掉 Cloudflare 后，真机 10/10 真链。**
+
+### 真机证据（同日，同一代理出口）
+
+```
+https://www.ecosia.org/search?q=deepseek      （代理 30987 + 有头 + 人工过一次挑战）
+→ title「deepseek - Ecosia」，body 2.7 KB，article.result × 10
+→ 页面自报「Search region: Singapore」（= 走的是代理出口，不是国内直连）
+→ extractRows：10/10 真链（www.deepseek.com / platform.deepseek.com / chat.deepseek.com …）
+```
+
+### 关键结构坑
+
+一张 `article.result` 里有 **三个** anchor：`learn-more`（support.ecosia.org）、
+`report`（support.google.com）、以及真链 `a.result__link`。按「第一个 a」取会抽到
+**支持页**——所以 url 选择器只认 `a.result__link, a[data-test-id=result-link]`，
+并用测试钉住「不得出现 support.* 噪音链接」。
+
+### 改动
+
+- `SERP_ENGINES.ecosia`（row `article.result` / title `.result__title` / snippet `.result__description`）
+- `UNSUPPORTED_SERP_ENGINES` 移除 `ecosia`（剩 toutiao/quark/brave）
+- `BROWSER_PROVIDER_IDS.ecosia_browser = "ecosia"` + 四表同步 + 设置页测试分支
+- `test/fixtures/engines/ecosia-serp-deepseek.html`（真机切 6 个 article，45 KB）
+
+### 门禁
+
+- `npm test` **293 → 294/294 全绿**
+- `tsc host/client` 无输出
+- 产物：`dsh-union-search-0.23.0-rc.9.tgz`；`publishConfig.tag` = `next`
+
 ## 0.23.0-rc.8 (2026-12-01)
 
 **Mojeek 转正（Phase 3.6）——用户实测「走 http 代理 30987 过机器人后可用」，复测成立。**

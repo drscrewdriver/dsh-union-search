@@ -23,9 +23,9 @@ import {
 } from "../lib/index.js";
 
 // ── 注册自洽 ────────────────────────────────────────────────────────────
-test("五个 _browser 引擎都进了 ALL_ENGINES，且 id 与 SERP 引擎表一一对应", () => {
+test("六个 _browser 引擎都进了 ALL_ENGINES，且 id 与 SERP 引擎表一一对应", () => {
   const ids = Object.keys(BROWSER_PROVIDER_IDS);
-  assert.deepEqual(ids.sort(), ["baidu_browser", "mojeek_browser", "so360_browser", "sogou_browser", "yandex_browser"]);
+  assert.deepEqual(ids.sort(), ["baidu_browser", "ecosia_browser", "mojeek_browser", "so360_browser", "sogou_browser", "yandex_browser"]);
   for (const id of ids) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 未进 ALL_ENGINES`);
     const serpId = BROWSER_PROVIDER_IDS[id];
@@ -172,6 +172,7 @@ test("yandex_browser：映射到 yandex、只显式点名、不进默认回退�
   assert.ok(isBrowserProvider("yandex_browser"));
   assert.ok(!isBrowserProvider("brave_browser"), "brave 未注册（结果为 /go/v1 跟踪壳，见 serp.ts 注释）");
   assert.equal(BROWSER_PROVIDER_IDS.mojeek_browser, "mojeek", "mojeek 已转正（rc.8）");
+  assert.equal(BROWSER_PROVIDER_IDS.ecosia_browser, "ecosia", "ecosia 已转正（rc.9）");
   assert.ok(BROWSER_EXPLICIT_ONLY.includes("yandex_browser"), "无头必撞验证码 → 必须显式点名");
   assert.ok(!BROWSER_FALLBACK_ENGINES.includes("yandex_browser"), "不得进默认回退链");
 });
