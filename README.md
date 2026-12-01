@@ -909,3 +909,74 @@ dsh-tui 不加载插件的 client 半边（面板/卡片/设置页），也调�
 | `/ws on <engine>` | 重新启用（默认 dry，`--yes`） |
 
 命令由插件自己在宿主侧注册（`ctx.inject(['commands'], …)`）：命令服务缺席的老宿主线上不激活、不报错。
+
+## 引擎标签矩阵（0.24.0）
+
+设置页的引擎启用网格支持按四轴标签筛选（跨轴 AND、轴内 OR）与一键批量启用/禁用。标签真源在
+`src/engines/tags.ts`（host/client 共用，已同步由 `test/engine-tags.test.mjs` 钉死），每条带
+`evidence` 判定依据（captcha 档位来自历史真机实测，非自动探测）。轴语义：
+
+- **browser**：`browser-free` = 借 dsh-browser-cdp 已登录浏览器访问 SERP（见下一节）；`no-browser` = 纯 HTTP/API 通路。
+- **billing**：`free` = 免 key 公开可用；`freemium` = 注册送额度/匿名可用；`paid` = 必需 API key 按量计费。
+- **network**：`cn` = 国内直连语义（与 `NEVER_PROXY*` 两张 egress 硬闸表逐字对拍）；`global` = 外网。
+- **captcha**：机器人验证强度 `none/low/mid/high`（high = 需人工过一次验证码再用）。
+
+| id | browser | billing | network | captcha |
+|---|---|---|---|---|
+| ddg | no-browser | free | global | mid |
+| ddg-lite | no-browser | free | global | mid |
+| bing | no-browser | free | cn | low |
+| searxng | no-browser | free | global | low |
+| anysearch | no-browser | free | global | none |
+| exa | no-browser | freemium | global | none |
+| tavily | no-browser | freemium | global | none |
+| keenable | no-browser | freemium | global | none |
+| firecrawl | no-browser | freemium | global | none |
+| parallel | no-browser | freemium | global | none |
+| perplexity | no-browser | paid | global | none |
+| serpbase | no-browser | freemium | global | none |
+| serply | no-browser | freemium | global | none |
+| deepseek-tools | no-browser | paid | cn | none |
+| deepseek-official | no-browser | paid | cn | none |
+| you | no-browser | freemium | global | none |
+| baidu | no-browser | freemium | cn | high |
+| kimi | no-browser | paid | cn | none |
+| aliyun | no-browser | freemium | cn | none |
+| doubao | no-browser | freemium | cn | none |
+| zhihu_global | no-browser | paid | cn | none |
+| zhihu_site | no-browser | paid | cn | none |
+| zhipu | no-browser | paid | cn | none |
+| bocha | no-browser | freemium | cn | none |
+| metaso | no-browser | freemium | cn | none |
+| openai | no-browser | paid | global | none |
+| gemini | no-browser | paid | global | none |
+| claude | no-browser | paid | global | none |
+| grok | no-browser | paid | global | none |
+| so360 | no-browser | free | cn | none |
+| so360-baike | no-browser | free | cn | none |
+| so360-image | no-browser | free | cn | none |
+| so360-news | no-browser | free | cn | low |
+| baidu_browser | browser-free | free | cn | low |
+| so360_browser | browser-free | free | cn | mid |
+| sogou_browser | browser-free | free | cn | high |
+| yandex_browser | browser-free | free | global | high |
+| mojeek_browser | browser-free | free | global | high |
+| ecosia_browser | browser-free | free | global | high |
+| brave_browser | browser-free | free | global | mid |
+
+注：宿主 `FREE_ENGINES` 表（免 key 调度口径）不含 so360-baike/image/news 三个免 key 子档，
+`billing=free` 标签以实际抓取链路为准，两者是包含关系（审计测试只钉 ⊆ 方向）。
+
+## browser-free 依赖与门控（0.24.0）
+
+7 个 `<engine>_browser` 引擎借 **dsh-browser-cdp**（≥1.15.0）的已登录浏览器访问搜索引擎再结构化，
+因此有一条硬依赖：必须先安装、且处于启用态。
+
+1. **安装**：在 profile 目录 `pnpm add dsh-browser-cdp@latest` 后重启宿主；
+2. **启用**：设置页「Union Search」卡片顶部的 **browser-free 依赖块**实时显示四态——
+   `就绪` / `已安装但被禁用`（去「插件」页启用，cordis.patch.yml 行级 `disabled: true`）/
+   `已安装但未加载`（重启宿主）/ `未安装`；「重新检测」按钮免缓存重探；
+3. **门控**：总开关 `browserTierEnabled` 默认开，但启动探测到依赖未就绪会**一次性自动关闭**
+   （写回配置 + 日志）；依赖恢复后**不会自动复活**，需回设置页手动重新打开。开关关闭期间
+   整族浏览器档不进 auto 链/回退链，点名会直接报 `browser tier is off: dsh-browser-cdp is <state>`，
+   「测试全部引擎」对浏览器档返回 skipped 不真跑。
