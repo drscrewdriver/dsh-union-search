@@ -189,10 +189,11 @@ function egressRow(props: { key?: string; t: any; name: string; value: string; n
   return h("div", { style: ROW_STYLE, key: props.key ?? props.name }, h("span", { style: NAME_STYLE }, props.name), tailNodes)
 }
 
-function tableBlock(props: { title: string; hint: string; rows: any[] }) {
+function tableBlock(props: { title: string; hint: string; gateHint?: string; rows: any[] }) {
   return h("div", { className: "dshfs-field" },
     h("div", { className: "dshfs-label" }, props.title),
     h("div", { style: { display: "flex", flexDirection: "column" } }, props.rows),
+    props.gateHint ? h("p", { className: "dshfs-hint" }, props.gateHint) : null,
     h("p", { className: "dshfs-hint" }, props.hint))
 }
 
@@ -307,6 +308,26 @@ export function proxySectionChildren(p: ProxyPanelProps): any[] {
     disabled,
     onChange: (mode) => p.onChangeEngineEgress(id, mode),
   }))
+  // 硬闸行：不给控件、只说明为什么。国内引擎被硬闸锁死直连（走代理实测 ECONNRESET），
+  // 画成「可切换但切换无效」是比不画更坏的状态——用户会以为点了没生效是自己的错。
+  const httpGateRows = EGRESS_HTTP_HARD_GATE.map((id) => egressRow({
+    key: "gate-http-" + id,
+    t,
+    name: p.engineLabel(id),
+    value: "direct",
+    hardGate: true,
+    disabled,
+    onChange: () => undefined,
+  }))
+  const browserGateRows = EGRESS_BROWSER_HARD_GATE.map((id) => egressRow({
+    key: "gate-browser-" + id,
+    t,
+    name: p.engineLabel(id),
+    value: "direct",
+    hardGate: true,
+    disabled,
+    onChange: () => undefined,
+  }))
   const browserRows = EGRESS_BROWSER_DEFAULT_PROXY.map((id) => egressRow({
     key: "browser-" + id,
     t,
@@ -327,8 +348,8 @@ export function proxySectionChildren(p: ProxyPanelProps): any[] {
       h("div", { className: "dshfs-label" }, t.proxyBrowserLabel),
       textInput({ value: p.browserProxy, placeholder: t.proxyBrowserPh, disabled, onChange: p.onChangeBrowserProxy }),
       h("p", { className: "dshfs-hint" }, t.proxyBrowserHint)),
-    tableBlock({ title: t.tableHttpTitle, hint: t.tableHttpHint, rows: httpRows }),
-    tableBlock({ title: t.tableBrowserTitle, hint: t.tableBrowserHint, rows: browserRows }),
+    tableBlock({ title: t.tableHttpTitle, hint: t.tableHttpHint, gateHint: t.hardGateHint, rows: [...httpGateRows, ...httpRows] }),
+    tableBlock({ title: t.tableBrowserTitle, hint: t.tableBrowserHint, gateHint: t.hardGateHint, rows: [...browserGateRows, ...browserRows] }),
     poolBlock(p),
   ]
 }
