@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.23.0-rc.7 (2026-12-01)
+
+**按档位转有头：外网浏览器档默认 `headless:false`，并把抓取预算提到 45 s。**
+
+### 依据（真机，同日）
+
+```
+resolveBrowserEgress({browserProxy:'http://127.0.0.1:30987'}, 'yandex_browser')
+  → {slotKey:'proxy', proxy:'…', headless:false}      ← 本 rc 起外网档有头
+browserSearch(…, headless:false) 冷 profile  → bot-wall（SmartCaptcha，窗口已弹出）
+browserSearch(…, headless:false) 热 profile  → ok / 200 / allCount 13 / visibleCount 10 / 28.7 s
+```
+
+**为什么必须有头**：无头下 yandex 不是「报验证码」，而是**页面直接超时**——
+`humanCheck` 探测根本跑不到，所以「撞墙再升级」这条链对它是空转的（实测 30 s timeout）。
+有头才有窗口可点；首次会被 SmartCaptcha 拦住，错误文案已经写明「在弹出窗口里完成验证后重试」，
+过一次之后同一 profile 的 cookie 放行，后续 10/13 条结果稳定。
+
+### 改动
+
+- `resolveBrowserEgress`：`headless` 改为**按档位**——`OFFSHORE_BROWSER_ENGINES` → `false`（有头），
+  其余（国内档/未知）→ `true`。`browserHeaded` 仍不是配置项。
+- `serp.ts`：抓取预算 `30_000 → 45_000`（真机热 profile 已 28.7 s，30 s 卡在边界）。
+- 测试：默认表用例改为断言 `headless:false`；新增「外网档 egress 真的让 serp 下发 headless:false」
+  与 `timeoutMs === 45_000` 两条。
+
+### 门禁
+
+- `npm test` **291 → 292/292 全绿**
+- `tsc host/client` 无输出
+- 产物：`dsh-union-search-0.23.0-rc.7.tgz`；`publishConfig.tag` = `next`
+
 ## 0.23.0-rc.6 (2026-12-01)
 
 **段 5 第六步：`REQUIRES_BROWSER_ENGINES` 注释澄清（Phase 3 / task_3.4 —— Phase 3 收口）。**

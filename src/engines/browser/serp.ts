@@ -310,7 +310,9 @@ export async function browserSearch(
         url,
         waitUntil: "load",
         maxBytes: 3_000_000,
-        timeoutMs: 30_000,
+        // 0.23.0-rc.7：外网档（有头 + 代理 + 冷 profile）真机实测单次要 28–30 s，
+        // 原来 30 s 的预算正好卡在边界上。45 s 留出余量，又不至于让真失败等太久。
+        timeoutMs: 45_000,
         // 0.22.0-rc.3：带引擎首页 referer，降低「无来源直跳」的风控特征。
         // 白名单头由 transport 侧把关（cookie 被整体拒绝），这里只管给。
         headers: { referer: engine.spec.baseUrl },

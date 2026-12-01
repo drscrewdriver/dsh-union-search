@@ -357,6 +357,8 @@ test("yandex：真机 fixture 抽出 ≥3 条真链，且不把搜索引擎自�
   assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
   assert.ok(calls[0].url.includes("yandex.com/search/?text=deepseek"), "URL 拼接: " + calls[0].url);
   assert.equal(calls[0].headers.referer, "https://yandex.com/");
+  // rc.7：外网档有头 + 代理 + 冷 profile 真机要 28–30 s，30 s 预算卡边界 → 45 s
+  assert.equal(calls[0].timeoutMs, 45_000);
   const v = res.value;
   assert.ok(v.sources.length >= 3, "行数 " + v.sources.length + " < 3");
   for (const s of v.sources) {

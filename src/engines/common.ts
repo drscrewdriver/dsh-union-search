@@ -162,8 +162,10 @@ export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
  * 解析某引擎的浏览器出口：{slotKey, proxy, headless}。
  *
  * 优先级：硬闸（国内三家）> browserEgress 显式项 > DEFAULT_BROWSER_EGRESS > 直连。
- * headless 恒为 true —— 有头不是配置项，而是撞墙后的运行时接管
- * （dsh-browser-cdp 的 escalateQuickSearchChromeToHeaded），所以这里不返回可配置的 headless。
+ * headless 按**档位**给（1.20.0-rc.13 起）：
+ *   · 外网浏览器档（OFFSHORE_BROWSER_ENGINES）= **有头**。依据是真机复测：无头下 yandex
+ *     直接超时（人机验证探测根本跑不到，所以"撞墙再升级"这条链没有触发点），有头才 200。
+ *   · 其它（国内档/未知）= 无头。有头只在真的需要人眼看窗口时才用。
  * 硬闸高于显式配置：国内引擎被误标 proxy 也不会生效（与 NEVER_PROXY_ENGINES 同构）。
  */
 export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: string; proxy: string; headless: boolean } {
@@ -174,7 +176,7 @@ export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: strin
   const mode = explicit ?? String(DEFAULT_BROWSER_EGRESS[id] ?? "direct");
   const raw = typeof cfg?.browserProxy === "string" ? cfg.browserProxy.trim() : "";
   if (mode !== "proxy" || raw === "") return { slotKey: "direct", proxy: "", headless: true };
-  return { slotKey: "proxy", proxy: raw, headless: true };
+  return { slotKey: "proxy", proxy: raw, headless: !OFFSHORE_BROWSER_ENGINES.includes(id) };
 }
 
 // 段 2 rc.3：代理健康三态判定。probes=[{url,directOk,proxyOk}] → 汇总哪些端点直连可达/代理可达。
