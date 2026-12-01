@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.23.0-rc.11 (2026-12-01)
+
+**Brave 转正 —— 真链无法从 HTML 拿，但让浏览器自己走一趟就能拿（`resolveLinks` 通道）。**
+
+### 为什么之前判死，现在能活
+
+rc.10 复审的结论是「真链拿不到」：主结果 href 是 `/go/v1#<密文>`，fragment 不发给服务器，
+`curl /go/v1` 只回搜索页；20 张卡里只有 5 张带绝对 href（cluster/侧链，不是主结果）；
+`cite` 面包屑也不是真链（第 1 张卡 cite 写 `deepseek.com › en`，真链是 `www.deepseek.com/harness/`）。
+
+**这些都对，但少问了一句「浏览器自己能不能解」**：页面 JS 解密后 `location.replace`。
+实测 4/4 成功。所以 rc.11 的形态是——抽取只拿壳，随后用 `svc.resolveUrl` 逐条换成真链。
+
+### 真机证据（代理 30987 + 有头，热 profile）
+
+```
+ok true  ms 23233  allCount 5  visible 5  bytes 327854
+  https://www.deepseek.com/en/                          | DeepSeek | Into the Unknown
+  https://en.wikipedia.org/wiki/DeepSeek                | DeepSeek - Wikipedia
+  https://play.google.com/store/apps/details?id=com.deepseek.chat&hl=en_US
+  https://x.com/deepseek_ai                             | DeepSeek (@deepseek_ai) on X
+  https://apps.apple.com/us/app/deepseek-ai-assistant/id6737597349
+notes: 已展开 5/5 条真链（跳转壳逐条跟随，20244ms）|| 其余 13 条未展开（resolveLinks=5 上限）
+```
+
+抽取出 **18 张 `data-type=web` 卡**（另有 2 张 cluster 卡被排除：多结果聚合，子链接语义不同），
+解析 **5/5** 成功、全是真链、没有一个 `/go/v1` 漏出来。
+
+### 三条硬契约
+
+1. **只留真链**：解析不出来的行直接丢弃——壳对模型毫无意义、对用户是陷阱。
+   全部失败时返回 `resolve-failed`（**不是** `empty-serp`：抽取成功过，问题在解析）。
+2. **有预算**：`resolveLinks`（默认 5，上限 20）+ `resolveBudgetMs`（默认 20 s）。
+   超出立刻停并记 note（「其余 N 条未展开」），调用方知道「不是没结果，是没展开」。
+3. **不静默降级**：transport 没有 `resolveUrl`（< 1.20.0-rc.17）时报 `resolve-failed` 并说明缺什么，
+   绝不退回壳 URL。
+
+### 冷 profile 的表现比验证码更阴
+
+`quickSearch` 拉起的冷 profile 拿到的是 **188 KB 空壳**（标题就是 `search.brave.com`、零结果、
+零验证码标记）。通用文案会把人引向「选择器失效/改版」的死路，所以 brave 带专属 `emptyHint`：
+「在同一个有头窗口里完成一次真实搜索，再重试」。
+
+### 注册面（7 个浏览器引擎了）
+
+- `SERP_ENGINES.brave`（`div.snippet[data-pos][data-type="web"]` / `a[href^="/go/v1#"]` /
+  `.search-snippet-title`）+ `resolveLinks: true` + 真机 fixture 13 KB（4 张 web 卡）。
+- `brave_browser` → `brave`；进 `BROWSER_TIER_ENGINES` / `FREE_ENGINES` / `EXPLICIT_ONLY_ENGINES` /
+  `OFFSHORE_BROWSER_ENGINES` / `DEFAULT_BROWSER_EGRESS`（代理 + 有头 = 外网档）。
+- `UNSUPPORTED_SERP_ENGINES` 只剩 `toutiao` / `quark`（它们的放弃理由不变）。
+
+### 测试
+
+**305 → 309 / 309**：抽取 4 张卡、解析 5/5（桩）、`resolveLinks=2` 裁剪、失败行丢弃、
+transport 缺 `resolveUrl` 时绝不交壳；一致性审计同步（档位 7 家、外网档 4 家、brave 必须带 `resolveLinks`、
+且**只有 brave** 允许带）。
+
 ## 0.23.0-rc.10 (2026-12-01)
 
 **Phase 2 / 3 复审：修 4 个「配了但不生效」的静默缺陷 + 把 9 张表的一致性钉成测试。**

@@ -420,3 +420,75 @@ test("ecosia：真机 fixture 抽出 ≥3 条真链，且不吃 learn-more/repor
   }
   assert.ok(v.sources.some((s) => /deepseek\.com/.test(s.url)));
 });
+
+// ── rc.11：Brave 转正（真链需逐条跟随 /go/v1）─────────────────────────────
+// fixture 来自真机 20 张卡里切的 4 张 data-type=web 卡（13 KB）。
+// 关键契约：**绝不把 /go/v1 壳当结果交出去**——解析不出来就丢，一条都不剩时明确失败。
+const BRAVE_HTML = readFileSync(new URL("./fixtures/engines/brave-serp-deepseek.html", import.meta.url), "utf8");
+
+function braveSvc(onResolve) {
+  const calls = [];
+  const svc = {
+    fetchRenderedHtml: async (req) => {
+      calls.push(req);
+      return { ok: true, finalUrl: req.url, statusCode: 200, html: BRAVE_HTML, truncated: false, humanCheck: { detected: false, kind: null } };
+    },
+  };
+  if (onResolve) svc.resolveUrl = onResolve;
+  return { calls, svc };
+}
+
+test("brave：transport 没有 resolveUrl 时明确失败，绝不退回 /go/v1 壳", async () => {
+  const { svc } = braveSvc(null);
+  const res = await browserSearch(svc, { engine: "brave", query: "deepseek" });
+  assert.equal(res.ok, false, "不得交壳");
+  assert.equal(res.code, "resolve-failed");
+  assert.match(res.message, /resolveUrl/, "错误里要说清缺什么");
+});
+
+test("brave：真链逐条展开，结果里只有真地址（默认前 5 条）", async () => {
+  const seen = [];
+  const { calls, svc } = braveSvc(async (req) => {
+    seen.push(req);
+    return { ok: true, url: `https://real.example/r${seen.length}` };
+  });
+  const res = await browserSearch(svc, { engine: "brave", query: "deepseek", proxy: "http://127.0.0.1:30987", slotKey: "proxy", headless: false });
+  assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
+  assert.ok(calls[0].url.includes("search.brave.com/search?q=deepseek"), "URL 拼接: " + calls[0].url);
+  // fixture 只有 4 张 web 卡 → 全部展开；默认上限 5 的裁剪由下面的 resolveLinks=2 用例覆盖
+  assert.equal(seen.length, 4, "4 张卡应全部展开");
+  // 出口一路透传到解析调用：有头 + 代理 + 槽键（否则解析会落到直连/无头实例）
+  assert.equal(seen[0].quickSearchOptions.proxy, "http://127.0.0.1:30987");
+  assert.equal(seen[0].quickSearchOptions.slotKey, "proxy");
+  assert.equal(seen[0].quickSearchOptions.headless, false);
+  for (const s of res.value.sources) {
+    assert.match(s.url, /^https:\/\/real\.example\//, "结果必须是真链: " + s.url);
+    assert.ok(!s.url.includes("/go/v1"), "绝不能出现跳转壳");
+  }
+  assert.ok(res.value.notes.some((n) => n.includes("已展开")), "notes 要报告展开情况");
+});
+
+test("brave：resolveLinks=2 只展开 2 条，并说明其余未展开", async () => {
+  let n = 0;
+  const { svc } = braveSvc(async () => { n += 1; return { ok: true, url: `https://real.example/r${n}` }; });
+  const res = await browserSearch(svc, { engine: "brave", query: "deepseek", resolveLinks: 2 });
+  assert.equal(res.ok, true);
+  assert.equal(n, 2);
+  assert.equal(res.value.sources.length, 2);
+  assert.ok(res.value.notes.some((x) => /其余 \d+ 条未展开/.test(x)), "未展开的条数要说出来");
+});
+
+test("brave：解析失败的行被丢弃（不降级成壳），其余照常返回", async () => {
+  let n = 0;
+  const { svc } = braveSvc(async () => {
+    n += 1;
+    return n === 1
+      ? { ok: false, error: { code: "no-redirect", message: "did not resolve" } }
+      : { ok: true, url: `https://real.example/r${n}` };
+  });
+  const res = await browserSearch(svc, { engine: "brave", query: "deepseek", resolveLinks: 3 });
+  assert.equal(res.ok, true);
+  assert.equal(res.value.sources.length, 2, "1 条失败被丢弃，剩 2 条真链");
+  assert.ok(res.value.notes.some((x) => /解析失败已丢弃/.test(x)), "失败要记 note");
+  assert.ok(res.value.notes.some((x) => /no-redirect/.test(x)), "最后错误要带出来");
+});

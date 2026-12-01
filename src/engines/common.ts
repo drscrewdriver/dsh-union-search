@@ -158,9 +158,10 @@ export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "s
  * 典型的幽灵 id：谁按这张表写 UI 都会渲染出一个点了就报 unknown-engine 的开关。
  * brave 的真实状态写在 serp.ts 的 UNSUPPORTED_SERP_ENGINES（/go/v1 跟踪壳，真链不在 DOM）。
  */
-export const OFFSHORE_BROWSER_ENGINES = ["ecosia_browser", "mojeek_browser", "yandex_browser"];
+export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser"];
 /** 浏览器层出口默认表（用户 browserEgress 显式项优先）。 */
 export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
+  brave_browser: "proxy",
   ecosia_browser: "proxy",
   mojeek_browser: "proxy",
   yandex_browser: "proxy",

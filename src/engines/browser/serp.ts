@@ -15,6 +15,7 @@ import { detectDomesticBotWall } from "../common";
 import {
   extractRows,
   isSelfHostUrl,
+  isUsableResultUrl,
   selectForPresentation,
   type RowKind,
   type RowResult,
@@ -58,6 +59,24 @@ export interface BrowserFetchService {
     | null
     | undefined
   >;
+  /**
+   * 可选（dsh-browser-cdp ≥ 1.20.0-rc.17）：跟着跳转壳走一趟，只回答最终地址。
+   * 老 transport 没有它——消费方必须 `typeof` 探测，「没有」是常态不是错误。
+   */
+  resolveUrl?(
+    req: {
+      url: string
+      timeoutMs?: number
+      quickSearch?: boolean
+      quickSearchOptions?: {
+        slotKey?: string
+        proxy?: string
+        headless?: boolean
+        allowHeadedTakeover?: boolean
+      }
+    },
+    signal?: AbortSignal,
+  ): Promise<{ ok: true; url: string } | { ok: false; error: { code: string; message: string } }>
 }
 
 /** 单引擎定义：URL 怎么拼 + DOM 怎么抽。 */
@@ -72,6 +91,22 @@ export interface SerpEngine {
   spec: RowSpec;
   /** 真机备注（写进返回体的 note，方便排查）。 */
   note?: string;
+  /**
+   * 该引擎的结果 href 是**跳转壳**，真链必须让浏览器逐条跟随（0.23.0-rc.11）。
+   *
+   * 目前只有 brave：href 是 `/go/v1#<密文>`，服务端拿不到目标（fragment 不发给服务器），
+   * 只能靠页面 JS 解密后 location.replace。开启后，抽取阶段拿到的 URL 只是**中间态**，
+   * 必须经 `svc.resolveUrl` 换成真链——**解析不出来的行会被丢弃**，绝不把壳当结果交出。
+   */
+  resolveLinks?: boolean;
+  /**
+   * 抽取到 0 张卡时的**额外提示**（0.23.0-rc.11）。
+   *
+   * 为什么需要：空数组的通用诊断是「选择器失效或落到非结果页」，但 brave 真机实测过一种
+   * 第三种情况——**冷 profile 返回 188 KB 空壳**（标题就是 search.brave.com、零结果、零验证码
+   * 标记），通用文案会把人引向「改版了」的死路。这类引擎必须自己说清怎么救。
+   */
+  emptyHint?: string;
 }
 
 /**
@@ -198,6 +233,33 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
     },
     note: "Cloudflare 挑战：冷 profile 需人工过一次；过了之后 10/10 真链（a.result__link）",
   },
+  // 0.23.0-rc.11：Brave —— 唯一需要「逐条跟随」的引擎。
+  //   · 主结果的 href 是 `/go/v1#<密文>`（AES 载荷：版本 + nonce + iat 头 + 加密体），
+  //     fragment **不发给服务器**，所以 HTTP 层无从解析；真链由页面 JS 解密后 location.replace。
+  //   · 因此抽取只拿到**壳**，必须经 svc.resolveUrl 换成真链（resolveLinks: true），
+  //     解析不出来的行会被丢弃——绝不把 /go/v1 当结果交出去。
+  //   · cite 的展示面包屑 ≠ 真链（第 1 张卡 cite 写 `deepseek.com › en`，真链是
+  //     `https://www.deepseek.com/harness/`），所以它只能当 displayUrl 参考，不能当 url。
+  //   · 选择器由 evidence/html/brave-headed.html（真机 20 张卡：18 web + 2 cluster）校准；
+  //     只取 data-type="web"：cluster 卡是多结果聚合，语义与前缀都不同。
+  brave: {
+    id: "brave",
+    label: "Brave Search",
+    buildUrl: (q, page) =>
+      `https://search.brave.com/search?q=${encodeURIComponent(q)}${page > 1 ? `&offset=${(page - 1) * 10}` : ""}`,
+    spec: {
+      row: 'div.snippet[data-pos][data-type="web"]',
+      url: { from: "child", sel: 'a[href^="/go/v1#"]', attr: "href" },
+      title: ".search-snippet-title, .title",
+      snippet: ".generic-snippet .content, .snippet-description, .description",
+      baseUrl: "https://search.brave.com/",
+    },
+    resolveLinks: true,
+    emptyHint:
+      "冷 profile 下 Brave 会返回**没有结果的空壳**（标题就是 search.brave.com、零验证码标记）：" +
+      "在同一个有头窗口里打开 search.brave.com 完成一次真实搜索，再重试即可（之后该 profile 正常）",
+    note: "真链需逐条跟随 /go/v1（浏览器端解密；实测 5 条共约 20 s，因为每条都要加载落地页），默认只展开前 5 条；cite 面包屑不等于真链",
+  },
 };
 
 /**
@@ -209,11 +271,11 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
  *     早先「IP 级封禁、有头也过不去」的结论是错的：那次用的是**未过验证码的冷 profile**。
  *   - ~~ecosia~~：**已转正**（0.23.0-rc.9）——人工过一次 Cloudflare 后 10/10 真链。
  *     早先「403 挑战页」的结论同样只对冷 profile 成立（和 mojeek 同一类错误）。
- *   - brave：走代理 + 有头 **200 / 329 KB / 真结果页**，但每个结果卡的 `<a href>` 是
- *     `/go/v1#<base64>` 点击跟踪壳，真链不在 DOM 里（只在 `<cite>` 里显示域名 + 面包屑）。
- *     要支持得先做 /go/v1 解析（每结果一次请求）；暂不做，避免给出半错的 URL。
+ *   - ~~brave~~：**已转正**（0.23.0-rc.11）——真链确实不在 DOM（`/go/v1#<密文>`，服务端拿不到），
+ *     但**浏览器自己走一趟能解**：页面 JS 解密后 location.replace，实测 4/4 成功、0.5–1.8 s/条。
+ *     代价是每条结果一次导航，所以做成 `resolveLinks`（默认只展开前 5 条）。
  */
-export const UNSUPPORTED_SERP_ENGINES = ["toutiao", "quark", "brave"] as const;
+export const UNSUPPORTED_SERP_ENGINES = ["toutiao", "quark"] as const;
 
 export interface BrowserSearchRequest {
   engine?: string;
@@ -245,6 +307,15 @@ export interface BrowserSearchRequest {
   slotKey?: string;
   /** 是否无头；缺省 true。有头是运行时接管，不是常规配置。 */
   headless?: boolean;
+  /**
+   * 跳转壳引擎（目前只有 brave）最多解析多少条真链，默认 5，上限 20，0 = 不解析。
+   *
+   * 为什么不是「全解析」：每条要一次真实导航（实测 0.5–1.8 s），10~18 条就是 10–30 s，
+   * 把 45 s 的抓取预算吃光。默认 5 条是「够用且可预测」的折中，调用方想多要就显式抬。
+   */
+  resolveLinks?: number;
+  /** 解析阶段总预算（ms），默认 20000，夹在 1s–40s；超预算立刻停并记 note。 */
+  resolveBudgetMs?: number;
 }
 
 export interface BrowserSearchValue {
@@ -425,7 +496,45 @@ export async function browserSearch(
   }
 
   // ② 抽取
-  const all = extractRows(html, engine.spec);
+  let all = extractRows(html, engine.spec);
+
+  // ③ 跳转壳解析（0.23.0-rc.11）：brave 的 href 只是中间态，真链要让浏览器逐条跟随。
+  if (engine.resolveLinks === true && all.length > 0) {
+    const limit = Math.min(
+      Math.max(Math.floor(Number(request.resolveLinks ?? DEFAULT_RESOLVE_LINKS)) || 0, 0),
+      MAX_RESOLVE_LINKS,
+    );
+    const qsOpts = request.proxy || request.slotKey || request.headless === false
+      ? {
+          ...(request.slotKey ? { slotKey: request.slotKey } : {}),
+          ...(request.proxy ? { proxy: request.proxy } : {}),
+          ...(request.headless === false ? { headless: false } : {}),
+        }
+      : undefined;
+    const pass = await resolveTrackingRows(all, svc, {
+      limit,
+      budgetMs: Math.min(Math.max(Number(request.resolveBudgetMs) || DEFAULT_RESOLVE_BUDGET_MS, 1000), 40_000),
+      perUrlMs: DEFAULT_RESOLVE_PER_URL_MS,
+      quickSearch: request.quickSearch !== false,
+      ...(qsOpts ? { quickSearchOptions: qsOpts } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    notes.push(...pass.notes);
+    const extracted = all.length;
+    all = pass.rows;
+    if (all.length === 0) {
+      // 抽取成功但一条真链都没展开：这是**解析失败**，不是「没有结果」，也不能退回壳。
+      return {
+        ok: false,
+        code: "resolve-failed",
+        message:
+          `engine "${engineId}" extracted ${extracted} result card(s) but resolved 0 of them to a real URL ` +
+          `(tracking-shell resolution failed: ${pass.notes.join("; ")})`,
+        value: { engine: engineId, engineLabel: engine.label, query, finalUrl, statusCode },
+      };
+    }
+  }
+
   const includeKinds = Array.isArray(request.includeKinds) && request.includeKinds.length > 0
     ? request.includeKinds
     : (["web"] as RowKind[]);
@@ -439,7 +548,8 @@ export async function browserSearch(
       code: "empty-serp",
       message:
         `no result containers matched (engine "${engineId}", selector "${engine.spec.row}") - ` +
-        `the SERP layout may have changed, or the browser landed on a non-result page`,
+        `the SERP layout may have changed, or the browser landed on a non-result page` +
+        `${engine.emptyHint ? ` (hint: ${engine.emptyHint})` : ""}`,
       value: {
         engine: engineId,
         engineLabel: engine.label,
@@ -482,6 +592,99 @@ export async function browserSearch(
   };
 }
 
+/** 跳转壳解析的默认上限（条）。5 = 一次搜索最多 5 次额外导航，实测 0.5–1.8 s/条。 */
+const DEFAULT_RESOLVE_LINKS = 5;
+/** 上限（条）：再多就会把 45 s 抓取预算吃穿。 */
+const MAX_RESOLVE_LINKS = 20;
+/** 解析阶段总预算（ms）。 */
+const DEFAULT_RESOLVE_BUDGET_MS = 20_000;
+/** 单条解析预算（ms）：一次导航 + 页面解密跳转，实测最慢 1.8 s，10 s 是余量。 */
+const DEFAULT_RESOLVE_PER_URL_MS = 10_000;
+
+function hostOfUrl(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 把「跳转壳」换成真链（0.23.0-rc.11，目前只有 brave 用）。
+ *
+ * 三条硬规则：
+ *   ① **只留真链**：任何一条解析不出来就丢弃该行——宁少一条，也不把 /go/v1 壳当结果交出去
+ *      （壳对模型毫无意义，对用户是陷阱）。
+ *   ② **有预算**：条数上限 + 总时长上限，超了立刻停并记 note，让调用方知道「不是没结果，是没展开」。
+ *   ③ **不静默降级**：transport 没有 resolveUrl 时返回空 + 说明原因，绝不退回壳 URL。
+ */
+async function resolveTrackingRows(
+  rows: RowResult[],
+  svc: BrowserFetchService,
+  opts: {
+    limit: number
+    budgetMs: number
+    perUrlMs: number
+    quickSearch: boolean
+    quickSearchOptions?: { slotKey?: string; proxy?: string; headless?: boolean }
+    signal?: AbortSignal
+  },
+): Promise<{ rows: RowResult[]; notes: string[] }> {
+  const resolveUrl = svc.resolveUrl;
+  if (typeof resolveUrl !== "function") {
+    return {
+      rows: [],
+      notes: [
+        "跳转壳解析不可用：transport 未提供 resolveUrl（需 dsh-browser-cdp ≥ 1.20.0-rc.17）",
+        "该引擎的真链只能让浏览器逐条跟随，缺少这个方法时不会退回壳 URL",
+      ],
+    };
+  }
+  if (opts.limit <= 0) {
+    return { rows: [], notes: [`resolveLinks=0：该引擎结果需逐条解析真链，本次按配置跳过（${rows.length} 条壳未展开）`] };
+  }
+  const started = Date.now();
+  const out: RowResult[] = [];
+  const failures: string[] = [];
+  const wanted = Math.min(opts.limit, rows.length);
+  for (const row of rows.slice(0, wanted)) {
+    if (opts.signal?.aborted) {
+      failures.push("aborted");
+      break;
+    }
+    if (Date.now() - started > opts.budgetMs) break;
+    let res: Awaited<ReturnType<NonNullable<BrowserFetchService["resolveUrl"]>>> | undefined;
+    try {
+      res = await resolveUrl.call(svc, {
+        url: row.url,
+        timeoutMs: opts.perUrlMs,
+        quickSearch: opts.quickSearch,
+        ...(opts.quickSearchOptions ? { quickSearchOptions: opts.quickSearchOptions } : {}),
+      }, opts.signal);
+    } catch (error) {
+      failures.push(`throw: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    if (!res || res.ok !== true) {
+      failures.push(res && res.ok === false ? `${res.error.code}: ${res.error.message}` : "no-result");
+      continue;
+    }
+    const final = String(res.url ?? "").trim();
+    const host = hostOfUrl(final);
+    // 校验落地地址：必须是可用的外部结果（不能再是壳、不能是 brave 自己的域名）。
+    if (!isUsableResultUrl(final) || host === "search.brave.com" || host.endsWith(".brave.com")) {
+      failures.push(`unusable: ${final || "(empty)"}`);
+      continue;
+    }
+    out.push({ ...row, url: final });
+  }
+  const notes: string[] = [];
+  const took = Date.now() - started;
+  notes.push(`已展开 ${out.length}/${wanted} 条真链（跳转壳逐条跟随，${took}ms）`);
+  if (failures.length > 0) notes.push(`${failures.length} 条解析失败已丢弃（最后错误：${failures[failures.length - 1]}）`);
+  if (rows.length > wanted) notes.push(`其余 ${rows.length - wanted} 条未展开（resolveLinks=${opts.limit} 上限）`);
+  return { rows: out, notes };
+}
 /** 已支持引擎 id 列表（供 bridge / 设置页展示）。 */
 export function listSerpEngines(): Array<{ id: string; label: string; note?: string }> {
   return Object.values(SERP_ENGINES).map((e) => ({ id: e.id, label: e.label, ...(e.note ? { note: e.note } : {}) }));
@@ -507,6 +710,8 @@ export const BROWSER_PROVIDER_IDS: Record<string, string> = {
   mojeek_browser: "mojeek",
   // 0.23.0-rc.9：Ecosia —— 人工过一次 Cloudflare 后 10/10（同日真机）。
   ecosia_browser: "ecosia",
+  // 0.23.0-rc.11：Brave —— href 是 /go/v1#<密文>，真链靠 resolveUrl 逐条跟随（实测 4/4 解析成功）。
+  brave_browser: "brave",
 };
 
 export const isBrowserProvider = (engine: string): boolean =>
@@ -525,7 +730,7 @@ export const isBrowserProvider = (engine: string): boolean =>
  *     自动调用只会多花一次真浏览器加载（秒级）。
  * 两者仍可显式点名（`engine: "sogou_browser"`）——人工过完验证码后就想直连时有用。
  */
-export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser"];
+export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];

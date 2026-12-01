@@ -23,9 +23,10 @@ import {
 } from "../lib/index.js";
 
 // ── 注册自洽 ────────────────────────────────────────────────────────────
-test("六个 _browser 引擎都进了 ALL_ENGINES，且 id 与 SERP 引擎表一一对应", () => {
+test("七个 _browser 引擎都进了 ALL_ENGINES，且 id 与 SERP 引擎表一一对应", () => {
   const ids = Object.keys(BROWSER_PROVIDER_IDS);
-  assert.deepEqual(ids.sort(), ["baidu_browser", "ecosia_browser", "mojeek_browser", "so360_browser", "sogou_browser", "yandex_browser"]);
+  // rc.11：brave_browser 转正后是第 7 个
+  assert.deepEqual(ids.sort(), ["baidu_browser", "brave_browser", "ecosia_browser", "mojeek_browser", "so360_browser", "sogou_browser", "yandex_browser"]);
   for (const id of ids) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 未进 ALL_ENGINES`);
     const serpId = BROWSER_PROVIDER_IDS[id];
@@ -170,7 +171,10 @@ test("searchBrowserProvider：底层抛错要包一层带引擎名的信息", as
 test("yandex_browser：映射到 yandex、只显式点名、不进默认回退链", () => {
   assert.equal(BROWSER_PROVIDER_IDS.yandex_browser, "yandex");
   assert.ok(isBrowserProvider("yandex_browser"));
-  assert.ok(!isBrowserProvider("brave_browser"), "brave 未注册（结果为 /go/v1 跟踪壳，见 serp.ts 注释）");
+  // rc.11：brave 已注册（真链靠 resolveUrl 逐条跟随 /go/v1），这里断言的是「它确实注册了」
+  assert.equal(BROWSER_PROVIDER_IDS.brave_browser, "brave", "brave 已转正（rc.11）");
+  assert.ok(isBrowserProvider("brave_browser"));
+  assert.ok(!isBrowserProvider("brave"), "HTTP 档 id 不是浏览器引擎（brave 的 HTTP 路径仍按 REQUIRES_BROWSER 拒发）");
   assert.equal(BROWSER_PROVIDER_IDS.mojeek_browser, "mojeek", "mojeek 已转正（rc.8）");
   assert.equal(BROWSER_PROVIDER_IDS.ecosia_browser, "ecosia", "ecosia 已转正（rc.9）");
   assert.ok(BROWSER_EXPLICIT_ONLY.includes("yandex_browser"), "无头必撞验证码 → 必须显式点名");

@@ -21,8 +21,8 @@ const DOMESTIC = TIER.filter((e) => !OFFSHORE_BROWSER_ENGINES.includes(e));
 const OFFSHORE_TIER = TIER.filter((e) => OFFSHORE_BROWSER_ENGINES.includes(e));
 
 test("审计 §1：浏览器档 6 家全部注册进 ALL_ENGINES / FREE_ENGINES", () => {
-  assert.equal(TIER.length, 6, "档位表应恰好 6 家（3 国内 + 3 外网）");
-  assert.equal(OFFSHORE_TIER.length, 3, "外网档应恰好 3 家：yandex / mojeek / ecosia");
+  assert.equal(TIER.length, 7, "档位表应恰好 7 家（3 国内 + 4 外网）");
+  assert.equal(OFFSHORE_TIER.length, 4, "外网档应恰好 4 家：yandex / mojeek / ecosia / brave");
   for (const id of TIER) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 不在 ALL_ENGINES：点名时会 "unknown engine"`);
     assert.ok(FREE_ENGINES.includes(id), `${id} 不在 FREE_ENGINES：会被当成计费引擎`);
@@ -44,14 +44,21 @@ test("审计 §2：每个浏览器档都有 provider 映射，且映射到已实
   }
 });
 
-test("审计 §3：UNSUPPORTED 与已实装不重叠；brave 仍在 UNSUPPORTED（rc.10 复核）", () => {
+test("审计 §3：UNSUPPORTED 与已实装不重叠；brave 已转正（rc.11）且必须声明 resolveLinks", () => {
   for (const id of UNSUPPORTED_SERP_ENGINES) {
     assert.equal(SERP_ENGINES[id], undefined, `${id} 同时出现在 UNSUPPORTED 与 SERP_ENGINES`);
   }
-  // brave 的复核结论（2026-12-01）：主结果 href 是 /go/v1#<密文>，fragment base64 解出来是高熵二进制、
-  // 不是 URL；全页只有 2 个 result-cluster 卡带真 href，主结果里没有 → 不上半错的 URL。
-  assert.ok(UNSUPPORTED_SERP_ENGINES.includes("brave"), "brave 未实现，必须留在 UNSUPPORTED 里说明原因");
-  assert.equal(BROWSER_TIER_ENGINES.includes("brave_browser"), false, "brave_browser 不得偷偷进档位表");
+  // rc.10 复核时 brave 还是「真链拿不到」；rc.11 换了路子：href 是 /go/v1#<密文>，服务端拿不到
+  // （fragment 不发给服务器），但**浏览器自己走一趟能解**（实测 4/4、0.5–1.8 s/条）。
+  // 所以它现在是真引擎，必须带 resolveLinks 标记——没有这个标记就会把壳当结果交出去。
+  assert.equal(UNSUPPORTED_SERP_ENGINES.includes("brave"), false, "brave 已转正，不该再挂 UNSUPPORTED");
+  assert.ok(BROWSER_TIER_ENGINES.includes("brave_browser"), "brave_browser 必须进档位表");
+  assert.equal(SERP_ENGINES.brave.resolveLinks, true, "brave 的真链只能逐条跟随，必须声明 resolveLinks");
+  // 反向守卫：只有需要解析的引擎才许带这个标记（带错 = 多花 N 次导航）
+  for (const [id, eng] of Object.entries(SERP_ENGINES)) {
+    if (id === "brave") continue;
+    assert.equal(eng.resolveLinks, undefined, `${id} 不需要解析跳转壳`);
+  }
 });
 
 test("审计 §4：显式专用表两处必须一致（serp.ts 与 route.ts 各存一份）", () => {
