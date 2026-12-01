@@ -110,6 +110,13 @@ test("bundle contains tag filter/batch/badge structures (0.24.0 feature.2)", () 
   }
 });
 
+// 0.24.0-rc.2（task_4.5）：依赖块结构锚（四态徽标类名 + 重新检测 + browser-dep 路由前缀）
+test("bundle contains browser-free dependency block structures (0.24.0-rc.2)", () => {
+  for (const needle of ["dshfs-depBlock", "dshfs-depBadge", "/browser-dep"]) {
+    assert.ok(bundleSrc.includes(needle), "client bundle 缺依赖块标识: " + needle);
+  }
+});
+
 test("apply(ctx) executes under universal stub and injects card + guide CSS", () => {
   const captured = { defs: [], queries: [] };
   const { sandbox, styles } = makeSandbox(captured);

@@ -19,6 +19,10 @@ export const Config = z.object({
   cacheTtl: z.number().default(5).volatile(), // 缓存时长（分钟），0-5 可配置（使用处再 clamp）
   // 屏蔽系统自带搜索（0.10.0）：强制接管 web_search + 把出厂 deepseek-official 引擎移出引擎链
   blockSystemSearch: z.boolean().default(false).volatile(),
+  // 浏览器档总开关（0.24.0-rc.2）：使用 browser-free 引擎必须先装 dsh-browser-cdp 且处于启用态。
+  // 默认 true，但 apply 末尾有一次性 trip：依赖未就绪 → 写回 false；依赖恢复后不自动复活，
+  // 必须手动重开（行为变化已写入 CHANGELOG）。
+  browserTierEnabled: z.boolean().default(true).volatile(),
   // 接管残留自动回收（0.16.0，热生效）：true=停用插件时自动 unset 本插件写过的 web 钉选 +
   // 启动自检遗留；false=退回纯手动（bin/restore.js）。卸载场景任何取值都需手跑 restore.js。
   autoRestoreOnDispose: z.boolean().default(true).volatile(),

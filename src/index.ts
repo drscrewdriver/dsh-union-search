@@ -55,6 +55,7 @@ import { HELP_TOPICS, TOOL_TOPICS, GUIDANCE_SENT, firstTouchGuidance } from "./g
 import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, BOT_WALL_COOLDOWN_MS, engineCooldowns, isCoolingDown, clearCooldown, setCooldown, applyFailureCooldown, FAILURE_CLASSES, DEFAULT_FALLBACK_ON, normalizeFallbackOn, classifyFailure, FAILURE_CLASS_LABELS, TIME_ENGINES, SEARCH_MODES, DEFAULT_FALLBACK_ORDER, normalizeDisabledEngines, SAME_BILLING_FAMILY, dedupeSameBilling, effectiveDisabledEngines, normalizeFallbackOrder, hasCustomFallbackOrder, enabledEngines, routeEngines, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "./engines/route";
 // 0.24.0-rc.1：browser-cdp 依赖四态探测（双通道：服务总线 + profile 落盘）
 import { probeBrowserDep, readDepVersion, readPatchDisabledFlag } from "./browser-dep";
+import { isBrowserTierEngine } from "./engines/route";
 import { searchGrok } from "./engines/model/grok";
 import { OPENAI_DEFAULT_MODEL, OPENAI_DEFAULT_BASE_URL, openaiResponsesUrl, stripOpenaiTracking, searchOpenai } from "./engines/model/openai";
 import { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_BASE_URL, geminiInteractionsUrl, searchGemini } from "./engines/model/gemini";
@@ -159,7 +160,7 @@ function toView(descriptor) {
   };
 }
 
-function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate, getBrowserFetch?, getQuickSearch?) {
+function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate, getBrowserFetch?, getQuickSearch?, currentCfg?) {
   const allowlisted = () =>
     settings
       .describe({ redactSecrets: true })
@@ -526,7 +527,10 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
       const svc = typeof getBrowserFetch === "function" ? getBrowserFetch() : null;
       // 把已延迟求值的服务拉成同名 ctx 形态交给双通道探测（不依赖 apply 作用域的 ctx）。
       const probe = probeBrowserDep({ reflect: { get: (name) => (name === "browser-fetch" ? svc : undefined) } }, { force: !!(body && body.force) });
-      return { ok: true, value: { ...probe } };
+      // gateOpen 以落盘配置为准（trip 写回后 current 即 false）；仅内存态的极端分支由
+      // 下一轮 describe 重拉兼顾，不在 bridge 面重复 apply 闭包状态。
+      const gateOpen = probe.serviceReady && (typeof currentCfg === "function" ? currentCfg().browserTierEnabled !== false : true);
+      return { ok: true, value: { ...probe, gateOpen } };
     },
     async poolHeaded(body) {
       const svc = typeof getQuickSearch === "function" ? getQuickSearch() : null;
@@ -891,6 +895,14 @@ function apply(ctx, config) {
   // 单 query 结果缓存（provider.search 内闭包持有）：LRU 50 条 / TTL 可配置
   const searchCache = new Map(); // key -> { value, expiresAt }
 
+  // 0.24.0-rc.2（task_4.2/4.3）：浏览器档门控运行态三元组——
+  //   browserTierTrip：trip 写回后的内存态（不自动复活，R2）；
+  //   browserTierTripped：一次性护栏，只写一次盘；
+  //   lastBrowserDepProbe：describe/browser-dep 路由复用，避免面板反复读盘。
+  let browserTierTrip = null;
+  let browserTierTripped = false;
+  let lastBrowserDepProbe = null;
+
   // 旧版 settings.yaml `free-search:` 段的一次性补种：核心不会导入它（只映射 3 个特例），
   // 这里在首次启动时把可识别的字段写进本条目 config，之后靠 legacyYamlMigrated 去重。
   const migrateLegacySettingsFile = async (settings) => {
@@ -963,6 +975,18 @@ function apply(ctx, config) {
         throw new Error("query is required");
       }
       const cfg = current();
+      // 0.24.0-rc.2（task_4.3）：门控 = 总开关开 ∧ trip 未落 ∧ 依赖探测就绪（双保险）；
+      // 冷启动窗口（服务总线晚于首轮请求）宁可快速失败带明确指引，也不让浏览器档撞
+      // browser-unavailable 再静默回退（findings R3）；设置页「重新检测」后 30s 内可恢复。
+      const browserDep = probeBrowserDep(ctx);
+      lastBrowserDepProbe = browserDep;
+      const browserTierOpen = cfg.browserTierEnabled !== false && browserTierTrip !== false && browserDep.state === "ready";
+      let gateClosedReason = "";
+      if (!browserTierOpen) {
+        gateClosedReason = cfg.browserTierEnabled === false || browserTierTrip === false
+          ? browserDep.state !== "ready" ? `browser tier is off and dsh-browser-cdp is ${browserDep.state} - install/enable it, then turn the browser-free switch back on` : "browser tier is off - turn the browser-free switch back on"
+          : `browser tier is on but dsh-browser-cdp is ${browserDep.state} - install/enable it, then the switch can stay on`;
+      }
       const disabledEngines = effectiveDisabledEngines(cfg);
       const fallbackOnSet = new Set(normalizeFallbackOn(cfg.fallbackOn));
       const disabledSet = new Set(disabledEngines);
@@ -974,6 +998,8 @@ function apply(ctx, config) {
         typeof request.engine === "string" && (ALL_ENGINES.includes(request.engine) || request.engine === "auto" || request.engine === "multi")
           ? request.engine
           : cfg.provider ?? "bing";
+      // 点名浏览器档但门控关（task_4.3）：明确报错，不静默换引擎、不返回空结果。
+      if (isBrowserTierEngine(preferred) && !browserTierOpen) throw new Error(gateClosedReason);
       // time_range 过滤（仅 advanced_search 工具透传；标准 web_search 无此参数）
       // 保留原始字符串用于 Note 展示；raw-search 桥可能已把 timeRange 解析成对象
       const timeRange = parseTimeRange(request.timeRange);
@@ -1540,7 +1566,8 @@ function apply(ctx, config) {
         () => getBrowserFetch(),
         // 实例池服务（段 5 · rc.13）：同样延迟求值——browser-cdp 可能晚于本插件挂载，
         // 而且它在 apply 之后才 provide；请求到达时再取，拿不到就报 available:false。
-        () => { try { return ctx.get("browser-quick-search") } catch { return null } }
+        () => { try { return ctx.get("browser-quick-search") } catch { return null } },
+        () => current()
       ).map((route) =>
         // 0.2.3+ 的 auth 由宿主执行；0.2.2 及更早不认该字段（静默忽略），闸门在 gate 里。
         structuralMode === "authorize"
@@ -2163,6 +2190,11 @@ function apply(ctx, config) {
     for (const engine of engines) {
       if (disabled.has(engine)) {
         results.push({ engine, status: "disabled" });
+        continue;
+      }
+      // 0.24.0-rc.2（task_4.4）：门控关时浏览器档直接 skipped，不真跑（避免逐个撞 browser-unavailable）。
+      if (isBrowserTierEngine(engine) && !(current().browserTierEnabled !== false && browserTierTrip !== false && (lastBrowserDepProbe ? lastBrowserDepProbe.state === "ready" : probeBrowserDep(ctx).serviceReady))) {
+        results.push({ engine, status: "skipped", skipped: true, reason: "browser tier is off - install/enable dsh-browser-cdp, then turn the browser-free switch back on" });
         continue;
       }
       // 虚拟模式（auto/multi）：走 provider.search 真实路由/并发，报告实际生效的引擎
@@ -2818,6 +2850,32 @@ function apply(ctx, config) {
     };
     sctx.effect(() => { refreshPrompt(); return () => { if (disposeSection) disposeSection(); disposeSection = null; }; }, "union-search: dynamic compact engine prompt");
   });
+
+  // 0.24.0-rc.2（task_4.2）：浏览器档 trip——一次性、可逆、不自动复活。延后 1.5s 再探：
+  // apply 期 dsh-browser-cdp 常常还没 provide（与 fence.ts 探测同形），立即判定会把
+  // 「装了、启了、只是挂载晚」误 trip。写盘失败降级为仅内存态关闭 + 日志，不阻塞挂载（R2）。
+  ctx.setTimeout(() => {
+    if (browserTierTripped) return;
+    if (current().browserTierEnabled !== false) {
+      const probe = probeBrowserDep(ctx, { force: true });
+      lastBrowserDepProbe = probe;
+      if (probe.state === "ready") return;
+      browserTierTripped = true;
+      browserTierTrip = false;
+      logger.warn(`union-search: browser tier auto-disabled (dep: ${probe.state}) - install/enable dsh-browser-cdp, then turn the browser-free switch back on manually`);
+      const settingsSvc = readService(ctx, "settings") ?? (() => { try { return ctx.get("settings"); } catch { return null; } })();
+      if (!settingsSvc || typeof settingsSvc.mutate !== "function") {
+        logger.warn("union-search: browser tier trip kept in-memory only (settings service unavailable)");
+        return;
+      }
+      void settingsSvc.mutate(UNION_SEARCH_NS, [{ op: "set", path: ["browserTierEnabled"], value: false }]).catch((error) => {
+        logger.warn(`union-search: browser tier trip could not persist (${error instanceof Error ? error.message : String(error)}); keeping in-memory state only`);
+      });
+    } else if (browserTierTrip === null) {
+      // 配置已是 false（历史 trip 落盘）：保持关闭，永不自动复活（R2）；只刷新探测缓存。
+      lastBrowserDepProbe = probeBrowserDep(ctx);
+    }
+  }, 1500);
 }
 
 export { assertFetchTargetAllowed };

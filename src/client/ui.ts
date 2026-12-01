@@ -193,6 +193,21 @@ export const I18N = {
     badgeBrowserFree: "browser-free：借 dsh-browser-cdp 已登录浏览器访问 SERP",
     badgePaid: "按量付费引擎",
     badgeCaptchaHigh: "⚠ 机器人验证强，需人工过一次",
+    // 0.24.0-rc.2（task_4.5）：browser-free 依赖块
+    browserTierLabel: "浏览器档总开关（browser-free）",
+    browserTierDesc: "使用 browser-free 引擎必须先装 dsh-browser-cdp 并处于启用态；开关关闭时整族浏览器档不进任何引擎链",
+    depReady: "就绪",
+    depInstalledDisabled: "已安装但被禁用",
+    depInstalledNotLoaded: "已安装但未加载",
+    depNotInstalled: "未安装",
+    depUnknown: "探测失败",
+    depActionReady: "浏览器档可用；若刚启用插件但这里未就绪，重启宿主后重试",
+    depActionInstalledDisabled: "去「插件」页启用 dsh-browser-cdp，然后重启宿主",
+    depActionInstalledNotLoaded: "本次宿主未加载该插件（启动失败或挂载晚）——重启宿主；仍不行则到设置页点「重新检测」",
+    depActionNotInstalled: "在 profile 目录执行 pnpm add dsh-browser-cdp@latest 并重启宿主（需 ≥1.15.0）",
+    depRecheck: "重新检测",
+    depLockedHint: "依赖未就绪，开关已锁定；恢复后需手动重新打开（不会自动复活）",
+    depGridLockedRow: "浏览器档已门控关闭：装好/启用 dsh-browser-cdp 后手动打开总开关",
   },
   en: {
     description: "Union Search — free keyless engines (Bing / DuckDuckGo / AnySearch / SearXNG / Exa / Tavily / Keenable / Firecrawl / Parallel) plus many professional paid search APIs (Perplexity / DeepSeek official / Kimi / Zhipu / Bocha / Metaso / Doubao / You.com / OpenAI / Gemini / Claude / Grok)",
@@ -374,6 +389,21 @@ export const I18N = {
     badgeBrowserFree: "browser-free: visits the SERP through your logged-in dsh-browser-cdp browser",
     badgePaid: "pay-per-use engine",
     badgeCaptchaHigh: "\u26a0 strong bot protection - solve one CAPTCHA manually first",
+    // 0.24.0-rc.2 (task_4.5): browser-free dependency block
+    browserTierLabel: "Browser tier master switch (browser-free)",
+    browserTierDesc: "browser-free engines require dsh-browser-cdp installed and enabled; when off the whole tier leaves every engine chain",
+    depReady: "Ready",
+    depInstalledDisabled: "Installed but disabled",
+    depInstalledNotLoaded: "Installed but not loaded",
+    depNotInstalled: "Not installed",
+    depUnknown: "Probe failed",
+    depActionReady: "Browser tier available; if you just enabled the plugin, restart the host and recheck",
+    depActionInstalledDisabled: "Enable dsh-browser-cdp on the Plugins page, then restart the host",
+    depActionInstalledNotLoaded: "The host did not load the plugin this session (startup failure or late mount) - restart the host; if it persists hit Recheck here",
+    depActionNotInstalled: "Run pnpm add dsh-browser-cdp@latest in the profile directory and restart the host (>=1.15.0 required)",
+    depRecheck: "Recheck",
+    depLockedHint: "Dependency not ready - the switch is locked; after restoring it you must turn it back on manually (no auto-revive)",
+    depGridLockedRow: "Browser tier is gated off: install/enable dsh-browser-cdp, then turn the master switch back on",
   },
 };
 // 代理与浏览器面板的文案在 ./proxy-panel 里成对维护（zh/en 两份，key 集合由
@@ -383,7 +413,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.0-rc.1";
+export const PLUGIN_VERSION = "0.24.0-rc.2";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -474,6 +504,16 @@ export async function bridgeRawSearch(payload) {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
+  });
+  return response.json();
+}
+
+// 0.24.0-rc.2：dsh-browser-cdp 依赖四态（body.force = 免缓存重探）
+export async function bridgeBrowserDep(payload) {
+  const response = await fetch(`${BRIDGE_PREFIX}/browser-dep`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload ?? {}),
   });
   return response.json();
 }
@@ -1008,6 +1048,10 @@ export function UnionSearchCard(props) {
   // 0.24.0 feature.2：引擎网格标签筛选（跨轴 AND / 轴内 OR）+ 批量操作提示
   const [tagFilter, setTagFilter] = react.useState<Record<string, string[]>>({});
   const [batchMsg, setBatchMsg] = react.useState("");
+  // 0.24.0-rc.2（task_4.5/4.6）：浏览器档总开关 + dsh-browser-cdp 依赖四态
+  const [browserTierEnabled, setBrowserTierEnabled] = react.useState(true);
+  const [browserDep, setBrowserDep] = react.useState<any>(null);
+  const [depBusy, setDepBusy] = react.useState(false);
   const [fallbackOrder, setFallbackOrder] = react.useState(DEFAULT_FALLBACK_ORDER);
   const [fallbackOn, setFallbackOn] = react.useState(FAILURE_CLASSES.map((cls) => cls.id));
   const [safeSearch, setSafeSearch] = react.useState("off");
@@ -1153,6 +1197,7 @@ export function UnionSearchCard(props) {
           setPlatforms(Array.isArray(v.platforms) && v.platforms.length > 0 ? v.platforms : ["github", "v2ex", "bilibili", "reddit", "hn", "stackoverflow", "wikipedia", "npm", "youtube", "vimeo"]);
           setCacheTtl(v.cacheTtl === undefined ? 5 : Math.min(Math.max(Number(v.cacheTtl) ?? 5, 0), 5));
           setBlockSystemSearch(v.blockSystemSearch === true);
+          setBrowserTierEnabled(v.browserTierEnabled !== false);
           setAutoRestoreOnDispose(v.autoRestoreOnDispose !== false);
           setFetchTakeover(v.fetchTakeover === true);
           setBrowserFetchTier(v.browserFetchTier === true);
@@ -1231,7 +1276,21 @@ export function UnionSearchCard(props) {
   react.useEffect(() => {
     load();
     refreshPool();
+    void refreshDep(false);
   }, [load, refreshPool]);
+
+  // 依赖探测刷新（force=免缓存重探）；失败不阻塞面板，只把块置 unknown
+  async function refreshDep(force) {
+    setDepBusy(true);
+    try {
+      const r = await bridgeBrowserDep(force ? { force: true } : {});
+      setBrowserDep(r && r.ok ? r.value : { state: "unknown", reason: String((r && r.message) || "bridge error") });
+    } catch (e) {
+      setBrowserDep({ state: "unknown", reason: e && e.message ? e.message : String(e) });
+    } finally {
+      setDepBusy(false);
+    }
+  }
 
   const select = (value) => {
     setProvider(value);
@@ -1400,6 +1459,7 @@ export function UnionSearchCard(props) {
       ops.push({ op: "set", path: ["platforms"], value: platforms });
       ops.push({ op: "set", path: ["cacheTtl"], value: Math.min(Math.max(Number(cacheTtl) ?? 5, 0), 5) });
       ops.push({ op: "set", path: ["blockSystemSearch"], value: blockSystemSearch });
+      ops.push({ op: "set", path: ["browserTierEnabled"], value: browserTierEnabled });
       ops.push({ op: "set", path: ["autoRestoreOnDispose"], value: autoRestoreOnDispose });
       ops.push({ op: "set", path: ["fetchTakeover"], value: fetchTakeover });
       ops.push({ op: "set", path: ["browserFetchTier"], value: browserFetchTier });
@@ -1694,6 +1754,54 @@ export function UnionSearchCard(props) {
                   })
                 : null,
 react_jsx_runtime.jsx(Section, { id: "engines", title: t.sec_engines, defaultOpen: true, children: [
+              // 0.24.0-rc.2（task_4.5）：browser-free 依赖块——四态徽标 + 动作指引 + 重新检测 + 总开关
+              //（非 ready 锁定）；摆在 provider 选择器上方（spec §5）。
+              (() => {
+                const dep = browserDep || { state: "pending" };
+                const stateKey = { ready: "depReady", "installed-disabled": "depInstalledDisabled", "installed-not-loaded": "depInstalledNotLoaded", "not-installed": "depNotInstalled", unknown: "depUnknown", pending: "depUnknown" }[dep.state] || "depUnknown";
+                const actionKey = { ready: "depActionReady", "installed-disabled": "depActionInstalledDisabled", "installed-not-loaded": "depActionInstalledNotLoaded", "not-installed": "depActionNotInstalled", unknown: "depActionNotInstalled", pending: "" }[dep.state] || "";
+                const locked = dep.state !== "ready";
+                return react_jsx_runtime.jsx("div", {
+                  className: "dshfs-field dshfs-depBlock",
+                  children: [
+                    react_jsx_runtime.jsx("div", {
+                      className: "dshfs-label",
+                      children: [
+                        t.browserTierLabel,
+                        react_jsx_runtime.jsx("span", { className: "dshfs-depBadge dshfs-depBadge-" + dep.state, children: t[stateKey] + (dep.version ? " · dsh-browser-cdp " + dep.version : "") }),
+                      ],
+                    }),
+                    react_jsx_runtime.jsx("div", {
+                      className: "dshfs-depRow",
+                      children: [
+                        react_jsx_runtime.jsx("label", {
+                          className: "dshfs-platform",
+                          children: [
+                            react_jsx_runtime.jsx("input", {
+                              type: "checkbox",
+                              checked: browserTierEnabled === true,
+                              disabled: !ready || saving || locked,
+                              title: locked ? t.depLockedHint : "",
+                              onChange: (e) => { setBrowserTierEnabled(e.target.checked); setDirty(true); setFailed(false); setSaveError(""); },
+                            }),
+                            react_jsx_runtime.jsx("span", { className: "dshfs-hint", children: t.browserTierDesc }),
+                          ],
+                        }),
+                        react_jsx_runtime.jsx("button", {
+                          type: "button",
+                          className: "dshfs-btn",
+                          disabled: !ready || depBusy,
+                          onClick: () => void refreshDep(true),
+                          children: t.depRecheck,
+                        }),
+                      ],
+                    }),
+                    dep.reason ? react_jsx_runtime.jsx("p", { className: "dshfs-hint", children: dep.reason }) : null,
+                    actionKey ? react_jsx_runtime.jsx("p", { className: locked ? "dshfs-depAction" : "dshfs-hint", children: t[actionKey] }) : null,
+                    locked ? react_jsx_runtime.jsx("p", { className: "dshfs-depAction", children: t.depLockedHint }) : null,
+                  ],
+                });
+              })(),
               react_jsx_runtime.jsx("div", {
                 className: "dshfs-field",
                 children: [
@@ -1756,13 +1864,15 @@ react_jsx_runtime.jsx("div", {
                       const enabled = !disabledEngines.includes(engine.id);
                       const lastEnabled = enabled && enabledEngineCount <= 1;
                       const engTags = tagsForEngine(engine.id);
+                      // task_4.6：依赖未就绪/总开关关 → browser-free 行勾选框锁定 + 原因提示
+                      const depLocked = engTags.browser === "browser-free" && (browserTierEnabled === false || (browserDep && browserDep.state !== "ready"));
                       return react_jsx_runtime.jsx("label", {
                         className: "dshfs-platform",
                         children: [
                           react_jsx_runtime.jsx("input", {
                             type: "checkbox",
-                            checked: enabled,
-                            disabled: !ready || saving || lastEnabled,
+                            checked: depLocked ? false : enabled,
+                            disabled: !ready || saving || lastEnabled || depLocked,
                             onChange: (e) => {
                               const nextEnabled = e.target.checked;
                               setDisabledEngines((prev) => {
@@ -1788,6 +1898,7 @@ react_jsx_runtime.jsx("div", {
                           engTags.captcha === "high"
                             ? react_jsx_runtime.jsx("span", { className: "dshfs-tagBadge dshfs-tagWarn", title: t.badgeCaptchaHigh, children: "⚠" })
                             : null,
+                          depLocked ? react_jsx_runtime.jsx("span", { className: "dshfs-depRowLockHint", title: t.depGridLockedRow, children: t.depGridLockedRow }) : null,
                         ],
                       }, engine.id);
                     }),

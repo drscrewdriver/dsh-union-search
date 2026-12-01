@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.24.0-rc.2 (2026-12-02)
+**⚠️ 浏览器档总开关行为变化（本计划唯一改配置落盘面的一条）：新增 `browserTierEnabled`（默认 true），apply 末尾一次性 trip；依赖恢复后不自动复活，必须手动重开。**
+`.agents/plans/union-search-browser-free-tags` Phase 4：
+1. **新配置字段** `browserTierEnabled: boolean`（volatile，热生效）：缺省 true，升级不静默降级
+   （baidu_browser 仍在默认回退链）；但启动 1.5s 后探测到 dsh-browser-cdp 未就绪 → 写回 false
+   并 warn（只写一次；settings 服务不可用时降级为仅内存态 + 日志，不阻塞挂载）。
+2. **门控接入引擎链**：开关为 false 时 `effectiveDisabledEngines` 并入整族 `BROWSER_TIER_ENGINES`
+   ——auto 链/回退链/提示词同时失效；点名浏览器档直接报
+   `browser tier is off: dsh-browser-cdp is <state> ...`（不静默换引擎）；「测试全部引擎」
+   对浏览器档返回 skipped 不真跑。
+3. **设置页 browser-free 依赖块**（provider 选择器上方）：四态徽标 + 逐态动作指引（去装 /
+   去插件页启用 / 重启宿主）+「重新检测」（force 免缓存）+ 总开关（非 ready 锁定）；
+   `/browser-dep` 响应补 `gateOpen` 字段。依赖未就绪时网格内 browser-free 行勾选框锁定并带原因。
+4. **审计** `test/browser-gate.test.mjs` 6 条（ctx stub 真跑 apply）：门控链/点名报错/trip 只写
+   一次/不自动复活/ready 不 trip。回归门禁：`tsdown` → **333 / 333** → `tsc host` + `tsc client` 干净。
+
 ## 0.24.0-rc.1 (2026-12-02)
 **dsh-browser-cdp 依赖探测：双通道四态（ready / installed-disabled / installed-not-loaded / not-installed）+ 设置桥 `/browser-dep` 路由。**
 `.agents/plans/union-search-browser-free-tags` Phase 3：

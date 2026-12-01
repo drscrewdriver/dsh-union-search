@@ -13,6 +13,7 @@ function harness(options = {}) {
   const routes = [];
   const bailCalls = [];
   const warns = [];
+  const timers = [];
   const logger = {
     info() {},
     debug() {},
@@ -42,6 +43,8 @@ function harness(options = {}) {
     effect(run) { const dispose = run(); return typeof dispose === "function" ? dispose : () => {}; },
     on() { return () => {}; },
     once() { return () => {}; },
+    // 0.24.0-rc.2 起 apply 末尾有延后 1.5s 的浏览器档 trip；桩里收集不执行，免拖慢测试。
+    setTimeout(fn) { timers.push(fn); return 0; },
     get(name) {
       if (name === "settings") return settings;
       if (name === "connection") return options.connection;

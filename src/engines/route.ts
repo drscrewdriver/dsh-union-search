@@ -132,10 +132,16 @@ export function dedupeSameBilling(engines) {
 }
 // blockSystemSearch 开关（0.10.0）：屏蔽系统自带搜索 = 把出厂的 deepseek-official 引擎
 // 并入“已禁用”集合，路由/回退链/引擎测试/提示词全部生效。
+// browserTierEnabled 门控（0.24.0-rc.2）：浏览器档总开关关闭（或 trip 写回 false）时，
+// 整族 BROWSER_TIER_ENGINES 同点并入——auto 链、回退链、点名、测试、提示词个方向同时失效。
+// 缺省 undefined（旧配置/历史调用方）= 开门，升级不静默降级；只有显式 false 才关。
 export function effectiveDisabledEngines(cfg) {
   const list = normalizeDisabledEngines(cfg?.disabledEngines);
   if (cfg?.blockSystemSearch === true && !list.includes("deepseek-official")) {
     return [...list, "deepseek-official"];
+  }
+  if (cfg?.browserTierEnabled === false) {
+    return [...new Set([...list, ...BROWSER_TIER_ENGINES])];
   }
   return list;
 }
