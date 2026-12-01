@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.24.0-rc.1 (2026-12-02)
+**dsh-browser-cdp 依赖探测：双通道四态（ready / installed-disabled / installed-not-loaded / not-installed）+ 设置桥 `/browser-dep` 路由。**
+`.agents/plans/union-search-browser-free-tags` Phase 3：
+1. **`src/browser-dep.ts`**：服务面 `readService(ctx,"browser-fetch")` + 落盘面
+   （`node_modules/dsh-browser-cdp/package.json` 版本，BOM 剥离；`cordis.patch.yml` 行级
+   `disabled: true`，按真实 profile 的节符列 0/属性缩进 2 形态解析，`disabledClips`/
+   `disabledEngines` 干扰键不误判）；30s 进程内缓存，`force` 免缓存重探。
+2. **新路由** `POST /api/dsh-union-search-settings/browser-dep`（复用同一道闸门），形态照抄
+   `pool-status`：永远 `ok:true`，把「没装/禁用/未加载」返成人话；桥路由数 17 → 18。
+3. **导出面 +3**：`probeBrowserDep / readDepVersion / readPatchDisabledFlag`（基线 164 → 167）。
+4. **审计** `test/browser-dep.test.mjs` 6 条：四态各一例 + 缓存/force + patch 解析边界。
+本机真实 desktop profile 实证磁盘通道：`{version:"1.21.4", patchDisabled:false}`。
+回归门禁：`tsdown` → **326 / 326** → `tsc host` + `tsc client` 干净。
+
 ## 0.24.0-feature.2 (2026-12-02)
 **设置页标签筛选与批量分组：引擎启用网格支持四轴 chip 筛选（跨轴 AND / 轴内 OR）与一键批量启用/禁用。**
 `.agents/plans/union-search-browser-free-tags` Phase 2：

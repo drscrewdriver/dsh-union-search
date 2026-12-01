@@ -53,6 +53,8 @@ import { providerTextFrom, browserUpgradeNeeded, browserTierFetch, shapeFetchRes
 import { Config, LEGACY_MIGRATABLE_KEYS, dshHomeDir, parseLegacyScalar, parseLegacyFreeSearchSection, readLegacyFreeSearchSection, resolveConfig } from "./settings";
 import { HELP_TOPICS, TOOL_TOPICS, GUIDANCE_SENT, firstTouchGuidance } from "./guidance";
 import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, BOT_WALL_COOLDOWN_MS, engineCooldowns, isCoolingDown, clearCooldown, setCooldown, applyFailureCooldown, FAILURE_CLASSES, DEFAULT_FALLBACK_ON, normalizeFallbackOn, classifyFailure, FAILURE_CLASS_LABELS, TIME_ENGINES, SEARCH_MODES, DEFAULT_FALLBACK_ORDER, normalizeDisabledEngines, SAME_BILLING_FAMILY, dedupeSameBilling, effectiveDisabledEngines, normalizeFallbackOrder, hasCustomFallbackOrder, enabledEngines, routeEngines, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "./engines/route";
+// 0.24.0-rc.1：browser-cdp 依赖四态探测（双通道：服务总线 + profile 落盘）
+import { probeBrowserDep, readDepVersion, readPatchDisabledFlag } from "./browser-dep";
 import { searchGrok } from "./engines/model/grok";
 import { OPENAI_DEFAULT_MODEL, OPENAI_DEFAULT_BASE_URL, openaiResponsesUrl, stripOpenaiTracking, searchOpenai } from "./engines/model/openai";
 import { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_BASE_URL, geminiInteractionsUrl, searchGemini } from "./engines/model/gemini";
@@ -518,6 +520,14 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
         return { ok: true, value: { available: false, running: false, slots: [], reason: error instanceof Error ? error.message : String(error) } };
       }
     },
+    // 0.24.0-rc.1（task_3.3）：dsh-browser-cdp 依赖四态；body {force?} 触发免缓存重探。
+    // 形态照抄 poolStatus（F4）：永远 ok:true，把「没装/禁用/未加载」画成人话而不是报错。
+    browserDep(body) {
+      const svc = typeof getBrowserFetch === "function" ? getBrowserFetch() : null;
+      // 把已延迟求值的服务拉成同名 ctx 形态交给双通道探测（不依赖 apply 作用域的 ctx）。
+      const probe = probeBrowserDep({ reflect: { get: (name) => (name === "browser-fetch" ? svc : undefined) } }, { force: !!(body && body.force) });
+      return { ok: true, value: { ...probe } };
+    },
     async poolHeaded(body) {
       const svc = typeof getQuickSearch === "function" ? getQuickSearch() : null;
       if (!svc || typeof svc.escalate !== "function") {
@@ -680,6 +690,15 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
       handler: async (req, res) => {
         if (!gate(req, res)) return;
         writeJson(res, 200, await handlers.poolStatus());
+      },
+    },
+    {
+      kind: "exact",
+      path: `${BRIDGE_PREFIX}/browser-dep`,
+      handler: async (req, res) => {
+        if (!gate(req, res)) return;
+        const body = await readJsonBody(req);
+        writeJson(res, 200, handlers.browserDep(body ?? {}));
       },
     },
     {
@@ -2819,6 +2838,8 @@ export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES,
 export { BROWSER_TIER_ENGINES } from "./engines/route";
 // 0.24.0 feature.1：引擎标签矩阵（纯数据模块 re-export，client 半直接 import 同源）
 export { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "./engines/tags";
+// 0.24.0-rc.1：依赖探测面（门控/测试共用；readDepVersion/readPatchDisabledFlag 为审计钉点）
+export { probeBrowserDep, readDepVersion, readPatchDisabledFlag } from "./browser-dep";
 
 export {
   ALL_ENGINES,

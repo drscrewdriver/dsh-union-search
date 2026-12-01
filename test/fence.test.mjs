@@ -70,8 +70,8 @@ test("bridgeRestrictLoopback 热生效：改设置立即改变判定，不重注
   assert.equal((await call(h.route, false)).statusCode, 403);
   config.bridgeRestrictLoopback = false;
   assert.equal((await call(h.route, false)).statusCode, 200);
-  // 17 = 15 + pool-status/pool-headed（段 5 · rc.13 实例池两条）
-  assert.equal(h.routes.filter((r) => String(r.path).startsWith("/api/dsh-union-search-settings/")).length, 17);
+  // 18 = 15 + pool-status/pool-headed（段 5 · rc.13 实例池两条）+ browser-dep（0.24.0-rc.1 依赖探测）
+  assert.equal(h.routes.filter((r) => String(r.path).startsWith("/api/dsh-union-search-settings/")).length, 18);
 });
 
 function request(loopback, method = "POST") {
@@ -192,10 +192,10 @@ test("requestRejection 抛错时 fail closed（403，不是放行）", async () 
   assert.match(res.body, /host admission rejected/);
 });
 
-test("17 条路由全部经闸门（回环 + 非回环逐路对拍）", async () => {
+test("18 条路由全部经闸门（回环 + 非回环逐路对拍）", async () => {
   const h = harness({ config: { bridgeRestrictLoopback: true } });
   const bridgeRoutes = h.routes.filter((entry) => String(entry.path).startsWith("/api/dsh-union-search-settings/"));
-  assert.equal(bridgeRoutes.length, 17);
+  assert.equal(bridgeRoutes.length, 18);
   for (const route of bridgeRoutes) {
     const denied = response();
     await route.handler(request(false), denied);

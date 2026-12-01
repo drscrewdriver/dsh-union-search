@@ -162,3 +162,6 @@ TAG_AXES
 filterEnginesByTags
 tagCounts
 tagsForEngine
+probeBrowserDep
+readDepVersion
+readPatchDisabledFlag
