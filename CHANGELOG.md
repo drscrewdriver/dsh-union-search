@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.23.0-rc.8 (2026-12-01)
+
+**Mojeek 转正（Phase 3.6）——用户实测「走 http 代理 30987 过机器人后可用」，复测成立。**
+
+### 真机证据（同日）
+
+```
+Chrome --proxy-server=http://127.0.0.1:30987 --remote-debugging-port=9333
+  → https://www.mojeek.com/search?q=deepseek
+  → title「deepseek - Mojeek Search」，body 2.5 KB，ul.results-standard li × 10
+  → extractRows：10/10 真链（chat.deepseek.com / api-docs.deepseek.com …），零 URL 还原
+```
+
+**推翻早先的结论**：Phase 0 记的「mojeek 是 IP 级封禁、挂了代理也 403」只对**冷 profile**成立。
+过一次人机验证（窗口里点一下）之后同一个 profile 直接放行——所以它不是「不可用」，
+而是「需要人工一次」。这类引擎的准入条件应该写成「人工 × 一次」，而不是「不可用」。
+
+### 改动
+
+- `SERP_ENGINES.mojeek`：row `ul.results-standard li` / url 子节点 `a.ob, h2 a.title` /
+  title `h2` / snippet `p.s` / baseUrl `https://www.mojeek.com/`。
+- `UNSUPPORTED_SERP_ENGINES` 移除 `mojeek`（剩 toutiao/quark/ecosia/brave），注释里写清
+  「已转正 + 早先结论为什么错」。
+- `BROWSER_PROVIDER_IDS.mojeek_browser = "mojeek"`；`BROWSER_EXPLICIT_ONLY`、
+  `FREE_ENGINES`、`BROWSER_TIER_ENGINES`、`EXPLICIT_ONLY_ENGINES` 四表同步；
+  设置页「测试引擎」加分支。
+- `test/fixtures/engines/mojeek-serp-deepseek.html`：真机切出的 6 个 `li`（3.5 KB）。
+
+### 门禁
+
+- `npm test` **292 → 293/293 全绿**
+- `tsc host/client` 无输出
+- 产物：`dsh-union-search-0.23.0-rc.8.tgz`；`publishConfig.tag` = `next`
+
+### ecosia 现状
+
+仍停在 Cloudflare「Confirm you're not a robot」挑战页（本 profile 未过）。不是没试：
+它比 mojeek 更依赖浏览器指纹，过挑战的成功率更低。保持不变更为诚实——需要时再单独立项。
+
 ## 0.23.0-rc.7 (2026-12-01)
 
 **按档位转有头：外网浏览器档默认 `headless:false`，并把抓取预算提到 45 s。**

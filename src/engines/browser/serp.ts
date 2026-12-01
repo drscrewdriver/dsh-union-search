@@ -161,6 +161,24 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
     },
     note: "走代理+有头实测 10/10 真链；无头会撞 SmartCaptcha（需接管过一次）",
   },
+  // 0.23.0-rc.8（egress Phase 3.6）：Mojeek —— 用户实测「走 http 代理 30987 过机器人后可用」，
+  // 我们自己复测同样成立：代理 + 有头 + 人工过一次验证码后，真机 200 / 10 条
+  // （title「deepseek - Mojeek Search」，body 2.5 KB），10/10 全真链、零 URL 还原。
+  // 选择器由 test/fixtures/engines/mojeek-serp-deepseek.html（真机切 6 个 li）校准。
+  mojeek: {
+    id: "mojeek",
+    label: "Mojeek",
+    buildUrl: (q, page) =>
+      `https://www.mojeek.com/search?q=${encodeURIComponent(q)}${page > 1 ? `&s=${(page - 1) * 10}` : ""}`,
+    spec: {
+      row: "ul.results-standard li",
+      url: { from: "child", sel: "a.ob, h2 a.title", attr: "href" },
+      title: "h2",
+      snippet: "p.s",
+      baseUrl: "https://www.mojeek.com/",
+    },
+    note: "代理+有头+人工过验证码后 10/10 真链；其中 3 条是 clu-result 聚合卡（数据层保留，呈现层按 kind 筛）",
+  },
 };
 
 /**
@@ -168,15 +186,15 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
  *   - toutiao：真链在 `search/jump?url=<嵌套编码>`，必须二次解码，且 `[?&]url=` 命中
  *     row-extract 的 DEFAULT_REJECT。要支持需先解嵌套。
  *   - quark：`_____tmd_____/punish` 风控 + `[class*=card]` 过于宽泛（15~39 命中，含大量非结果卡）。
- *   - mojeek：走代理 + 有头仍 403「automated queries」（出口 IP 在黑名单里）；
- *     直连同样 403。属 IP 级封禁，换 UA/窗口没用（2026-12-01 复测）。
+ *   - ~~mojeek~~：**已转正**（0.23.0-rc.8）——代理 + 有头 + 人工过一次验证码后 10/10 真链。
+ *     早先「IP 级封禁、有头也过不去」的结论是错的：那次用的是**未过验证码的冷 profile**。
  *   - ecosia：走代理 + 有头 403 Cloudflare「Just a moment...」（Turnstile 挑战）；
  *     直连被按地域 302 到 cn.bing.com。需要人工过挑战，且过了也不保证稳定。
  *   - brave：走代理 + 有头 **200 / 329 KB / 真结果页**，但每个结果卡的 `<a href>` 是
  *     `/go/v1#<base64>` 点击跟踪壳，真链不在 DOM 里（只在 `<cite>` 里显示域名 + 面包屑）。
  *     要支持得先做 /go/v1 解析（每结果一次请求）；暂不做，避免给出半错的 URL。
  */
-export const UNSUPPORTED_SERP_ENGINES = ["toutiao", "quark", "mojeek", "ecosia", "brave"] as const;
+export const UNSUPPORTED_SERP_ENGINES = ["toutiao", "quark", "ecosia", "brave"] as const;
 
 export interface BrowserSearchRequest {
   engine?: string;
@@ -464,8 +482,10 @@ export const BROWSER_PROVIDER_IDS: Record<string, string> = {
   baidu_browser: "baidu",
   so360_browser: "so360",
   sogou_browser: "sogou",
-  // 0.23.0-rc.5（egress Phase 3 / task_3.2）：唯一跑通的外网浏览器档（真机 200/10 真链）。
+  // 0.23.0-rc.5（egress Phase 3 / task_3.2）：外网浏览器档（真机 200/10 真链）。
   yandex_browser: "yandex",
+  // 0.23.0-rc.8：Mojeek —— 代理 + 有头 + 人工过一次验证码后 10/10（同日真机）。
+  mojeek_browser: "mojeek",
 };
 
 export const isBrowserProvider = (engine: string): boolean =>
@@ -484,7 +504,7 @@ export const isBrowserProvider = (engine: string): boolean =>
  *     自动调用只会多花一次真浏览器加载（秒级）。
  * 两者仍可显式点名（`engine: "sogou_browser"`）——人工过完验证码后就想直连时有用。
  */
-export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser"];
+export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];

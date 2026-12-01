@@ -1800,6 +1800,7 @@ function apply(ctx, config) {
         case "so360_browser":
         case "sogou_browser":
         case "yandex_browser":
+        case "mojeek_browser":
           return await searchBrowserProvider(BROWSER_PROVIDER_IDS[engine], getBrowserFetch(), q, n, undefined, resolveBrowserEgress(cfg, engine));
         case "exa": {
           const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");

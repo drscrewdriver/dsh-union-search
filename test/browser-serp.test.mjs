@@ -369,3 +369,28 @@ test("yandex：真机 fixture 抽出 ≥3 条真链，且不把搜索引擎自�
   assert.ok(v.sources.some((s) => /deepseek\.com/.test(s.url)), "真机首屏必然有 deepseek.com 结果");
   assert.ok(v.sources.every((s) => s.kind === "web"), "默认呈现层只留 web");
 });
+
+
+// ── rc.8：Mojeek 真机 fixture（2026-12-01 代理 30987 + 有头 + 人工过验证码后采集）──
+const MOJEEK_HTML = readFileSync(new URL("./fixtures/engines/mojeek-serp-deepseek.html", import.meta.url), "utf8");
+
+test("mojeek：真机 fixture 抽出 ≥3 条真链，且不把 mojeek 自身域名当结果", async () => {
+  const calls = [];
+  const svc = {
+    fetchRenderedHtml: async (req) => {
+      calls.push(req);
+      return { ok: true, finalUrl: req.url, statusCode: 200, html: MOJEEK_HTML, truncated: false, humanCheck: { detected: false, kind: null } };
+    },
+  };
+  const res = await browserSearch(svc, { engine: "mojeek", query: "deepseek" });
+  assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
+  assert.ok(calls[0].url.includes("mojeek.com/search?q=deepseek"), "URL 拼接: " + calls[0].url);
+  const v = res.value;
+  assert.ok(v.sources.length >= 3, "行数 " + v.sources.length + " < 3");
+  for (const s of v.sources) {
+    assert.match(s.url, /^https?:\/\//);
+    assert.ok(!/(^|\.)mojeek\.com$/.test(new URL(s.url).hostname), "引擎自身域名不得当结果: " + s.url);
+    assert.ok(s.title && s.title.length > 0, "标题不得为空: " + s.url);
+  }
+  assert.ok(v.sources.some((s) => /deepseek\.com/.test(s.url)));
+});
