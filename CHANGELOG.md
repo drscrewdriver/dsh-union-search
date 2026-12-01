@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.23.0-rc.14 (2026-12-01)
+
+**task_5.3：硬闸行上面板——国内引擎不是「可切换但无效」，是「不给你点」。**
+
+两张 egress 表都加了硬闸行，一律只读 + 「已硬闸直连」徽标：
+
+- HTTP 层 5 家：`baidu` / `so360` / `so360-baike` / `so360-image` / `so360-news`
+- 浏览器层 3 家：`baidu_browser` / `so360_browser` / `sogou_browser`
+
+为什么不做成「可切换但写入被忽略」：那是比不画更坏的状态——用户点了、保存了、没生效，
+只会以为是自己操作的问题。硬闸是被实测证明的（国内引擎经代理 ECONNRESET），所以面板上
+就该长得像一个闸，而不是一个开关。
+
+清单仍由 `test/proxy-panel-audit.test.mjs` 与宿主 `NEVER_PROXY_ENGINES` /
+`NEVER_PROXY_BROWSER_ENGINES` 逐字对拍（rc.12 立的闸，这里第一次真正用到）。
+
+验证：`npx tsdown` + `tsc host/client` 干净；全量 312/312。
+
 ## 0.23.0-rc.13 (2026-12-01)
 
 **实例池上了面板（task_5.2b + task_5.5 合并：同一件事）+「打开浏览器窗口」按钮。**
@@ -860,24 +878,3 @@ cdp 的 `humanCheck` 状态位、设置页开关、`toutiao`/`quark` 支持、�
   新增 `extractSo360Image`，映射 url=`link`/`img`/`thumb`、title、snippet=宽高·体积·格式。
 - 注册：`so360-image` 入 `ALL_ENGINES`（尾）+ provider 分发 + `runEngineTest` + 设置卡（中英）。
 - 导出面 **125 → 127**（+`searchSo360Image` / +`extractSo360Image`），baseline 同 commit 更新。
-- 门禁：build ✓ / typecheck ✓ / test ✓（fixture 解 ≥3 项、无 undefined）。
-
-## 0.20.0-rc.2 (2026-11-30)
-
-**段 1 · rc.2：派生 `searchSo360Baike`（360 百科）。**
-
-- 百科同构 `li.res-list`，但无 `data-mdurl`，链接是 `baike.so.com/doc/<id>.html` 直链（取 h3 a href）；
-  新增 `SO360_BAIKE_URL`，`extractSo360Web(html, true)` 百科分支。
-- 注册：`so360-baike` 入 `ALL_ENGINES`（尾，不进 CJK 头）+ provider 分发 + `runEngineTest` + 设置卡（中英）。
-- 导出面 **124 → 125**（+`searchSo360Baike`），baseline 同 commit 更新。
-- 门禁：build ✓ / typecheck ✓ / test ✓（fixture 抽 4 条全命中 /doc/）；真机 baike=10、全 /doc/ 直链。
-
-## 0.20.0-rc.1 (2026-11-30)
-
-**段 1 · 国内直连启动：新增 `searchSo360`（360 网页搜索）。**
-
-- 新增 `src/engines/free/so360.ts`：`li.res-list` 开标签切块（对嵌套 `<li>` 稳健），落地 URL
-  **优先 `data-mdurl`**、拒绝 `so.com/link?m=` 跳转壳；标题 `h3.res-title>a`，摘要 `p.res-desc`
-  退化到 richsum 卡 `span.res-list-summary`，`<cite>` 内 `YYYY-MM-DD` 作 `publishedAt`。
-- 注册：`so360` 入 `FREE_ENGINES` + `ALL_ENGINES` + CJK 路由头（`bing, baidu, so360, aliyun, anysearch`）；
-  provider 分发 + `runEngineTest` + 设置卡 `ENGINES`（中英）同步。
