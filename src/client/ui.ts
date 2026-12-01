@@ -444,6 +444,16 @@ export async function bridgeTakeoverStatus() {
   return response.json();
 }
 
+// 代理出口探测（段 5 · task 5.4）：直连 + 代理各打一组探针，回四态 verdict。
+export async function bridgeProxyProbe(payload) {
+  const response = await fetch(`${BRIDGE_PREFIX}/proxy-probe`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload ?? {}),
+  });
+  return response.json();
+}
+
 // 实例池（段 5 · task 5.2b/5.5）：读池状态 / 把某槽升为有头。
 export async function bridgePoolStatus() {
   const response = await fetch(`${BRIDGE_PREFIX}/pool-status`, {
@@ -933,6 +943,9 @@ export function UnionSearchCard(props) {
   const [pool, setPool] = react.useState(null);
   const [poolBusy, setPoolBusy] = react.useState("");
   const [poolMsg, setPoolMsg] = react.useState("");
+  // 探测结果（rc.15）：`null` = 没探测过；`{ error }` = 探测本身失败（与「两边都不通」不同）。
+  const [probe, setProbe] = react.useState(null);
+  const [probeBusy, setProbeBusy] = react.useState(false);
   const [searxngLang, setSearxngLang] = react.useState("auto");
   // SearXNG 实例三态(public/local/custom)+ 本地地址 + 自定义列表文本 + 探测结果
   const [searxngMode, setSearxngMode] = react.useState("public");
@@ -1398,6 +1411,19 @@ export function UnionSearchCard(props) {
 
   // 「打开浏览器窗口」：把某个槽从无头升为有头（同一个 profile，不丢登录态）。
   // 失败不静默——面板要能说清是服务没提供、槽键非法，还是 Chrome 起不来。
+  const runProbe = async () => {
+    setProbeBusy(true);
+    try {
+      const r = await bridgeProxyProbe({});
+      if (r && r.ok) setProbe(r.value ?? {});
+      else setProbe({ error: (r && (r.message || r.code)) || "probe failed" });
+    } catch (e) {
+      setProbe({ error: e && e.message ? e.message : String(e) });
+    } finally {
+      setProbeBusy(false);
+    }
+  };
+
   const escalateSlot = async (slotKey) => {
     setPoolBusy(slotKey);
     setPoolMsg("");
@@ -1749,6 +1775,9 @@ react_jsx_runtime.jsx(Section, { id: "proxy", title: (t as any).sec_proxy, defau
                   setFailed(false);
                   setSaveError("");
                 },
+                probe,
+                probeBusy,
+                onProbe: () => { void runProbe(); },
                 pool,
                 poolBusySlot: poolBusy,
                 poolMessage: poolMsg,

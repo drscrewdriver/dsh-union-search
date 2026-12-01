@@ -233,6 +233,10 @@ export interface ProxyPanelProps {
   onChangeBrowserProxy: (value: string) => void
   onChangeEngineEgress: (id: string, mode: string) => void
   onChangeBrowserEgress: (id: string, mode: string) => void
+  /** 探测结果（rc.15 起）：`null` = 没探测过；`{ error }` = 探测失败。 */
+  probe?: { verdict?: { state?: string; direct?: string[]; proxy?: string[] }; proxyConfigured?: boolean; error?: string } | null
+  probeBusy?: boolean
+  onProbe?: () => void
   /** 实例池（rc.13 起）；`null`/`undefined` = 还没取到。 */
   pool?: PoolView | null
   poolBusySlot?: string
@@ -249,6 +253,42 @@ function slotStateText(t: any, slot: PoolSlotView): string {
   if (slot.headless === true) return t.poolStateHeadless
   if (slot.state === "stopped") return t.poolStateStopped
   return t.poolStatePending
+}
+
+const PROBE_STATE_KEY: Record<string, string> = {
+  both: "probeStateBoth",
+  "direct-only": "probeStateDirectOnly",
+  "proxy-only": "probeStateProxyOnly",
+  none: "probeStateNone",
+}
+
+/**
+ * 探测区块（rc.15 / task_5.4）。
+ *
+ * 四态是本计划里唯一一条「配置对不对」的可验证回路：`both` 说明代理能用、
+ * `direct-only` 说明代理根本没出去（最常见：代理进程没起/端口写错）、
+ * `proxy-only` 是正常墙内形态、`none` 说明两边都不通（先查网络）。
+ * 探测本身失败要单独说（probeError），不能混进「两边都不通」。
+ */
+function probeBlock(p: ProxyPanelProps): any {
+  const t = p.t
+  const probe = p.probe
+  const stateKey = probe && probe.verdict && typeof probe.verdict.state === "string" ? PROBE_STATE_KEY[probe.verdict.state] : undefined
+  let line: string
+  if (!probe) line = t.probeNotRun
+  else if (probe.error) line = t.probeError + "：" + probe.error
+  else line = stateKey ? t[stateKey] : t.probeNotRun
+  const direct = probe && probe.verdict && Array.isArray(probe.verdict.direct) ? probe.verdict.direct : []
+  const viaProxy = probe && probe.verdict && Array.isArray(probe.verdict.proxy) ? probe.verdict.proxy : []
+  return h("div", { className: "dshfs-field", key: "probe" },
+    h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" } },
+      h("div", { className: "dshfs-label" }, t.probeTitle),
+      h("button", { type: "button", style: BTN_STYLE, disabled: p.probeBusy === true, onClick: () => p.onProbe?.() }, p.probeBusy === true ? t.probeBusy : t.probeBtn)),
+    h("p", { className: "dshfs-hint" }, line),
+    probe && probe.proxyConfigured === false ? h("p", { className: "dshfs-hint" }, t.probeNoProxyHint) : null,
+    direct.length > 0 ? h("p", { className: "dshfs-hint" }, t.probeDirectList + "：" + direct.join(", ")) : null,
+    viaProxy.length > 0 ? h("p", { className: "dshfs-hint" }, t.probeProxyList + "：" + viaProxy.join(", ")) : null,
+    h("p", { className: "dshfs-hint" }, t.probeHint))
 }
 
 function poolBlock(p: ProxyPanelProps): any {
@@ -348,6 +388,7 @@ export function proxySectionChildren(p: ProxyPanelProps): any[] {
       h("div", { className: "dshfs-label" }, t.proxyBrowserLabel),
       textInput({ value: p.browserProxy, placeholder: t.proxyBrowserPh, disabled, onChange: p.onChangeBrowserProxy }),
       h("p", { className: "dshfs-hint" }, t.proxyBrowserHint)),
+    probeBlock(p),
     tableBlock({ title: t.tableHttpTitle, hint: t.tableHttpHint, gateHint: t.hardGateHint, rows: [...httpGateRows, ...httpRows] }),
     tableBlock({ title: t.tableBrowserTitle, hint: t.tableBrowserHint, gateHint: t.hardGateHint, rows: [...browserGateRows, ...browserRows] }),
     poolBlock(p),
