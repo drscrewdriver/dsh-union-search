@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.23.0 (2026-12-01)
+
+**浏览器代理与实例池收口：外网浏览器档走代理 + 恒有头，国内硬闸直连；设置页第一次把两层出口和池讲清楚。**
+
+本版是 `.agents/plans/browser-proxy-egress` 的收口（共 15 个 rc）。用户可见的三块：
+
+1. **外网浏览器档可用**：yandex / mojeek / ecosia / brave 四家转正，缺省走 `proxy` 槽且
+   **恒有头**（无头下它们是超时/挑战，人看不到窗口就过不去）。brave 的 `/go/v1#<密文>`
+   跟踪壳靠 `resolveUrl` 逐条跟随解成真链（实测 5/5）。
+2. **硬闸守住国内引擎**：`baidu`/`so360*`/`baidu_browser`/`so360_browser`/`sogou_browser`
+   永远直连（经代理实测 ECONNRESET），面板上只读显示「已硬闸直连」。
+3. **设置页「代理与浏览器」区块（rc.12–rc.15）**：两层代理分列（HTTP 层热生效 / 浏览器层
+   冷启动生效）+ 两张 egress 表 + 实例池（pid/端口/proxy/三态 + 一键打开浏览器窗口过验证码）
+   + 探测四态（都通 / 只直连 / 只代理 / 都不通）。
+
+rc 明细见下方各条与 `findings.md` §6.10–§6.14。回归门禁：`tsdown` → **312 / 312** →
+`tsc host` + `tsc client` 干净。
+
 ## 0.23.0-rc.15 (2026-12-01)
 
 **task_5.4：探测按钮接 `/proxy-probe`，把四态画出来 —— 面板第一次能回答「代理到底通不通」。**
@@ -869,16 +887,3 @@ cdp 的 `humanCheck` 状态位、设置页开关、`toutiao`/`quark` 支持、�
 
 - **勘误**：本仓 `baidu` 是 keyed API（`qianfan.baidubce.com`），**没有** HTTP `searchBaidu` 免费引擎，故 rc.5
   不是「改现有 searchBaidu」，而是把 bot-wall 判据**通用化进 fetchHtml**（任何走 HTTP 撞风控墙的引擎都受益，
-  也为段 4 `browser-baidu` 预留正确分类）。
-- `util/http.ts:httpsFetchText` 增返 `finalUrl`（向后兼容，调用点无需改）；`common.ts` 新增
-  `detectDomesticBotWall(finalUrl, html)` 纯判据（按跟随重定向后的落点域名判 `bioc-static`/`ds_svcp`/`/captcha/`/`/antip=`），
-  fetchHtml 命中即抛含 `captcha` 的错 → `classifyFailure` 归 **bot-wall（60s 冷却）**。
-- 导出面 **129 → 130**（+`detectDomesticBotWall`），baseline 同 commit 更新。
-- 门禁：build ✓ / typecheck ✓ / test ✓（喂真实 ds_svcp/搜狗 captcha 落点归 bot-wall；360 正常页不误判）。
-
-## 0.20.0-rc.4 (2026-11-30)
-
-**段 1 · rc.4：新增 `searchSo360News`（360 新闻，专用选择器）。**
-
-- news.so.com 是另一套 DOM（非 web 的 res-title/data-mdurl）：结果块 `li.res-list.full-txtnews`/`.pure-txt`，
-  **直链在 li 的 `data-url`（源站）**，标题 `h3.g-title .g-txt-inner`，摘要 `p.summary`。早期用 web 选择器只抽到 2 条（<5），
