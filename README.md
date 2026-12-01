@@ -852,6 +852,19 @@ Windows users: The desktop shortcut already includes this configuration (`set NO
 
 MIT
 
+## 代理与浏览器面板（0.23.0）
+
+设置页新增「代理与浏览器」区块，把两层出口分开管理：
+
+- **HTTP 层代理**（`httpsProxy`）—— 本进程 fetch 的 CONNECT 隧道，**改完立即生效**；
+- **浏览器层代理**（`browserProxy`）—— 交给 Chrome 的 `--proxy-server`，**只在该槽浏览器冷启动时生效**；
+- 两张 egress 表（HTTP 层 / 浏览器层）逐行 `直连/代理`；国内 8 家硬闸行**不可编辑**、显示「已硬闸直连」；
+- **浏览器实例池**：每槽 key / pid / 端口 / proxy / 状态，无头槽可一键「打开浏览器窗口」人工过验证码；
+- **探测**：一次同时打直连与代理，回四态（都通 / 只直连通 / 只代理通 / 都不通）。
+
+两层为什么不合并成一个字段、`--proxy-server` 为什么只在冷启动生效、池服务怎么升级为有头——
+全部写在 [dsh-browser-cdp 的《浏览器代理与实例池》](https://github.com/drscrewdriver/dsh-browser-cdp/blob/main/docs/proxy-egress-and-pool.md)。
+
 ## safeSearch 安全搜索过滤
 
 - 全新配置项 `safeSearch`：`off`（引擎默认，不加参数）/ `moderate` / `strict`
