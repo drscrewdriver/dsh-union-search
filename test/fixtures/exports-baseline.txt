@@ -157,3 +157,8 @@ splitByPresentation
 stripBoundaryTags
 verifyInstalledVersion
 wrapUntrustedBlock
+ENGINE_TAGS
+TAG_AXES
+filterEnginesByTags
+tagCounts
+tagsForEngine

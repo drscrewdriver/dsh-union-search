@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.24.0-feature.1 (2026-12-02)
+**引擎标签数据层：四轴闭集矩阵 `src/engines/tags.ts` 落地，客户端引擎表补齐 4 个外网浏览器档。**
+`.agents/plans/union-search-browser-free-tags` Phase 1：
+1. **标签矩阵**：`ENGINE_TAGS` 覆盖全部 40 个引擎 × 4 轴（browser / billing / network /
+   captcha），每条带 `evidence` 判定依据短串；纯数据零依赖，host/client 单一真源。
+2. **导出面 +5**：`TAG_AXES / ENGINE_TAGS / tagsForEngine / filterEnginesByTags / tagCounts`
+   进入 `lib/index.js`（基线 159 → 164，`export-surface` 同 commit 更新）。
+3. **客户端表补齐**：`ui.ts` ENGINES 补 yandex / mojeek / ecosia / brave 四个浏览器档
+   （0.23.0 rc.5/8/9/11 host 已注册但设置页一直没列，F1 漂移消除）；`PLUGIN_VERSION`
+   两处常量同步为真实版本（此前滞留 0.9.28/0.10.19，只影响显示与更新提示基准）。
+4. **审计测试** `test/engine-tags.test.mjs` 7 条：覆盖闭合 / 枚举闭集 / browser-free 集合
+   逐字等于 `BROWSER_TIER_ENGINES` / `network=cn ⊇ NEVER_PROXY*` / `FREE_ENGINES ⊆ billing=free`
+   / 客户端 40 = host 40 / 纯函数行为。注：宿主 `FREE_ENGINES` 缺 so360-baike/image/news
+   三个免 key 子档（0.23.0 既存缺口，改表碰 egress 语义红线），本计划只记录不改。
+回归门禁：`tsdown` → **319 / 319** → `tsc host` + `tsc client` 干净（client tsconfig 改为
+允许跨目录 import `src/engines/tags.ts`）。
+
 ## 0.23.0 (2026-12-01)
 
 **浏览器代理与实例池收口：外网浏览器档走代理 + 恒有头，国内硬闸直连；设置页第一次把两层出口和池讲清楚。**

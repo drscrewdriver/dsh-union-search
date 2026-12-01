@@ -1,0 +1,112 @@
+// 引擎标签矩阵（0.24.0 feature.1 · union-search-browser-free-tags 计划 task_1.1/1.2）
+// 纯数据 + 纯函数：零依赖、无 node 内置 import——host（src/index.ts re-export）与
+// client（src/client/ui.ts 直接 import）共用同一真源，tsdown 分别打进两个产物。
+// 四轴闭集：browser / billing / network / captcha。矩阵依据见每条 evidence 短串
+// （历史真机实测与 CHANGELOG 结论，findings R1：captcha 档位是人工判定不是自动探测）。
+
+export type BrowserTag = "browser-free" | "no-browser";
+export type BillingTag = "free" | "freemium" | "paid";
+export type NetworkTag = "cn" | "global";
+export type CaptchaTag = "none" | "low" | "mid" | "high";
+export type AxisId = "browser" | "billing" | "network" | "captcha";
+
+export interface EngineTags {
+  browser: BrowserTag;
+  billing: BillingTag;
+  network: NetworkTag;
+  captcha: CaptchaTag;
+  /** 判定依据短串（真机实测/CHANGELOG 条目），防止半年后无人知道档位怎么来的 */
+  evidence: string;
+}
+
+/** 4 条轴，顺序即设置页筛选条 UI 顺序（spec §1）。 */
+export const TAG_AXES: { id: AxisId; values: string[] }[] = [
+  { id: "browser", values: ["browser-free", "no-browser"] },
+  { id: "billing", values: ["free", "freemium", "paid"] },
+  { id: "network", values: ["cn", "global"] },
+  { id: "captcha", values: ["none", "low", "mid", "high"] },
+];
+
+// 逐条矩阵（task_1.2）。browser=BrowserTag；billing：free=免key 公开可用 /
+// freemium=注册送或送额度 / paid=必须 key 按量；network=egress 语义（与
+// NEVER_PROXY* 两张硬闸表对拍，checklist 红线）；captcha=机器人验证强度。
+export const ENGINE_TAGS: Record<string, EngineTags> = {
+  ddg: { browser: "no-browser", billing: "free", network: "global", captcha: "mid", evidence: "HTML/Lite 端点偶发 anomaly 挑战（历史实测限流）" },
+  "ddg-lite": { browser: "no-browser", billing: "free", network: "global", captcha: "mid", evidence: "同 ddg，Lite 端点挑战频率略低" },
+  bing: { browser: "no-browser", billing: "free", network: "cn", captcha: "low", evidence: "国内直连可用；engineEgress 默认表按 cn" },
+  searxng: { browser: "no-browser", billing: "free", network: "global", captcha: "low", evidence: "公网实例池部分实例有人机探测" },
+  anysearch: { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "匿名公共额度，无验证" },
+  exa: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "MCP 匿名免费，key 约 $10/月额度" },
+  tavily: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "keyless 匿名 + 约 1k credits/月" },
+  keenable: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "公开 MCP 匿名，key 提额度" },
+  firecrawl: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "官方免 key 约 1000/月" },
+  parallel: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "官方 MCP 匿名额度" },
+  perplexity: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "PERPLEXITY_API_KEY 必需，按 token 计费" },
+  serpbase: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "注册送 100 次" },
+  serply: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "新账户 30 天内 2500 次" },
+  "deepseek-tools": { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "DEEPSEEK_API_KEY 按次计费" },
+  "deepseek-official": { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "DEEPSEEK_API_KEY 按次计费" },
+  you: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "注册送额度" },
+  baidu: { browser: "no-browser", billing: "freemium", network: "cn", captcha: "high", evidence: "千帆每日赠 50 次；控制台登录带高风险验证" },
+  kimi: { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "MOONSHOT_API_KEY ~¥0.01/次" },
+  aliyun: { browser: "no-browser", billing: "freemium", network: "cn", captcha: "none", evidence: "新用户 200 次免费包" },
+  doubao: { browser: "no-browser", billing: "freemium", network: "cn", captcha: "none", evidence: "每月 500 次免费" },
+  zhihu_global: { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "ZHIHU_API_KEY 按量" },
+  zhihu_site: { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "ZHIHU_API_KEY 按量" },
+  zhipu: { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "ZHIPU_API_KEY search_pro ~¥0.03/次" },
+  bocha: { browser: "no-browser", billing: "freemium", network: "cn", captcha: "none", evidence: "注册送额度，约 ¥0.036/次" },
+  metaso: { browser: "no-browser", billing: "freemium", network: "cn", captcha: "none", evidence: "注册送 5000 点" },
+  openai: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "内置 web_search 按次计费" },
+  gemini: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "Search grounding 按次计费" },
+  claude: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "服务端 web_search 按次计费" },
+  grok: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "XAI_API_KEY token+工具计费" },
+  so360: { browser: "no-browser", billing: "free", network: "cn", captcha: "none", evidence: "免 key HTTP 直连实测 10/10" },
+  "so360-baike": { browser: "no-browser", billing: "free", network: "cn", captcha: "none", evidence: "baike.so.com/doc 直链免 key" },
+  "so360-image": { browser: "no-browser", billing: "free", network: "cn", captcha: "none", evidence: "image.so.com JSON 通道免 key" },
+  "so360-news": { browser: "no-browser", billing: "free", network: "cn", captcha: "low", evidence: "news.so.com 免 key，偶发反爬" },
+  baidu_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "low", evidence: "0.22.0-rc.2 真机 10/11；cookie 复用" },
+  so360_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "mid", evidence: "0.22.0-rc.2 冗余通道，仅显式点名" },
+  sogou_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "high", evidence: "0.22.0-rc.2 真机 4/4 图片点选验证码，人工过一次 cookie 复用 2-3 次" },
+  yandex_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.23.0-rc.5 有头+代理 200/10 真链；无头必撞 SmartCaptcha" },
+  mojeek_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.23.0-rc.8 真机 10/10（人工过一次验证码）" },
+  ecosia_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.23.0-rc.9 真机 10/10（人工过一次验证码）" },
+  brave_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "mid", evidence: "0.23.0-rc.11 主结果为 /go/v1 跟踪壳，仅 cluster 卡带真 href" },
+};
+
+/** 取标签；未知 id 返回全 no-browser/unknown 安全壳（不抛，UI 侧直接画）。 */
+export function tagsForEngine(id: string): EngineTags {
+  return ENGINE_TAGS[id] || { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "unknown engine id" };
+}
+
+/** 跨轴 AND、轴内 OR（spec R4）；filter 空/缺 = 不筛选原样返回。 */
+export function filterEnginesByTags<T extends { id: string }>(list: T[], filter: Partial<Record<AxisId, string[]>>): T[] {
+  if (!filter) return [...list];
+  const axes = Object.keys(filter).filter((axis) => Array.isArray(filter[axis as AxisId]) && filter[axis as AxisId]!.length > 0);
+  if (!axes.length) return [...list];
+  return list.filter((item) => {
+    const tags = ENGINE_TAGS[item.id];
+    if (!tags) return false;
+    return axes.every((axis) => {
+      const values = filter[axis as AxisId]!;
+      return values.includes((tags as unknown as Record<string, string>)[axis]);
+    });
+  });
+}
+
+/** 按轴统计各标签值数量（筛选条 chip 计数用）。 */
+export function tagCounts(list: { id: string }[]): Record<AxisId, Record<string, number>> {
+  const out = {} as Record<AxisId, Record<string, number>>;
+  for (const axis of TAG_AXES) {
+    out[axis.id] = {};
+    for (const value of axis.values) out[axis.id][value] = 0;
+  }
+  for (const item of list || []) {
+    const tags = ENGINE_TAGS[item.id];
+    if (!tags) continue;
+    for (const axis of TAG_AXES) {
+      const value = (tags as unknown as Record<string, string>)[axis.id];
+      if (value in out[axis.id]) out[axis.id][value] += 1;
+    }
+  }
+  return out;
+}

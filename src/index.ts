@@ -2817,6 +2817,8 @@ export {
 export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, isBrowserProvider, searchBrowserProvider } from "./engines/browser/serp";
 // 0.23.0-rc.10：审计用例要跨表比对，这张表必须可见（FREE_ENGINES 早已在下面的本地导出块里）。
 export { BROWSER_TIER_ENGINES } from "./engines/route";
+// 0.24.0 feature.1：引擎标签矩阵（纯数据模块 re-export，client 半直接 import 同源）
+export { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "./engines/tags";
 
 export {
   ALL_ENGINES,

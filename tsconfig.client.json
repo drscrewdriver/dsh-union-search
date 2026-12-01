@@ -8,7 +8,7 @@
       "DOM",
       "DOM.Iterable"
     ],
-    "rootDir": "src/client",
+    "rootDir": "src",
     "noEmit": true,
     "strict": true,
     "noImplicitAny": false,
@@ -20,6 +20,7 @@
     "types": []
   },
   "include": [
-    "src/client/**/*.ts"
+    "src/client/**/*.ts",
+    "src/engines/tags.ts"
   ]
 }

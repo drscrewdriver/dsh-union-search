@@ -4,6 +4,8 @@ import * as react from "react";
 import * as react_jsx_runtime from "react/jsx-runtime";
 import { mountStarRow } from "./star-row-copy";
 import { PROXY_COPY, proxySectionChildren } from "./proxy-panel";
+// 0.24.0 feature.1：标签矩阵与 host 半同源（tsdown 会把纯数据模块打进 client.js）。
+import { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "../engines/tags";
 
 export const BRIDGE_PREFIX = "/api/dsh-union-search-settings";
 // rc.1: the settings namespace is the profile composition entry id (the
@@ -325,7 +327,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.9.28";
+export const PLUGIN_VERSION = "0.24.0-feature.1";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -342,6 +344,11 @@ export const ENGINES = [
   { id: "baidu_browser", label: "百度 · 浏览器档", badge: "FREE", link: "https://www.baidu.com", price: "免费", noteZh: "免费可用：是；无需 key；**百度唯一免 key 通路**（官方 baidu 引擎必须有 BAIDU_API_KEY）；借已登录浏览器访问 SERP，落地 URL 取容器 [mu]（真机 10/11 覆盖，零跳转壳）；需装 dsh-browser-cdp ≥1.15.0；进默认回退链；价格：免费", noteEn: "Free: yes; no key; the ONLY keyless Baidu path (the official baidu engine needs BAIDU_API_KEY); visits the SERP in your logged-in browser and reads container [mu] (real-machine 10/11, zero redirect shells); needs dsh-browser-cdp >=1.15.0; in the default fallback chain; price: free" },
   { id: "so360_browser", label: "360 搜索 · 浏览器档", badge: "FREE", link: "https://www.so.com", price: "免费", noteZh: "免费可用：是；无需 key；360 HTTP 直连已稳定免 key，本项属冗余通道——**仅显式点名时运行**（不进自动回退链，避免多花一次真浏览器加载）；价格：免费", noteEn: "Free: yes; no key; 360 already works keyless over plain HTTP, so this is a redundant channel - explicit selection only (kept out of the auto chain to avoid an extra real-browser load); price: free" },
   { id: "sogou_browser", label: "搜狗 · 浏览器档", badge: "FREE", link: "https://www.sogou.com", price: "免费", noteZh: "免费可用：是；无需 key；⚠️ **真机 4/4 次触发图片点选验证码**，需先在浏览器里人工过一次（之后 cookie 可复用 2-3 次）；**仅显式点名时运行**，自动调用只会制造失败；价格：免费", noteEn: "Free: yes; no key; WARNING: triggered an image point-select CAPTCHA in 4/4 real-machine runs - solve it once in the browser first (the cookie then holds for 2-3 searches); explicit selection only, auto-calling it just produces failures; price: free" },
+  // 0.23.0 rc.5/rc.8/rc.9/rc.11 新增的外网浏览器档（host ALL_ENGINES 早已注册，客户端表补齐）。
+  { id: "yandex_browser", label: "Yandex · 浏览器档", badge: "FREE", link: "https://yandex.com", price: "免费", noteZh: "免费可用：是；无需 key；外网档，**有头 + 代理**（无头必撞 SmartCaptcha）；**仅显式点名时运行**；需装 dsh-browser-cdp ≥1.15.0；价格：免费", noteEn: "Free: yes; no key; offshore tier - headed + proxy required (headless hits SmartCaptcha); explicit selection only; needs dsh-browser-cdp >=1.15.0; price: free" },
+  { id: "mojeek_browser", label: "Mojeek · 浏览器档", badge: "FREE", link: "https://www.mojeek.com", price: "免费", noteZh: "免费可用：是；无需 key；外网档，**有头 + 代理**；真机 10/10（人工过一次验证码后）；**仅显式点名时运行**；需装 dsh-browser-cdp ≥1.15.0；价格：免费", noteEn: "Free: yes; no key; offshore tier - headed + proxy; real-machine 10/10 after solving one CAPTCHA manually; explicit selection only; needs dsh-browser-cdp >=1.15.0; price: free" },
+  { id: "ecosia_browser", label: "Ecosia · 浏览器档", badge: "FREE", link: "https://www.ecosia.org", price: "免费", noteZh: "免费可用：是；无需 key；外网档，**有头 + 代理**；真机 10/10（人工过一次验证码后）；**仅显式点名时运行**；需装 dsh-browser-cdp ≥1.15.0；价格：免费", noteEn: "Free: yes; no key; offshore tier - headed + proxy; real-machine 10/10 after solving one CAPTCHA manually; explicit selection only; needs dsh-browser-cdp >=1.15.0; price: free" },
+  { id: "brave_browser", label: "Brave Search · 浏览器档", badge: "FREE", link: "https://search.brave.com", price: "免费", noteZh: "免费可用：是；无需 key；外网档，**有头 + 代理**；⚠️ 主结果 href 是 /go/v1 跟踪壳，仅 result-cluster 卡带真链；**仅显式点名时运行**；需装 dsh-browser-cdp ≥1.15.0；价格：免费", noteEn: "Free: yes; no key; offshore tier - headed + proxy; WARNING: main result hrefs are /go/v1 redirect shells, only result-cluster cards carry real links; explicit selection only; needs dsh-browser-cdp >=1.15.0; price: free" },
   { id: "exa", label: "Exa", badge: "FREE", link: "https://dashboard.exa.ai/api-keys", price: "免key·$10/月", noteZh: "免费可用：是；无 key：MCP 匿名免费；配 key：约 $10/月额度（~1400 次）；价格：超额按量", noteEn: "Free: yes; no-key: anonymous MCP; with-key: ~$10/mo (~1,400 searches); price: pay-as-you-go beyond" },
   { id: "tavily", label: "Tavily", badge: "FREE", link: "https://app.tavily.com/home", price: "免key·1k/月", noteZh: "免费可用：是；无 key：keyless 匿名免费；配 key：约 1000 credits/月；价格：超额按量", noteEn: "Free: yes; no-key: keyless anonymous; with-key: ~1,000 credits/mo; price: pay-as-you-go beyond" },
   { id: "keenable", label: "Keenable", badge: "FREE", link: "https://keenable.ai/login", price: "免key", noteZh: "免费可用：是；无 key：公开 MCP 匿名；配 key：更高额度、按组织限流；价格：免费额度", noteEn: "Free: yes; no-key: public MCP anonymous; with-key: higher quota; price: free tier" },
