@@ -6,7 +6,8 @@ export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", 
 // 访问搜索引擎再结构化（见 engines/browser/serp.ts）。与 req.engine="baidu"（keyed 官方 API）
 // 并存不冲突：id 不同、免 key、走浏览器。
 // 命名统一下划线后缀（与 zhihu_global/zhihu_site 同风格），不用计划里的 browser-baidu 连字符。
-// 段 5 · rc.5（egress Phase 3 / task_3.3）：yandex_browser —— 唯一跑通的外网浏览器档。
+// 段 5 · rc.5（egress Phase 3 / task_3.3）：yandex_browser；rc.8/rc.9 追加 mojeek_browser / ecosia_browser
+// （人工过一次验证码后 10/10 真链）。三个外网档都是**有头 + 代理**。
 // 注意它同时也是 EXPLICIT_ONLY：注册进 ALL_ENGINES 只代表「可被点名」，
 // 自动回退链由 EXPLICIT_ONLY 拦住（无头必撞 SmartCaptcha，弹窗比失败更糟）。
 export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser"];
@@ -22,8 +23,11 @@ export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "
 //
 // 段 5 · rc.6 复测更新（2026-12-01，走代理 + 有头，用本仓 browser-fetch 抓）：
 //   yandex 200/584 KB/10 真链 → 已由 yandex_browser 承接（本表里留 HTTP id 继续拦 HTTP 路径）；
-//   brave  200/329 KB 真结果页，但链接是 /go/v1 跟踪壳 → 仍不进浏览器档；
-//   mojeek 403 IP 级封禁、ecosia 403 Cloudflare → 维持不可用。
+//   brave  200/329 KB 真结果页，但**主结果**的 href 是 /go/v1#<密文> 跟踪壳（rc.10 复核：
+//          片段 base64 解出来是高熵二进制，不是 URL；全页只有 2 个 result-cluster 卡带真 href，
+//          10~18 条主结果里没有）→ 仍不进浏览器档；
+//   mojeek / ecosia 已在 rc.8/rc.9 转正（早先的 403 是**冷 profile** 的结论，不是 IP 级封禁）；
+//          本表里的 HTTP id 继续拦 HTTP 路径，浏览器档由 *_browser 承接。
 export const REQUIRES_BROWSER_ENGINES = ["baike", "bimage", "brave", "ecosia", "mojeek", "yandex"];
 export const requiresBrowser = (engine) => REQUIRES_BROWSER_ENGINES.includes(engine);
 // 模型内置搜索（按次计费）：只在你显式选中该引擎时使用；自动回退链与 auto 路由都不会兜底到它们。

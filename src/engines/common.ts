@@ -133,7 +133,8 @@ export const DEFAULT_EGRESS = { ddg: "proxy", "ddg-lite": "proxy" };
 export function resolveEgress(cfg: any, engine: string): { proxy?: { host: string; port: number } } | undefined {
   const table = cfg?.engineEgress;
   const explicit = table && typeof table === "object" && engine in table ? String(table[engine]) : undefined;
-  const mode = explicit ?? String(DEFAULT_EGRESS[engine] ?? "direct");
+  // 与浏览器层同一条归一化规则（0.23.0-rc.10）：用户手填 " Proxy " / "PROXY" 也算 proxy。
+  const mode = String(explicit ?? DEFAULT_EGRESS[engine] ?? "direct").trim().toLowerCase();
   if (mode !== "proxy") return undefined;
   if (NEVER_PROXY_ENGINES.includes(engine)) return undefined;
   const proxy = parseProxy(cfg?.httpsProxy);
@@ -149,11 +150,17 @@ export function resolveEgress(cfg: any, engine: string): { proxy?: { host: strin
 // 槽粒度锁死 'direct' | 'proxy'：--proxy-server 是进程级参数，同一出口的引擎复用同一个槽，
 // 换出口就换槽（dsh-browser-cdp 1.20.0 的实例池按槽复用/杀旧建新）。
 export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser"];
-/** 外网浏览器档：默认走代理，落 'proxy' 槽。 */
-export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser"];
+/**
+ * 外网浏览器档：默认走代理，落 'proxy' 槽，且**恒有头**（无头下这些站是超时/挑战，看不到窗口就没法过）。
+ *
+ * ⚠️ 0.23.0-rc.10 审计：原来这里还有 `brave_browser`，但它在本插件里**不是一个已注册引擎**
+ * （BROWSER_PROVIDER_IDS 里没有它、ALL_ENGINES 里也没有），只在外网档/默认表里出现——
+ * 典型的幽灵 id：谁按这张表写 UI 都会渲染出一个点了就报 unknown-engine 的开关。
+ * brave 的真实状态写在 serp.ts 的 UNSUPPORTED_SERP_ENGINES（/go/v1 跟踪壳，真链不在 DOM）。
+ */
+export const OFFSHORE_BROWSER_ENGINES = ["ecosia_browser", "mojeek_browser", "yandex_browser"];
 /** 浏览器层出口默认表（用户 browserEgress 显式项优先）。 */
 export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
-  brave_browser: "proxy",
   ecosia_browser: "proxy",
   mojeek_browser: "proxy",
   yandex_browser: "proxy",
@@ -168,15 +175,85 @@ export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
  *   · 其它（国内档/未知）= 无头。有头只在真的需要人眼看窗口时才用。
  * 硬闸高于显式配置：国内引擎被误标 proxy 也不会生效（与 NEVER_PROXY_ENGINES 同构）。
  */
-export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: string; proxy: string; headless: boolean } {
+export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: string; proxy: string; headless: boolean; note?: string } {
   const id = String(engine ?? "").trim().toLowerCase();
-  if (NEVER_PROXY_BROWSER_ENGINES.includes(id)) return { slotKey: "direct", proxy: "", headless: true };
-  const table = cfg?.browserEgress;
-  const explicit = table && typeof table === "object" && id in table ? String(table[id]) : undefined;
-  const mode = explicit ?? String(DEFAULT_BROWSER_EGRESS[id] ?? "direct");
+  // ⚠️ headless 由**档位**决定，与出口无关（0.23.0-rc.10 修正）。
+  // 早前它写在「走代理」分支里，于是 `browserEgress: { yandex_browser: 'direct' }` 会让
+  // yandex 变成无头——而无头下 yandex 是**超时**而不是 humanCheck，人连窗口都看不到就收到失败。
+  // 档位规则（task_3.5：外网档有头、其余无头）不能被出口选择覆盖。
+  const headless = !OFFSHORE_BROWSER_ENGINES.includes(id);
+  const picked = readEgressMode(cfg?.browserEgress, id);
+  // 所有出口都从 finish() 出：note 一旦产生就必须跟着结果走（含「被忽略的 mode +
+  // 默认表生效」这种看起来正常的路径），否则「用户写了配置但行为不是他想的」仍然不可见。
+  const finish = (slotKey: string, proxy: string, overrideNote?: string) => {
+    const note = overrideNote ?? picked.note;
+    return { slotKey, proxy, headless, ...(note ? { note } : {}) };
+  };
+  if (NEVER_PROXY_BROWSER_ENGINES.includes(id)) return finish("direct", "");
+  const mode = picked.mode ?? String(DEFAULT_BROWSER_EGRESS[id] ?? "direct");
+  if (mode !== "proxy") return finish("direct", "");
   const raw = typeof cfg?.browserProxy === "string" ? cfg.browserProxy.trim() : "";
-  if (mode !== "proxy" || raw === "") return { slotKey: "direct", proxy: "", headless: true };
-  return { slotKey: "proxy", proxy: raw, headless: !OFFSHORE_BROWSER_ENGINES.includes(id) };
+  if (raw === "") return finish("direct", "");
+  const checked = checkBrowserProxy(raw);
+  // 拒绝时**不静默直连了事**：带 note，让面板/doctor 能解释「为什么配了还是直连」。
+  // 直连仍是安全回落（一次搜不出结果 < 一条把凭据写进 argv 的进程）。
+  if (checked.ok === false) return finish("direct", "", checked.note);
+  return finish("proxy", checked.value);
+}
+
+/**
+ * 读某个引擎的显式出口档位（0.23.0-rc.10：键与值都归一化）。
+ *
+ * 为什么必须归一化：这张表是**用户手填**的。早前 `id in table` + `=== "proxy"` 都是精确匹配，
+ * 于是 `" Proxy "` / `"PROXY"` / `"Yandex_Browser"` 全部静默退化成直连——用户以为配了代理，
+ * 实际每个请求都直连，日志里一句提示都没有。归一化后只剩「拼错」这一种失败，且带 note。
+ * 不做 `_browser` 后缀推断：那会让「引擎名写错」变成「静默作用到另一个引擎」。
+ */
+function readEgressMode(table: unknown, id: string): { mode?: string; note?: string } {
+  if (!table || typeof table !== "object") return {};
+  const bag = table as Record<string, unknown>;
+  let raw: unknown;
+  let found = false;
+  for (const key of Object.keys(bag)) {
+    if (key.trim().toLowerCase() !== id) continue;
+    raw = bag[key];
+    found = true;
+    break;
+  }
+  if (!found) return {};
+  const mode = String(raw ?? "").trim().toLowerCase();
+  if (mode === "proxy" || mode === "direct") return { mode };
+  return { note: `browserEgress["${id}"] ignored: ${JSON.stringify(String(raw ?? ""))} (expected "direct" | "proxy")` };
+}
+
+/**
+ * 校验要交给 Chrome 的 `--proxy-server` 值。
+ *
+ * 为什么不直接透传（0.23.0-rc.10）：这个值会出现在**进程命令行**里（任何进程列表可见），
+ * 而 settings 的注释早就写了「含 @（带认证）不支持」——但此前没有任何地方执行那条。
+ * 用户贴一个 `http://user:pass@host:port` 进来，凭据就会明文进 argv。
+ * 这里宁可回落到直连并给出 note，也不把一个带凭据的值交给 Chrome。
+ */
+function checkBrowserProxy(raw: string): { ok: true; value: string } | { ok: false; note: string } {
+  if (raw.includes("@")) {
+    return { ok: false, note: "proxy value rejected: contains credentials (@) — pass an unauthenticated host:port" };
+  }
+  if (/\s/.test(raw)) {
+    return { ok: false, note: "proxy value rejected: contains whitespace" };
+  }
+  const bare = raw.replace(/^[\w+.-]+:\/\//i, "").replace(/\/.*$/, "");
+  const m = /^([^:/\s]+):(\d{1,5})$/.exec(bare);
+  if (!m) return { ok: false, note: `proxy value rejected: ${JSON.stringify(raw)} is not host:port` };
+  const port = Number(m[2]);
+  if (!Number.isFinite(port) || port < 1 || port > 65535) {
+    return { ok: false, note: `proxy value rejected: port ${m[2]} out of range` };
+  }
+  // 认的协议头只有三个（Chrome 的 --proxy-server 语法）；socks5h 之类会安静失败。
+  const scheme = /^([\w+.-]+):\/\//i.exec(raw)?.[1]?.toLowerCase();
+  if (scheme && !["http", "https", "socks4", "socks5"].includes(scheme)) {
+    return { ok: false, note: `proxy value rejected: scheme "${scheme}" is not one of http/https/socks4/socks5` };
+  }
+  return { ok: true, value: raw };
 }
 
 // 段 2 rc.3：代理健康三态判定。probes=[{url,directOk,proxyOk}] → 汇总哪些端点直连可达/代理可达。

@@ -72,7 +72,8 @@ test("硬闸优先：国内浏览器档即使显式写 proxy 也落 direct", () 
 
 test("默认表：四个外网浏览器档配了 browserProxy 就走 proxy 槽", () => {
   const cfg = { browserProxy: " http://127.0.0.1:7890 " }; // 故意留空格：解析层负责 trim
-  assert.deepEqual(OFFSHORE_BROWSER_ENGINES, ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser"]);
+  // rc.10 审计：brave_browser 移出（它在本插件里不是已注册引擎，只在外网档/默认表里——幽灵 id）
+  assert.deepEqual(OFFSHORE_BROWSER_ENGINES, ["ecosia_browser", "mojeek_browser", "yandex_browser"]);
   for (const id of OFFSHORE_BROWSER_ENGINES) {
     assert.equal(DEFAULT_BROWSER_EGRESS[id], "proxy", id + " 默认应为 proxy");
     // 外网档 = **有头**（rc.13 的档位决策）：无头下 yandex 直接超时，没有可升级的信号
@@ -82,16 +83,20 @@ test("默认表：四个外网浏览器档配了 browserProxy 就走 proxy 槽",
 
 test("空代理 / 空白代理：mode=proxy 也退回 direct（绝不把空串当代理传下去）", () => {
   for (const raw of ["", "   ", undefined, null, 42]) {
-    assert.deepEqual(resolveBrowserEgress({ browserProxy: raw }, "brave_browser"), { slotKey: "direct", proxy: "", headless: true }, JSON.stringify(raw));
+    // ⚠️ rc.10 修正期望值：这里原来是 headless:true，那是**把 bug 钉进了契约**——
+    // headless 属于档位（mojeek_browser 是外网档 → 恒有头），不该随出口是直连还是代理翻转。
+    // 无头 + 直连 = 一定撞验证码且看不到窗口，是最坏的组合。
+    assert.deepEqual(resolveBrowserEgress({ browserProxy: raw }, "mojeek_browser"), { slotKey: "direct", proxy: "", headless: false }, JSON.stringify(raw));
   }
 });
 
-test("显式配置覆盖默认表：browserEgress.brave_browser='direct' → 直连", () => {
-  const cfg = { browserProxy: "http://127.0.0.1:7890", browserEgress: { brave_browser: "direct", yandex_browser: "proxy" } };
-  assert.deepEqual(resolveBrowserEgress(cfg, "brave_browser"), { slotKey: "direct", proxy: "", headless: true });
+test("显式配置覆盖默认表：browserEgress.mojeek_browser='direct' → 直连", () => {
+  const cfg = { browserProxy: "http://127.0.0.1:7890", browserEgress: { mojeek_browser: "direct", yandex_browser: "proxy" } };
+  // 显式 direct 只改出口，不改档位：mojeek_browser 仍是有头（rc.10 修正，见上一条注释）
+  assert.deepEqual(resolveBrowserEgress(cfg, "mojeek_browser"), { slotKey: "direct", proxy: "", headless: false });
   assert.deepEqual(resolveBrowserEgress(cfg, "yandex_browser"), { slotKey: "proxy", proxy: "http://127.0.0.1:7890", headless: false });
-  // 表里没提到的引擎仍按默认表
-  assert.equal(resolveBrowserEgress(cfg, "mojeek_browser").slotKey, "proxy");
+  // 表里没提到的引擎仍按默认表（此例用 ecosia：mojeek 已在上面被显式改成 direct）
+  assert.equal(resolveBrowserEgress(cfg, "ecosia_browser").slotKey, "proxy");
 });
 
 test("未知引擎 / 畸形 cfg：一律 direct，且不抛", () => {
@@ -102,7 +107,7 @@ test("未知引擎 / 畸形 cfg：一律 direct，且不抛", () => {
 
 test("headless 按档位：外网档有头、国内档无头；browserHeaded 配置项不存在", () => {
   const cfg = { browserProxy: "http://127.0.0.1:7890", browserHeaded: true };
-  assert.equal(resolveBrowserEgress(cfg, "brave_browser").headless, false, "外网档要有头（无头必撞验证码且无信号）");
+  assert.equal(resolveBrowserEgress(cfg, "mojeek_browser").headless, false, "外网档要有头（无头必撞验证码且无信号）");
   assert.equal(resolveBrowserEgress(cfg, "yandex_browser").headless, false);
   assert.equal(resolveBrowserEgress(cfg, "baidu_browser").headless, true, "国内档保持无头");
   assert.equal(resolveBrowserEgress(cfg, "no_such_browser").headless, true, "未知档按无头");
@@ -168,7 +173,7 @@ test("browserSearch：headless:false 是显式请求才下发（有头只走接�
 
 test("searchBrowserProvider：egress 一路传到 transport（含硬闸的国内档=direct）", async () => {
   const { calls, svc } = stubSvc();
-  const egress = resolveBrowserEgress({ browserProxy: "http://127.0.0.1:7890" }, "brave_browser");
+  const egress = resolveBrowserEgress({ browserProxy: "http://127.0.0.1:7890" }, "yandex_browser");
   assert.deepEqual(egress, { slotKey: "proxy", proxy: "http://127.0.0.1:7890", headless: false });
   await searchBrowserProvider("baidu", svc, "deepseek", 10, undefined, egress);
   assert.equal(calls[0].quickSearchOptions.slotKey, "proxy");

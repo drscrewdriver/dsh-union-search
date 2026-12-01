@@ -2747,6 +2747,8 @@ export {
 
 // 段 4（0.24.0）：浏览器 SERP 桥 —— 借 dsh-browser-cdp 登录态访问搜索引擎并结构化。
 export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, isBrowserProvider, searchBrowserProvider } from "./engines/browser/serp";
+// 0.23.0-rc.10：审计用例要跨表比对，这张表必须可见（FREE_ENGINES 早已在下面的本地导出块里）。
+export { BROWSER_TIER_ENGINES } from "./engines/route";
 
 export {
   ALL_ENGINES,

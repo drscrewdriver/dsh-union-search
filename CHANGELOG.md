@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.23.0-rc.10 (2026-12-01)
+
+**Phase 2 / 3 复审：修 4 个「配了但不生效」的静默缺陷 + 把 9 张表的一致性钉成测试。**
+
+复审方式不是重读文档，而是**用不变量去撞代码**：新开 `test/browser-tier-audit.test.mjs`（11 条），
+把与浏览器档有关的 9 张表两两比对，再走一遍 6 家引擎的出口矩阵与 transport 落点。
+它当场撞出 3 个真缺陷 + 1 个幽灵 id。
+
+### 修的四件事
+
+1. **headless 被出口选择绑架（真 bug，会让人看不到窗口）**
+   `resolveBrowserEgress` 把 `headless` 写在「走代理」分支里，于是一条完全合法的配置
+   `browserEgress: { yandex_browser: "direct" }` 会让 yandex 变成**无头**——而无头下 yandex 是
+   **超时**而不是 `humanCheck`，人连验证码窗口都看不到就收到失败。档位规则（外网档有头 / 其余无头）
+   现在与出口完全解耦。**顺带发现旧测试把这个 bug 钉进了契约**（断言 `headless:true`），已改成断言正确行为并在注释里写明原因。
+2. **用户手填表精确匹配 → 静默退化成直连**
+   `id in table` + `=== "proxy"` 都是精确比较，于是 `" Proxy "` / `"PROXY"` / `"Yandex_Browser"`
+   一律当直连（用户以为配了代理，实际每个请求都直连，日志一句提示都没有）。键与值现在都归一化；
+   认不出的 mode **不推翻默认表**，但一定带 `note` 说明「这条被忽略了」。HTTP 侧 `resolveEgress` 同一规则。
+3. **带凭据的代理会明文进 argv**
+   settings 注释早就写着「含 @（带认证）不支持」，但此前没有任何代码执行这条。`--proxy-server=user:pass@host`
+   会出现在**进程列表**里。现在 `checkBrowserProxy` 拒绝 `@` / 空白 / 无端口 / 端口越界 / 怪协议，
+   回落到直连并带 `note`；认的协议头只有 http/https/socks4/socks5（`socks5h` 之类会安静失败）。
+4. **幽灵 id `brave_browser`**
+   它在 `OFFSHORE_BROWSER_ENGINES` 与 `DEFAULT_BROWSER_EGRESS` 里，却**不是任何一个已注册引擎**
+   （`BROWSER_PROVIDER_IDS` / `ALL_ENGINES` 都没有它）。谁按这张表写面板，就会渲染出一个点了报
+   `unknown-engine` 的开关。已从两张表移除；brave 的真实状态继续写在 `UNSUPPORTED_SERP_ENGINES`。
+
+### brave 的复核结论（不是新增，是把理由写实）
+
+主结果 href 是 `/go/v1#<密文>`：把 fragment 按 base64 解开是**高熵二进制**（不是 URL），
+全页 18 条主结果里只有 2 个 `result-cluster` 卡带真 `href`。所以「暂不支持」仍然成立，
+但理由从「看起来像跟踪壳」升级成「解不开、且真链不在 DOM」。
+
+### 表间一致性（新增测试，未来加引擎少改一张表就红）
+
+`ALL_ENGINES / FREE_ENGINES / BROWSER_TIER_ENGINES / EXPLICIT_ONLY_ENGINES / REQUIRES_BROWSER_ENGINES /
+SERP_ENGINES / UNSUPPORTED_SERP_ENGINES / BROWSER_PROVIDER_IDS / BROWSER_EXPLICIT_ONLY /
+NEVER_PROXY_BROWSER_ENGINES / OFFSHORE_BROWSER_ENGINES / DEFAULT_BROWSER_EGRESS`
+两两关系：档位⊆注册表、每个档位有 provider 且 provider 已实装、每个 SERP spec 都有引擎指向它（无死 spec）、
+UNSUPPORTED 与已实装不重叠、显式专用表两处一致、外网档不留幽灵 id、硬闸⊆档位且与外网档不相交、
+HTTP egress 组不混 `*_browser`。
+
+### 测试
+
+294 → **305 / 305**（新增 `browser-tier-audit.test.mjs` 11 条，已加入 `npm test` 的文件列表——
+不加进列表等于没写）。`tsc -p tsconfig.host.json --noEmit` 干净。
+导出面 +2（`BROWSER_TIER_ENGINES` / `FREE_ENGINES`，审计用例需要跨表比对），基线 158 → 159（去重后）。
+
 ## 0.23.0-rc.9 (2026-12-01)
 
 **Ecosia 转正（Phase 3.7）——用户人工过掉 Cloudflare 后，真机 10/10 真链。**
