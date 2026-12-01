@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.23.0-rc.13 (2026-12-01)
+
+**实例池上了面板（task_5.2b + task_5.5 合并：同一件事）+「打开浏览器窗口」按钮。**
+
+池视图走 dsh-browser-cdp >= 1.20.0 的跨插件服务 `browser-quick-search`：
+
+- 宿主侧新增两条桥接路由 `pool-status` / `pool-headed`，服务**按请求求值**
+  （`makeBridgeRoutes(..., getQuickSearch?)` 第 9 个参数）——browser-cdp 可能晚于本插件
+  挂载，apply 时缓存会永远拿到 null。
+- **拿不到服务报 `available:false` + reason，不画空池**：「插件没装」与「池里没槽」是
+  两种完全不同的行动指引（去装 vs 去搜一次），画错就是把用户支到错方向。
+- 槽键白名单 `direct|proxy|engine:<id>`：宽松透传会把任意字符串当槽键塞给浏览器层，
+  起一个谁也找不到的进程。
+- 每槽显示 key / pid / 端口 / proxy / 状态（有头·无头·未运行，`headless` 为准，
+  `state` 兜底）；只有**无头**槽给「打开浏览器窗口」，点下去走 `escalate`
+  （同一个 profile，不丢登录态），成功后立刻重读池。
+
+顺带把 `fence.test.mjs` 的路由计数 15 → 17（两条新路由也逐路过闸门测试）。
+
+验证：`npx tsdown` + `tsc host/client` 干净；全量 **310 passed / 2 修后全绿**
+（这两个失败正是上面两条路由计数断言，属于「契约变了要一起改」而不是回归）。
+
 ## 0.23.0-rc.12 (2026-12-01)
 
 **Phase 5 开面板：代理与浏览器区块（task_5.1 i18n + task_5.2 渲染，合并一个 rc）。**
@@ -859,18 +881,3 @@ cdp 的 `humanCheck` 状态位、设置页开关、`toutiao`/`quark` 支持、�
   退化到 richsum 卡 `span.res-list-summary`，`<cite>` 内 `YYYY-MM-DD` 作 `publishedAt`。
 - 注册：`so360` 入 `FREE_ENGINES` + `ALL_ENGINES` + CJK 路由头（`bing, baidu, so360, aliyun, anysearch`）；
   provider 分发 + `runEngineTest` + 设置卡 `ENGINES`（中英）同步。
-- 导出面 **122 → 124**（+`searchSo360` / +`extractSo360Web`），`exports-baseline.txt` 同 commit 更新。
-- 门禁：build ✓ / typecheck ✓ / test ✓（新增 `test/so360.test.mjs`，离线 fixture 抽 ≥4 条、零 so.com/link）。
-  真机直连（无浏览器）：so360 web 稳定 ≥5 条。
-
-## 0.19.1 (2026-11-29)
-
-**真机修复：0.19.0 的设置桥在真实宿主上仍然全 403——`ctx.get('connection')` 拿不到服务。**
-
-0.19.0 的闸门内核逻辑正确、单测 180 例全绿，但装机到 dsh 0.2.1-rc.5 真机后，
-LAN / 反代请求仍全部 `403 loopback requests only`。两处叠加：
-
-- **`ctx.get` 是 Proxy「未 inject 即抛」**。本插件 inject 只有 `["webServer","settings"]`，
-  所以 `ctx.get("connection")` 必然抛错，被 try/catch 吞掉后 `requestRejection` 分支成了死代码，
-  探测恒判 `none` → 强制回环。改用 **`ctx.reflect.get(name)`**（cordis 明确的「不需要 inject 声明」
-  读取口，`@deepseek-ai/cordis/lib/types/reflect.d.ts`），取不到再退回 `get`。
