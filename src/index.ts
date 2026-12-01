@@ -157,7 +157,7 @@ function toView(descriptor) {
   };
 }
 
-function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate, getBrowserFetch?) {
+function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate, getBrowserFetch?, getQuickSearch?) {
   const allowlisted = () =>
     settings
       .describe({ redactSecrets: true })
@@ -493,6 +493,49 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
       return { ok: true, value: { proxyConfigured: !!proxy, probes, verdict } };
     },
     // 全引擎测试(原 free_search_test 工具逻辑):仅供设置卡「测试全部引擎」按钮调用,不再进模型工具列表。
+    // 实例池（段 5 · task_5.2b/5.5）：读池 / 把某槽升为有头。
+    //
+    // 跨插件服务名 `browser-quick-search`（dsh-browser-cdp >= 1.20.0 提供）。拿不到时
+    // 回 available:false **而不是空池**——「插件没装」和「池里没槽」是两种完全不同的
+    // 行动指引（去装插件 vs 去搜一次），面板画错就等于把用户支到错的方向。
+    async poolStatus() {
+      const svc = typeof getQuickSearch === "function" ? getQuickSearch() : null;
+      if (!svc || typeof svc.pool !== "function") {
+        return { ok: true, value: { available: false, running: false, slots: [], reason: "dsh-browser-cdp < 1.20.0（未提供 browser-quick-search 服务）" } };
+      }
+      try {
+        const pool = svc.pool() ?? {};
+        return {
+          ok: true,
+          value: {
+            available: true,
+            running: pool.running === true,
+            slots: Array.isArray(pool.slots) ? pool.slots : [],
+            revertAfter: svc.revertAfterSuccesses,
+          },
+        };
+      } catch (error) {
+        return { ok: true, value: { available: false, running: false, slots: [], reason: error instanceof Error ? error.message : String(error) } };
+      }
+    },
+    async poolHeaded(body) {
+      const svc = typeof getQuickSearch === "function" ? getQuickSearch() : null;
+      if (!svc || typeof svc.escalate !== "function") {
+        return { ok: false, code: "pool-unavailable", message: "dsh-browser-cdp < 1.20.0（未提供 browser-quick-search 服务）" };
+      }
+      const slotKey = String(body?.slotKey ?? "").trim();
+      // 槽键白名单：'direct' | 'proxy' | 'engine:<id>'（下一计划的 purpose 选优也只能用这三类）。
+      // 宽松透传会把任意字符串当槽键塞给浏览器层，起一个谁也找不到的进程。
+      if (!/^(direct|proxy|engine:[A-Za-z0-9._-]+)$/.test(slotKey)) {
+        return { ok: false, code: "bad-slot", message: `slotKey ${JSON.stringify(slotKey)} 不是 direct|proxy|engine:<id>` };
+      }
+      try {
+        const result = await svc.escalate(slotKey);
+        return { ok: true, value: result ?? {} };
+      } catch (error) {
+        return { ok: false, code: "escalate-failed", message: error instanceof Error ? error.message : String(error) };
+      }
+    },
     async testEngines(request) {
       if (typeof runEngineTests !== "function") {
         return { ok: false, code: "test-unavailable", message: "engine test suite is not wired" };
@@ -629,6 +672,27 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
           return;
         }
         writeJson(res, 200, await handlers.proxyProbe(body));
+      },
+    },
+    {
+      kind: "exact",
+      path: `${BRIDGE_PREFIX}/pool-status`,
+      handler: async (req, res) => {
+        if (!gate(req, res)) return;
+        writeJson(res, 200, await handlers.poolStatus());
+      },
+    },
+    {
+      kind: "exact",
+      path: `${BRIDGE_PREFIX}/pool-headed`,
+      handler: async (req, res) => {
+        if (!gate(req, res)) return;
+        const body = await readJsonBody(req);
+        if (body === undefined) {
+          writeJson(res, 400, { ok: false, code: "escalate-rejected", message: "malformed JSON body" });
+          return;
+        }
+        writeJson(res, 200, await handlers.poolHeaded(body));
       },
     },
     {
@@ -1454,7 +1518,10 @@ function apply(ctx, config) {
         gate,
         // 延迟求值：getBrowserFetch 在本函数之后才定义（TDZ），但桥接 handler 只在
         // 请求到达时调用，那时 apply 早已跑完，闭包读取安全。
-        () => getBrowserFetch()
+        () => getBrowserFetch(),
+        // 实例池服务（段 5 · rc.13）：同样延迟求值——browser-cdp 可能晚于本插件挂载，
+        // 而且它在 apply 之后才 provide；请求到达时再取，拿不到就报 available:false。
+        () => { try { return ctx.get("browser-quick-search") } catch { return null } }
       ).map((route) =>
         // 0.2.3+ 的 auth 由宿主执行；0.2.2 及更早不认该字段（静默忽略），闸门在 gate 里。
         structuralMode === "authorize"

@@ -202,6 +202,23 @@ function effectiveMode(explicit: Record<string, string> | undefined, id: string,
   return picked === "proxy" ? "proxy" : "direct"
 }
 
+export interface PoolSlotView {
+  key: string
+  pid?: number
+  port?: number
+  proxy?: string
+  headless?: boolean
+  state?: string
+}
+
+export interface PoolView {
+  available: boolean
+  running?: boolean
+  slots: PoolSlotView[]
+  reason?: string
+  revertAfter?: number
+}
+
 export interface ProxyPanelProps {
   t: any
   ready: boolean
@@ -215,6 +232,60 @@ export interface ProxyPanelProps {
   onChangeBrowserProxy: (value: string) => void
   onChangeEngineEgress: (id: string, mode: string) => void
   onChangeBrowserEgress: (id: string, mode: string) => void
+  /** 实例池（rc.13 起）；`null`/`undefined` = 还没取到。 */
+  pool?: PoolView | null
+  poolBusySlot?: string
+  poolMessage?: string
+  onPoolRefresh?: () => void
+  onPoolHeaded?: (slotKey: string) => void
+}
+
+const BTN_STYLE = { font: "inherit", fontSize: "12px", cursor: "pointer", border: "1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.35))", background: "none", color: "inherit", borderRadius: "8px", padding: "2px 8px", flex: "0 0 auto" }
+
+/** 状态文案：`headless` 是权威（有头/无头），`state` 兜底（旧宿主/未起）。 */
+function slotStateText(t: any, slot: PoolSlotView): string {
+  if (slot.headless === false) return t.poolStateHeaded
+  if (slot.headless === true) return t.poolStateHeadless
+  if (slot.state === "stopped") return t.poolStateStopped
+  return t.poolStatePending
+}
+
+function poolBlock(p: ProxyPanelProps): any {
+  const t = p.t
+  const pool = p.pool
+  const rows: any[] = []
+  if (pool && pool.available !== false) {
+    for (const slot of pool.slots ?? []) {
+      const headed = slot.headless === false
+      rows.push(h("div", { style: ROW_STYLE, key: "slot-" + slot.key },
+        h("span", { style: { ...NAME_STYLE, flex: "1 1 auto" } }, slot.key),
+        h("span", { style: NOTE_STYLE }, "pid " + (slot.pid ?? "-") + " · :" + (slot.port ?? "-") + " · " + (slot.proxy ? slot.proxy : t.poolNoProxy)),
+        h("span", { style: NOTE_STYLE }, slotStateText(t, slot)),
+        headed || p.onPoolHeaded === undefined
+          ? null
+          : h("button", {
+              type: "button",
+              style: BTN_STYLE,
+              disabled: p.poolBusySlot === slot.key,
+              onClick: () => p.onPoolHeaded?.(slot.key),
+              key: "btn",
+            }, p.poolBusySlot === slot.key ? t.poolOpenBusy : t.poolOpenWindow)))
+    }
+  }
+  const body = pool === null || pool === undefined
+    ? h("p", { className: "dshfs-hint" }, t.poolRefreshing)
+    : pool.available === false
+      ? h("p", { className: "dshfs-hint" }, t.poolUnavailable + (pool.reason ? " — " + pool.reason : ""))
+      : rows.length === 0
+        ? h("p", { className: "dshfs-hint" }, t.poolEmpty)
+        : h("div", { style: { display: "flex", flexDirection: "column" } }, rows)
+  return h("div", { className: "dshfs-field", key: "pool" },
+    h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" } },
+      h("div", { className: "dshfs-label" }, t.poolTitle),
+      h("button", { type: "button", style: BTN_STYLE, onClick: () => p.onPoolRefresh?.() }, t.poolRefresh)),
+    body,
+    p.poolMessage ? h("p", { className: "dshfs-hint" }, p.poolMessage) : null,
+    h("p", { className: "dshfs-hint" }, t.poolHint))
 }
 
 /**
@@ -258,5 +329,6 @@ export function proxySectionChildren(p: ProxyPanelProps): any[] {
       h("p", { className: "dshfs-hint" }, t.proxyBrowserHint)),
     tableBlock({ title: t.tableHttpTitle, hint: t.tableHttpHint, rows: httpRows }),
     tableBlock({ title: t.tableBrowserTitle, hint: t.tableBrowserHint, rows: browserRows }),
+    poolBlock(p),
   ]
 }

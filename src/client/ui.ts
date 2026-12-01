@@ -444,6 +444,25 @@ export async function bridgeTakeoverStatus() {
   return response.json();
 }
 
+// 实例池（段 5 · task 5.2b/5.5）：读池状态 / 把某槽升为有头。
+export async function bridgePoolStatus() {
+  const response = await fetch(`${BRIDGE_PREFIX}/pool-status`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  return response.json();
+}
+
+export async function bridgePoolHeaded(slotKey) {
+  const response = await fetch(`${BRIDGE_PREFIX}/pool-headed`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ slotKey }),
+  });
+  return response.json();
+}
+
 export async function bridgeCheckUpdate() {
   const response = await fetch(`${BRIDGE_PREFIX}/check-update`, {
     method: "POST",
@@ -909,6 +928,11 @@ export function UnionSearchCard(props) {
   const [browserProxy, setBrowserProxy] = react.useState("");
   const [engineEgress, setEngineEgress] = react.useState({});
   const [browserEgress, setBrowserEgress] = react.useState({});
+  // 实例池视图（rc.13）：`null` = 还没拿到；拿不到时是 { available:false, reason }
+  // 而不是空池——「服务没提供」必须与「池里没槽」画成两句话。
+  const [pool, setPool] = react.useState(null);
+  const [poolBusy, setPoolBusy] = react.useState("");
+  const [poolMsg, setPoolMsg] = react.useState("");
   const [searxngLang, setSearxngLang] = react.useState("auto");
   // SearXNG 实例三态(public/local/custom)+ 本地地址 + 自定义列表文本 + 探测结果
   const [searxngMode, setSearxngMode] = react.useState("public");
@@ -939,6 +963,16 @@ export function UnionSearchCard(props) {
   const [checkingUpdate, setCheckingUpdate] = react.useState(false);
   const [upgrading, setUpgrading] = react.useState(false);
   const [updateInfo, setUpdateInfo] = react.useState(null);
+
+  // 实例池刷新：与保存/加载解耦（池是运行态，不是配置），失败也要能画出原因。
+  const refreshPool = react.useCallback(async () => {
+    try {
+      const r = await bridgePoolStatus();
+      setPool(r && r.ok && r.value ? r.value : { available: false, slots: [], reason: (r && r.message) || "pool-status failed" });
+    } catch (e) {
+      setPool({ available: false, slots: [], reason: e && e.message ? e.message : String(e) });
+    }
+  }, []);
 
   const load = react.useCallback(async () => {
     try {
@@ -1065,7 +1099,8 @@ export function UnionSearchCard(props) {
 
   react.useEffect(() => {
     load();
-  }, [load]);
+    refreshPool();
+  }, [load, refreshPool]);
 
   const select = (value) => {
     setProvider(value);
@@ -1360,6 +1395,26 @@ export function UnionSearchCard(props) {
   if (state.status === "loading") return null;
   const ready = state.status === "ready";
   const t = tt(lang);
+
+  // 「打开浏览器窗口」：把某个槽从无头升为有头（同一个 profile，不丢登录态）。
+  // 失败不静默——面板要能说清是服务没提供、槽键非法，还是 Chrome 起不来。
+  const escalateSlot = async (slotKey) => {
+    setPoolBusy(slotKey);
+    setPoolMsg("");
+    try {
+      const r = await bridgePoolHeaded(slotKey);
+      if (r && r.ok) {
+        setPoolMsg((t as any).poolOpenDone);
+        await refreshPool();
+      } else {
+        setPoolMsg((t as any).poolOpenFailed + "：" + ((r && (r.message || r.code)) || "error"));
+      }
+    } catch (e) {
+      setPoolMsg((t as any).poolOpenFailed + "：" + (e && e.message ? e.message : String(e)));
+    } finally {
+      setPoolBusy("");
+    }
+  };
   const title = "Union Search";
   const description = t.description;
   const enabledEngineCount = ENGINES.filter((e) => e.id !== "auto" && e.id !== "multi" && !disabledEngines.includes(e.id)).length;
@@ -1694,6 +1749,11 @@ react_jsx_runtime.jsx(Section, { id: "proxy", title: (t as any).sec_proxy, defau
                   setFailed(false);
                   setSaveError("");
                 },
+                pool,
+                poolBusySlot: poolBusy,
+                poolMessage: poolMsg,
+                onPoolRefresh: () => { void refreshPool(); },
+                onPoolHeaded: (slotKey) => { void escalateSlot(slotKey); },
               }) }),
 react_jsx_runtime.jsx(Section, { id: "behavior", title: t.sec_behavior, defaultOpen: false, children: [
               react_jsx_runtime.jsx("div", {
