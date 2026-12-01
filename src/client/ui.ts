@@ -3,6 +3,7 @@
 import * as react from "react";
 import * as react_jsx_runtime from "react/jsx-runtime";
 import { mountStarRow } from "./star-row-copy";
+import { PROXY_COPY, proxySectionChildren } from "./proxy-panel";
 
 export const BRIDGE_PREFIX = "/api/dsh-union-search-settings";
 // rc.1: the settings namespace is the profile composition entry id (the
@@ -317,6 +318,11 @@ export const I18N = {
     applyDisable: "Apply disable",
   },
 };
+// 代理与浏览器面板的文案在 ./proxy-panel 里成对维护（zh/en 两份，key 集合由
+// test/proxy-panel-audit 守着）；这里一次性并入两个字典，tt() 取词路径不变。
+Object.assign(I18N.zh, PROXY_COPY.zh);
+Object.assign(I18N.en, PROXY_COPY.en);
+
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
 export const PLUGIN_VERSION = "0.9.28";
@@ -897,6 +903,12 @@ export function UnionSearchCard(props) {
   const [advanceFetchEnabled, setAdvanceFetchEnabled] = react.useState(true);
   const [advanceFetchAllowPrivate, setAdvanceFetchAllowPrivate] = react.useState(false);
   const [bridgeRestrictLoopback, setBridgeRestrictLoopback] = react.useState(false);
+  // 段 5（Phase 5）：两层出口 + 逐引擎出口表。四个状态各自成对（HTTP/浏览器 × 代理串/表），
+  // 合并不做——它们在宿主里是两个独立字段，合并只会让保存时写错字段。
+  const [httpsProxy, setHttpsProxy] = react.useState("");
+  const [browserProxy, setBrowserProxy] = react.useState("");
+  const [engineEgress, setEngineEgress] = react.useState({});
+  const [browserEgress, setBrowserEgress] = react.useState({});
   const [searxngLang, setSearxngLang] = react.useState("auto");
   // SearXNG 实例三态(public/local/custom)+ 本地地址 + 自定义列表文本 + 探测结果
   const [searxngMode, setSearxngMode] = react.useState("public");
@@ -984,6 +996,10 @@ export function UnionSearchCard(props) {
           setAdvanceFetchEnabled(v.advanceFetchEnabled !== false);
           setAdvanceFetchAllowPrivate(v.advanceFetchAllowPrivate === true);
           setBridgeRestrictLoopback(v.bridgeRestrictLoopback === true);
+          setHttpsProxy(typeof v.httpsProxy === "string" ? v.httpsProxy : "");
+          setBrowserProxy(typeof v.browserProxy === "string" ? v.browserProxy : "");
+          setEngineEgress(v.engineEgress && typeof v.engineEgress === "object" && !Array.isArray(v.engineEgress) ? { ...v.engineEgress } : {});
+          setBrowserEgress(v.browserEgress && typeof v.browserEgress === "object" && !Array.isArray(v.browserEgress) ? { ...v.browserEgress } : {});
           setSearxngLang(typeof v.searxngLanguage === "string" && v.searxngLanguage ? v.searxngLanguage : "auto");
           // secrets 字段标记哪些 key 已配置（值被脱敏，仅显示"已配置"）
           const configured: any = {};
@@ -1226,6 +1242,12 @@ export function UnionSearchCard(props) {
       ops.push({ op: "set", path: ["advanceFetchEnabled"], value: advanceFetchEnabled });
       ops.push({ op: "set", path: ["advanceFetchAllowPrivate"], value: advanceFetchAllowPrivate });
       ops.push({ op: "set", path: ["bridgeRestrictLoopback"], value: bridgeRestrictLoopback });
+      // 两层代理各自落字段（不互相覆盖）：httpsProxy 给本进程 fetch，browserProxy 给
+      // Chrome 的 --proxy-server。空串 = 直连，宿主侧一律 trim 后再校验。
+      ops.push({ op: "set", path: ["httpsProxy"], value: String(httpsProxy).trim() });
+      ops.push({ op: "set", path: ["browserProxy"], value: String(browserProxy).trim() });
+      ops.push({ op: "set", path: ["engineEgress"], value: engineEgress ?? {} });
+      ops.push({ op: "set", path: ["browserEgress"], value: browserEgress ?? {} });
       ops.push({ op: "set", path: ["searxngLanguage"], value: searxngLang });
       const result = await bridgeMutate({ ns: NS, ops });
       if (!result || !result.ok) {
@@ -1636,6 +1658,43 @@ react_jsx_runtime.jsx("div", {
                 ],
               }),
          ] }),
+react_jsx_runtime.jsx(Section, { id: "proxy", title: (t as any).sec_proxy, defaultOpen: true, children: proxySectionChildren({
+                t,
+                ready,
+                saving,
+                engineLabel: (id) => {
+                  const hit = ENGINES.find((engine) => engine.id === id);
+                  return hit ? hit.label : id;
+                },
+                httpsProxy,
+                browserProxy,
+                engineEgress,
+                browserEgress,
+                onChangeHttpsProxy: (value) => {
+                  setHttpsProxy(value);
+                  setDirty(true);
+                  setFailed(false);
+                  setSaveError("");
+                },
+                onChangeBrowserProxy: (value) => {
+                  setBrowserProxy(value);
+                  setDirty(true);
+                  setFailed(false);
+                  setSaveError("");
+                },
+                onChangeEngineEgress: (id, mode) => {
+                  setEngineEgress({ ...engineEgress, [id]: mode });
+                  setDirty(true);
+                  setFailed(false);
+                  setSaveError("");
+                },
+                onChangeBrowserEgress: (id, mode) => {
+                  setBrowserEgress({ ...browserEgress, [id]: mode });
+                  setDirty(true);
+                  setFailed(false);
+                  setSaveError("");
+                },
+              }) }),
 react_jsx_runtime.jsx(Section, { id: "behavior", title: t.sec_behavior, defaultOpen: false, children: [
               react_jsx_runtime.jsx("div", {
                 className: "dshfs-field",

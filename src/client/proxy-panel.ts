@@ -1,0 +1,262 @@
+/**
+ * src/client/proxy-panel.ts — 「代理与浏览器」面板的文案（zh/en 双份）与渲染。
+ *
+ * 为什么单独一个模块：ui.ts 是 2800 行的单卡文件，代理区块要分五个 rc 长出
+ * （i18n → 区块 → 实例池 → 硬闸 → 探测），塞进同一个 switch 式大对象里
+ * 只会让每次 diff 都落在同一片区域。这里自成一个面，ui.ts 只挂一个 <Section>。
+ *
+ * 两份文案的 key 集合必须**逐字一致**——`test/proxy-panel-audit.test.mjs` 用源码
+ * 比对守着这条（client bundle 是单文件产物，测试拿不到 I18N 的运行时导出；
+ * 源码即真相，产物是派生物）。
+ */
+
+import * as react from "react";
+
+/** 中文文案。 */
+const ZH: Record<string, string> = {
+    sec_proxy: "代理与浏览器",
+    proxyIntroHint: "两层出口是分开的：**HTTP 层**给本进程内的 fetch（改完立即生效）；**浏览器层**给 Chrome 进程的 --proxy-server（只在浏览器**冷启动**时生效）。合并成一格会让「改了为什么没生效」变成常客。",
+    proxyHttpLabel: "HTTP 层代理（fetch 出口，热生效）",
+    proxyHttpHint: "host:port 或 http://host:port；留空 = 直连。只对下表里标「代理」的引擎生效。",
+    proxyHttpPh: "例如 127.0.0.1:30987",
+    proxyBrowserLabel: "浏览器层代理（--proxy-server，冷启动生效）",
+    proxyBrowserHint: "host:port 或 http://host:port；留空 = 直连。**不支持带账号密码**（会明文进进程命令行，含 @ 的值会被拒绝并回落到直连）。改完要等该槽的浏览器重启才生效。",
+    proxyBrowserPh: "例如 127.0.0.1:30987",
+    tableHttpTitle: "HTTP 层出口表",
+    tableHttpHint: "只列出需要你决定的引擎：缺省表里走代理的、以及被硬闸锁死的。其余引擎缺省直连，此处不重复列。",
+    tableBrowserTitle: "浏览器层出口表",
+    tableBrowserHint: "浏览器档引擎按表决定出口，出口相同的引擎复用同一个 Chrome 实例（槽）。外网档恒为有头——无头下它们只回超时/挑战，人看不到窗口就过不去。",
+    colEngine: "引擎",
+    colEgress: "出口",
+    colTier: "窗口",
+    egressDirect: "直连",
+    egressProxy: "代理",
+    tierHeaded: "有头",
+    tierHeadless: "无头",
+    hardGate: "已硬闸直连",
+    hardGateHint: "国内引擎被硬闸锁死直连（走代理实测会 ECONNRESET），即使写 proxy 也不生效，所以这里不给你点。",
+    probeTitle: "探测代理出口",
+    probeHint: "同时从直连和代理各打一组可达性探针，看代理是否真的能出去。",
+    probeBtn: "探测",
+    probeBusy: "探测中…",
+    probeNotRun: "还没探测过。",
+    probeStateBoth: "直连与代理都通",
+    probeStateDirectOnly: "只有直连通（代理没出去）",
+    probeStateProxyOnly: "只有代理通（直连被墙）",
+    probeStateNone: "两边都不通",
+    probeNoProxyHint: "当前没配 HTTP 层代理，所以只测了直连。",
+    probeError: "探测失败",
+    probeDirectList: "直连可达",
+    probeProxyList: "代理可达",
+    poolTitle: "浏览器实例池",
+    poolHint: "按槽常驻：出口相同的引擎共用一个 Chrome。这里的行只在槽真的起过之后才出现。",
+    poolRefresh: "刷新",
+    poolRefreshing: "刷新中…",
+    poolEmpty: "还没有槽在跑（发起一次浏览器档搜索后就会出现）。",
+    poolUnavailable: "拿不到实例池：dsh-browser-cdp 未安装或版本低于 1.20.0。",
+    poolColKey: "槽",
+    poolColPid: "PID",
+    poolColPort: "端口",
+    poolColProxy: "代理",
+    poolColState: "状态",
+    poolStateHeaded: "有头",
+    poolStateHeadless: "无头",
+    poolStateStopped: "未运行",
+    poolStatePending: "启动中",
+    poolOpenWindow: "打开浏览器窗口",
+    poolOpenBusy: "正在升级为有头…",
+    poolOpenDone: "已升级为有头（同一个 profile）",
+    poolOpenFailed: "升级失败",
+    poolNoProxy: "（直连）",
+}
+
+/** 英文文案。 */
+const EN: Record<string, string> = {
+    sec_proxy: "Proxy & browser",
+    proxyIntroHint: "Two egress layers, deliberately separate: the **HTTP layer** feeds this process's fetch (hot, applies immediately); the **browser layer** becomes the Chrome process's --proxy-server (only applies on a **cold start** of that browser). Merging them into one field is how \"I changed it, why did nothing happen?\" becomes routine.",
+    proxyHttpLabel: "HTTP-layer proxy (fetch egress, hot)",
+    proxyHttpHint: "host:port or http://host:port; empty = direct. Only engines marked \"proxy\" in the table below are affected.",
+    proxyHttpPh: "e.g. 127.0.0.1:30987",
+    proxyBrowserLabel: "Browser-layer proxy (--proxy-server, cold start)",
+    proxyBrowserHint: "host:port or http://host:port; empty = direct. **Credentials are not supported** (they would land in the process command line in clear text; values containing @ are rejected and fall back to direct). Takes effect after that slot's browser restarts.",
+    proxyBrowserPh: "e.g. 127.0.0.1:30987",
+    tableHttpTitle: "HTTP-layer egress",
+    tableHttpHint: "Only the engines you can actually decide about are listed: those defaulting to proxy, plus the hard-gated ones. Every other engine defaults to direct and is not repeated here.",
+    tableBrowserTitle: "Browser-layer egress",
+    tableBrowserHint: "Browser-tier engines take their egress from this table; engines sharing an egress share one Chrome instance (slot). Offshore engines are always headed — headless they only return timeouts/challenges, and nobody can clear a captcha in a window they cannot see.",
+    colEngine: "Engine",
+    colEgress: "Egress",
+    colTier: "Window",
+    egressDirect: "direct",
+    egressProxy: "proxy",
+    tierHeaded: "headed",
+    tierHeadless: "headless",
+    hardGate: "hard-wired direct",
+    hardGateHint: "Domestic engines are hard-wired to direct (proxying them measurably gives ECONNRESET); writing \"proxy\" has no effect, so there is nothing to click here.",
+    probeTitle: "Probe proxy egress",
+    probeHint: "Hits one set of reachability endpoints over direct and over the proxy, to show whether the proxy actually gets out.",
+    probeBtn: "Probe",
+    probeBusy: "Probing…",
+    probeNotRun: "Not probed yet.",
+    probeStateBoth: "Both direct and proxy work",
+    probeStateDirectOnly: "Only direct works (the proxy does not get out)",
+    probeStateProxyOnly: "Only the proxy works (direct is blocked)",
+    probeStateNone: "Neither works",
+    probeNoProxyHint: "No HTTP-layer proxy configured, so only direct was probed.",
+    probeError: "Probe failed",
+    probeDirectList: "Reachable direct",
+    probeProxyList: "Reachable via proxy",
+    poolTitle: "Browser instance pool",
+    poolHint: "Slots are long-lived: engines sharing an egress share one Chrome. Rows appear only after a slot has actually started.",
+    poolRefresh: "Refresh",
+    poolRefreshing: "Refreshing…",
+    poolEmpty: "No slot is running yet (start a browser-tier search and rows appear).",
+    poolUnavailable: "Pool unavailable: dsh-browser-cdp is not installed or is older than 1.20.0.",
+    poolColKey: "Slot",
+    poolColPid: "PID",
+    poolColPort: "Port",
+    poolColProxy: "Proxy",
+    poolColState: "State",
+    poolStateHeaded: "headed",
+    poolStateHeadless: "headless",
+    poolStateStopped: "stopped",
+    poolStatePending: "starting",
+    poolOpenWindow: "Open browser window",
+    poolOpenBusy: "Escalating to headed…",
+    poolOpenDone: "Escalated to headed (same profile)",
+    poolOpenFailed: "Escalation failed",
+    poolNoProxy: "(direct)",
+}
+
+/** 面板文案入口：`ui.ts` 启动时 `Object.assign` 进 I18N.zh / I18N.en。 */
+export const PROXY_COPY = { zh: ZH, en: EN }
+// ── 出口表清单（与宿主常量逐字一致；`test/proxy-panel-audit.test.mjs` 对拍）─────
+//
+// 为什么在 client 侧复制一份：client 半是独立的 web bundle，直接 import
+// `../engines/common` 会把宿主侧面（含 node 依赖）拖进浏览器产物。复制的代价是
+// 漂移风险，所以用测试把「两边逐字相等」钉死——rc.10 复审的教训就是幽灵 id
+// （表里有 brave_browser，注册表里没有）在生产 UI 上表现为「点了就报 unknown-engine」。
+
+/** HTTP 层硬闸：国内引擎被锁死直连（与 `NEVER_PROXY_ENGINES` 一致）。 */
+export const EGRESS_HTTP_HARD_GATE: string[] = ["baidu", "so360", "so360-baike", "so360-image", "so360-news"]
+
+/** HTTP 层缺省走代理的引擎（与 `DEFAULT_EGRESS` 的 proxy 项一致）。 */
+export const EGRESS_HTTP_DEFAULT_PROXY: string[] = ["ddg", "ddg-lite"]
+
+/** 浏览器层硬闸（与 `NEVER_PROXY_BROWSER_ENGINES` 一致）。 */
+export const EGRESS_BROWSER_HARD_GATE: string[] = ["baidu_browser", "so360_browser", "sogou_browser"]
+
+/** 浏览器层缺省走代理的引擎（与 `DEFAULT_BROWSER_EGRESS` 的 proxy 项一致）；它们同时是外网档 = 恒有头。 */
+export const EGRESS_BROWSER_DEFAULT_PROXY: string[] = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser"]
+
+const h = react.createElement
+
+const ROW_STYLE = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", padding: "5px 0", borderBottom: "1px solid var(--dsw-alias-border-l3, rgba(127,127,127,.18))" }
+const NAME_STYLE = { fontSize: "13px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
+const NOTE_STYLE = { fontSize: "11px", color: "var(--dsw-alias-label-tertiary, rgba(127,127,127,.8))", flex: "0 0 auto" }
+
+function textInput(props: { value: string; placeholder: string; disabled: boolean; onChange: (v: string) => void }) {
+  return h("input", {
+    type: "text",
+    value: props.value,
+    placeholder: props.placeholder,
+    disabled: props.disabled,
+    spellCheck: false,
+    style: { width: "100%", boxSizing: "border-box" },
+    onChange: (e: any) => props.onChange(e.target.value),
+  })
+}
+
+function egressSelect(props: { t: any; value: string; disabled: boolean; onChange: (mode: string) => void }) {
+  return h("select", {
+    className: "dshfs-select",
+    value: props.value,
+    disabled: props.disabled,
+    style: { maxWidth: "120px" },
+    onChange: (e: any) => props.onChange(e.target.value),
+  },
+    h("option", { value: "direct", key: "direct" }, props.t.egressDirect),
+    h("option", { value: "proxy", key: "proxy" }, props.t.egressProxy))
+}
+
+/** 一行：引擎名 +（可选）窗口档位注 + 出口选择。硬闸行不给点，只说明为什么。 */
+function egressRow(props: { key?: string; t: any; name: string; value: string; note?: string; hardGate: boolean; disabled: boolean; onChange: (mode: string) => void }) {
+  const tailNodes = props.hardGate
+    ? h("span", { style: NOTE_STYLE, key: "gate" }, props.t.hardGate)
+    : h("span", { style: { display: "flex", alignItems: "center", gap: "8px" }, key: "ctl" },
+        props.note ? h("span", { style: NOTE_STYLE, key: "note" }, props.note) : null,
+        egressSelect({ t: props.t, value: props.value, disabled: props.disabled, onChange: props.onChange }))
+  return h("div", { style: ROW_STYLE, key: props.key ?? props.name }, h("span", { style: NAME_STYLE }, props.name), tailNodes)
+}
+
+function tableBlock(props: { title: string; hint: string; rows: any[] }) {
+  return h("div", { className: "dshfs-field" },
+    h("div", { className: "dshfs-label" }, props.title),
+    h("div", { style: { display: "flex", flexDirection: "column" } }, props.rows),
+    h("p", { className: "dshfs-hint" }, props.hint))
+}
+
+function effectiveMode(explicit: Record<string, string> | undefined, id: string, defaultProxy: string[]): string {
+  const raw = explicit && typeof explicit === "object" ? explicit[id] : undefined
+  const picked = raw === undefined ? (defaultProxy.includes(id) ? "proxy" : "direct") : String(raw).trim().toLowerCase()
+  return picked === "proxy" ? "proxy" : "direct"
+}
+
+export interface ProxyPanelProps {
+  t: any
+  ready: boolean
+  saving: boolean
+  engineLabel: (id: string) => string
+  httpsProxy: string
+  browserProxy: string
+  engineEgress: Record<string, string>
+  browserEgress: Record<string, string>
+  onChangeHttpsProxy: (value: string) => void
+  onChangeBrowserProxy: (value: string) => void
+  onChangeEngineEgress: (id: string, mode: string) => void
+  onChangeBrowserEgress: (id: string, mode: string) => void
+}
+
+/**
+ * 「代理与浏览器」区块的 children。
+ *
+ * 两层出口**永远分两块展示**：HTTP 层热生效、浏览器层冷启动生效。合并成一个输入框
+ * 是本计划从头到尾在防的那个错——用户改完浏览器层代理，下一次搜索却还是老出口，
+ * 因为 `--proxy-server` 是进程级参数，只在该槽冷启动时读一次。
+ */
+export function proxySectionChildren(p: ProxyPanelProps): any[] {
+  const t = p.t
+  const disabled = p.ready !== true || p.saving === true
+  const httpRows = EGRESS_HTTP_DEFAULT_PROXY.map((id) => egressRow({
+    key: "http-" + id,
+    t,
+    name: p.engineLabel(id),
+    value: effectiveMode(p.engineEgress, id, EGRESS_HTTP_DEFAULT_PROXY),
+    hardGate: false,
+    disabled,
+    onChange: (mode) => p.onChangeEngineEgress(id, mode),
+  }))
+  const browserRows = EGRESS_BROWSER_DEFAULT_PROXY.map((id) => egressRow({
+    key: "browser-" + id,
+    t,
+    name: p.engineLabel(id),
+    value: effectiveMode(p.browserEgress, id, EGRESS_BROWSER_DEFAULT_PROXY),
+    note: t.tierHeaded,
+    hardGate: false,
+    disabled,
+    onChange: (mode) => p.onChangeBrowserEgress(id, mode),
+  }))
+  return [
+    h("p", { className: "dshfs-hint", key: "intro" }, t.proxyIntroHint),
+    h("div", { className: "dshfs-field", key: "http-input" },
+      h("div", { className: "dshfs-label" }, t.proxyHttpLabel),
+      textInput({ value: p.httpsProxy, placeholder: t.proxyHttpPh, disabled, onChange: p.onChangeHttpsProxy }),
+      h("p", { className: "dshfs-hint" }, t.proxyHttpHint)),
+    h("div", { className: "dshfs-field", key: "browser-input" },
+      h("div", { className: "dshfs-label" }, t.proxyBrowserLabel),
+      textInput({ value: p.browserProxy, placeholder: t.proxyBrowserPh, disabled, onChange: p.onChangeBrowserProxy }),
+      h("p", { className: "dshfs-hint" }, t.proxyBrowserHint)),
+    tableBlock({ title: t.tableHttpTitle, hint: t.tableHttpHint, rows: httpRows }),
+    tableBlock({ title: t.tableBrowserTitle, hint: t.tableBrowserHint, rows: browserRows }),
+  ]
+}

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.23.0-rc.12 (2026-12-01)
+
+**Phase 5 开面板：代理与浏览器区块（task_5.1 i18n + task_5.2 渲染，合并一个 rc）。**
+
+计划把 5.1（文案）与 5.2（渲染）拆成两个 rc，但 5.1 单独落地时用户看不到任何变化
+（文案是渲染的原料）。按「能编译 + 能测 + **行为可验证**」的里程碑原则，两者合成一个 rc：
+一次就能在设置页里看到完整的代理区块。
+
+结构上文案与渲染都放进新模块 `src/client/proxy-panel.ts`（54 条 × 2 语言 + 区块组件），
+ui.ts 只加四行状态、四行 load、四行 save ops 和一个 `<Section>`。为什么要拆文件：
+`I18N` 是单个巨型字面量、设置卡是 2800 行同构大对象，五个 rc 反复改同一片区域只会让
+diff 一直撞在同一段。
+
+区块内容：
+- **HTTP 层代理**（`httpsProxy`，本进程 fetch 出口，热生效）与 **浏览器层代理**
+  （`browserProxy` → Chrome `--proxy-server`，**冷启动生效**）分成两个输入框，
+  各自带「为什么不是同一个」的说明。这两层合并是本计划从头防到脚的错。
+- **两张 egress 表**：HTTP 层只列缺省走代理的 `ddg`/`ddg-lite`（其余引擎缺省直连，
+  不重复罗列），浏览器层列外网四家（brave/ecosia/mojeek/yandex，恒有头）。逐行
+  `直连/代理` 下拉，写回 `engineEgress`/`browserEgress`。
+
+**幽灵 id 回归闸**：client 半不能 import `../engines/common`（会把 node 侧拖进 web bundle），
+所以四张清单在 proxy-panel.ts 里复制一份，由 `test/proxy-panel-audit.test.mjs` 与
+`lib/index.js` 的 `NEVER_PROXY_ENGINES` / `NEVER_PROXY_BROWSER_ENGINES` /
+`OFFSHORE_BROWSER_ENGINES` / `DEFAULT_EGRESS` / `DEFAULT_BROWSER_EGRESS` 逐字对拍。
+rc.10 复审抓到的正是这类事故：表里写着一个注册表里不存在的引擎，UI 上表现为「点了就报」。
+
+验证：`npx tsdown` + `tsc -p tsconfig.client.json --noEmit` 干净；
+`node --test test/proxy-panel-audit.test.mjs` 3/3 过（中英 key 集合一致 / 区块标题与
+四态 key 在位 / 四张清单与宿主常量逐字相等）。
+
 ## 0.23.0-rc.11 (2026-12-01)
 
 **Brave 转正 —— 真链无法从 HTML 拿，但让浏览器自己走一趟就能拿（`resolveLinks` 通道）。**
@@ -843,354 +874,3 @@ LAN / 反代请求仍全部 `403 loopback requests only`。两处叠加：
   所以 `ctx.get("connection")` 必然抛错，被 try/catch 吞掉后 `requestRejection` 分支成了死代码，
   探测恒判 `none` → 强制回环。改用 **`ctx.reflect.get(name)`**（cordis 明确的「不需要 inject 声明」
   读取口，`@deepseek-ai/cordis/lib/types/reflect.d.ts`），取不到再退回 `get`。
-- **apply 期探测过早**。apply 时 `connection` 往往还没 provide，一次探测被 WeakMap 永久缓存。
-  闸门改为：非 `authorize` 代次**每请求解析一次拒绝器**，解析到即按宿主闸处理（自愈路径）。
-
-另：`hostAdmission === 'none'` 的 warn 从 apply 期挪到**首个无宿主闸的请求**
-（`createBridgeGate.onLoopbackFallback`），不再误报可用宿主「无鉴权能力」。
-
-四形态真机实测（dsh 0.2.1-rc.5，隔离 profile `us-verify`，真浏览器会话 cookie）：
-
-| 形态 | 期望 | 0.19.0 | 0.19.1 |
-|---|---|---|---|
-| 直连回环 + 开关关 | 200 | 200 | 200 |
-| 直连回环 + 开关开 | 200 | 200 | 200 |
-| **LAN IP + 开关关** | **200** | **403** | **200** |
-| LAN IP + 开关开 | 403 | 403 | 403 |
-
-附带实测：无 cookie 时宿主先拒 401（不裸奔）；mutate 改开关**下一发即生效**（热生效，不重注册路由）；
-开关落盘 `cordis.patch.yml`；`describe` 返回体携带 `bridgeRestrictLoopback` 且默认 `false`。
-
-门禁：build ✓ / typecheck 0 错 ✓ / test 180 ✓（未新增测试文件，导出面仍 **122**）。
-
-## 0.19.0 (2026-11-29)
-
-**设置桥准入改为「宿主鉴权优先，回环可选加固」——反代部署下 12 条设置桥路由不再必然 403。**
-
-- 0.18.0（rc.1…rc.3）：新增 `src/fence.ts` 闸门内核。三代宿主按**能力**探测而非版本号
-  （`engines.dsh` 横跨两代）：
-  - 0.2.3-alpha.1+ → `webserver/authorize` 瀑布存在（`ctx.bail(...) !== undefined` 即证据，deny 也算）；
-    route 声明 `auth: 'required'`，准入由宿主执行。
-  - 0.1.2-rc.1 … 0.2.2-rc.5 → `connection.requestRejection`（返回 401/403/undefined），路由内先判；
-    抛错一律 fail closed 403。
-  - 0.1.0-rc.7 / 0.1.1 → 两代机制皆无 → **强制回环**（行为与 0.17.0 逐字相同），并 warn 一次。
-  探测在 apply 期只跑一次（WeakMap 按 ctx 缓存），不随请求重复。
-- 0.19.0（rc.1…rc.4）：新增设置项 `bridgeRestrictLoopback`（默认 `false`，volatile 热生效）+
-  设置页 checkbox + zh/en 文案。开关只控制「是否**额外**加回环」，不控制「是否有闸」；
-  每请求读 `current()`，勾选/取消即时生效，不重注册路由。
-- 不变面：122 具名导出逐名（新逻辑全部不导出）、`lib/` 三文件契约、client bundle 的
-  id/apply/inject、`cordis.patch.yml` 的 `web-search-free` 锚、`locale/*.json` 结构、`bin/restore.js`。
-- 测试 162 → 179（+ `test/fence.test.mjs` 17 例：五态 × {回环, 非回环}、无宿主能力强制回环+单次 warn、
-  rejection 401 原样回传、connection 运行期摘除 fail closed、抛错 fail closed、12 条路由逐路对拍、
-  探测只跑一次）。门禁链 build → typecheck → test → `git diff --exit-code -- lib` 全绿。
-
-## 0.17.0 (2026-11-28)
-
-**TypeScript 源码化（rc.1…rc.9 九片阶梯，对外发布面零变化）**——本仓历史上第一次有 src/：
-
-- rc.1 骨架入场 + 导出面门禁（122 逐名）；rc.2 mcp_adapter TS 化；rc.3 通用层 util/{text,http,relevance,time}；
-  rc.4 免费引擎族 + 引擎共用面；rc.5 keyed REST 全家 + 知乎 MCP；rc.6 模型内置引擎 + 路由/计费去重；
-  rc.7 装配面（takeover/update/advance/fetch-provider/settings/guidance）+ src 全量 .ts 化（去 allowJs）；
-  rc.8 client 反抽取 src/client/{css,ui,index} 入构建（选择器 79/79 等价）；rc.9 bin/restore.js 与
-  tools/server.mjs 源码迁 src/cli/（构建逐名输出回原路径）。
-- 不变面：package.json main/exports/files 字面未动；`lib/` 三文件产物 + `bin/restore.js` 可执行契约；
-  122 导出逐名；ModuleLoader id / apply+inject / cordis.patch.yml `web-search-free` 锚；pack 清单 17 文件。
-- 测试 158→162（+导出面 1、+client 冒烟 3）；门禁链 build → typecheck → test → lib 对拍（ci + release 同步）。
-- 过渡期偏离（详见各 rc 条目与 .agents/plans/union-search-ts-rewrite/findings.md）：构建器 tsc→tsdown；
-  strict 四分量（noImplicitAny/strictNullChecks/noImplicitThis/useUnknownInCatchVariables）显式关闭，
-  新增标注 66 处 any 断链；真机装机冒烟（web_search/advanced_search/advance_fetch/设置页/
-  `/union-search-engine`）待执行。
-
-## 0.17.0-rc.9 (2026-11-28)
-
-- **CLI 脚本源码化（行为零变化）**：`bin/restore.js` → `src/cli/restore.ts`、`tools/server.mjs` →
-  `src/cli/server.ts`，tsdown 新增两 config 逐名输出回 `bin/restore.js` / `tools/server.mjs`
-  （路径契约不变，`files` 不含 tools 故发布面无变化）。
-- 验证：162/162 测试绿（restore/restore-auto 走产物 bin/restore.js），typecheck 0 错误，
-  `node bin/restore.js --dry` 实跑正常，`pnpm pack --dry-run` 清单 17 文件与 0.16.0 基线逐名相等。
-
-## 0.17.0-rc.8 (2026-11-28)
-
-- **client 半反抽取纳入构建（行为零变化）**：`lib/client.js`（原手写 bundle）逐字拆为
-  `src/client/css.ts`（卡片 CSS 数组+注入副作用）、`src/client/ui.ts`（常量/I18N/bridge rpc/
-  guide 区/UnionSearchCard+7 抽屉，保持 react_jsx_runtime.jsx 调用形态不做 JSX 重写）、
-  `src/client/index.ts`（inject/apply 装配）。tsdown 新增 client config（cjs/browser，
-  `window.__ModuleLoader__.load` banner/footer，external react/react-dom/jsx-runtime），
-  build 现产全部三文件；新增 tsconfig.client.json，typecheck 覆盖双半。
-  - 等价验收：新旧 bundle `.dshfs-*/.sg*` 选择器集合 79/79 完全一致（`tools/extract-client-css.mjs`
-    可复跑），注册 id `dsh-union-search` 不变，导出面仍只有 apply/inject。
-  - 新增 `test/client-smoke.test.mjs`（3 用例：ModuleLoader id 自校 / exports 形状 /
-    通用 ctx stub 下 apply 可执行且卡片 CSS 注入生效）。
-  - 真机设置页浏览器冒烟（抽屉开合/持久化）留待装机验收（tasks.md 附录）。
-- 验证：162/162 测试绿（159+3），typecheck（host+client）0 错误，产物仍 lib/ 三文件。
-
-## 0.17.0-rc.7 (2026-11-28)
-
-- **装配面收口 + src 全量 TS 化（行为零变化）**：
-  - 新增 `src/provider-takeover.ts`（classifyPin/computeTakeoverState/rollbackPinnedFields）、
-    `src/provider-update.ts`（verifyInstalledVersion/detectInstallMode/compareVersions/fetchLatestVersion）、
-    `src/advance.ts`（advance_fetch 全套：宿主 twin turndown/CSS 抽取/SSRF 门/cookie 表）、
-    `src/fetch-provider.ts`（providerTextFrom/browserUpgradeNeeded/browserTierFetch/shapeFetchResult）、
-    `src/settings.ts`（Config schemastery 声明 + 旧 `free-search:` settings.yaml 迁移 + resolveConfig）、
-    `src/guidance.ts`（HELP_TOPICS/TOOL_TOPICS/firstTouchGuidance）。
-  - `src/` 下所有过渡期 `.js` 全量重命名为 `.ts`（共 36 个文件），tsconfig **去除 allowJs**；
-    tsdown 入口改指 `src/index.ts`，产物仍逐名写回 `lib/index.js`（三文件契约不变）。
-  - 过渡期类型闸机偏离（记录于 tsconfig 注释与 findings）：`strict: true` 名义保留，但显式关闭
-    `noImplicitAny`/`strictNullChecks`/`noImplicitThis`/`useUnknownInCatchVariables` 四个分量；
-    新增标注面 = 64 处 `: any` + 2 处 `as any`（均为声明位断链，零运行时变化），后续收紧计划见 findings。
-  - `assertFetchTargetAllowed` 改为 advance.ts 导出 + index `export { … }` 再导出，122 项逐名等价不变。
-- 验证：159/159 测试绿，typecheck 0 错误，产物仍 lib/ 三文件，导出 122 逐名相等；index 3682→~2671 行。
-
-## 0.17.0-rc.6 (2026-11-28)
-
-- **模型内置引擎 + 路由/回退策略抽到 `src/engines/`（逐字搬移，过渡期 JS，行为零变化）**：
-  - `src/engines/route.js`：`FREE_ENGINES`/`ALL_ENGINES`/`EXPLICIT_ONLY_ENGINES`、失败分类与冷却全套
-    （`classifyFailure`/`engineCooldowns`/`applyFailureCooldown`/`FAILURE_CLASS_LABELS`…，issue #36 语义）、
-    `TIME_ENGINES`/`SEARCH_MODES`/`DEFAULT_FALLBACK_ORDER`、`normalizeDisabledEngines`/
-    `effectiveDisabledEngines`/`normalizeFallbackOrder`/`hasCustomFallbackOrder`/`enabledEngines`/
-    `routeEngines`、同计费去重 `SAME_BILLING_FAMILY`/`dedupeSameBilling`（上游 #167）；
-  - `src/engines/model/{grok,openai,gemini,claude}.js`：四个模型内置联网引擎，「只在显式选择时
-    运行」门槛不变。
-  - index 4080→3682 行；产物仍 lib/ 三文件，导出 122 逐名相等。
-- 验证：159/159 测试绿（tool-face/egress/relevance 覆盖路由与模型门槛），typecheck 过。
-
-## 0.17.0-rc.5 (2026-11-28)
-
-- **Keyed REST + 知乎 MCP 引擎抽到 `src/engines/keyed/*` + `src/engines/mcp.js`（逐字搬移，过渡期 JS，行为零变化）**：
-  exa/tavily/firecrawl/parallel（MCP 会话缓存改模块私有态）/keenable/perplexity/deepseek-official/
-  serpbase（SERPBASE_LOCALE 供 serply 复用）/serply/youcom/baidu/kimi/deepseek-tools/aliyun/domestic
-  （智谱+Bocha+Metaso+REL_TO_ONE）/doubao；知乎全局/站内 MCP 引擎独立 `mcp.js`（继续走 mcp_adapter，
-  未换 fetch）。`snippetCap`/`SNIPPET_MAX_BY_ENGINE` 共用面并入 `src/engines/common.js`。
-  import 头由各区段实际引用自动校验生成；index 5422→4080 行。
-- 验证：159/159 测试绿（deepseek-tools/notes-channel/credentials/egress 覆盖搬迁面），typecheck 过，
-  导出 122 逐名相等（见提交对拍），产物仍 lib/ 三文件。
-
-## 0.17.0-rc.4 (2026-11-28)
-
-- **免费引擎族抽到 `src/engines/`（逐字搬移，过渡期 JS，行为零变化）**：
-  - `src/engines/common.js`：端点常量全集（DDG/BING/TAVILY/…/GROK）、UA/语言档案
-    （USER_AGENT/ACCEPT_LANG/LANG_PROFILES/MARKET_TO_LANG）、`uniqueSources`/`fetchHtml`/`fetchHtmlWithRetry`；
-  - `src/engines/free/ddg.js`（html/lite）、`bing.js`、`searxng.js`（三态实例源+双发综合+语言策略全套）、
-    `keyless.js`（AnySearch + Exa MCP）、`platform.js`（8 平台）、`video.js`（Bing/DDG Videos/YouTube/Vimeo）；
-  - `ignoredAnysearchKey` 改为 keyless 模块私有态 + `resetIgnoredAnysearchKey()` setter（bridge 两处直接赋值同步改造，
-    语义不变：保存 key/写入新 key 解除本进程忽略）。
-  - 本片区段本体未改一行（仅声明加 export）；index 6409→5422 行，产物仍 lib/ 三文件，导出 122 逐名相等。
-- 验证：159/159 测试绿（egress/relevance/browser-tier/alpn/md/fetch-provider 覆盖搬迁面），typecheck 过。
-
-## 0.17.0-rc.3 (2026-11-28)
-
-- **通用层抽到 `src/util/*`（纯搬移 + 类型化，行为零变化）**：
-  - `src/util/text.ts`：`decodeEntities`/`cutSafe`/`fromCodePointSafe`/`cleanSnippet`（含 SNIPPET_NOISE）/
-    `stripTags`/`stripBoundaryTags`/`wrapUntrustedBlock`（含 UNTRUSTED_BOUNDARY_*）/`extractDdgUrl`；
-  - `src/util/http.ts`：`alpnHttpsAgent`/`httpsLikeFetch`/`httpsFetchText`/`decodeResponseBody`/`hostInAllowlist`
-    （网络栈仍 node:https+ALPN，未换 fetch）；
-  - `src/util/relevance.ts`：`queryOverlapTokens`/`looksRelevant`/`guardRelevance`（三条件判据逐字保留）；
-  - `src/util/time.ts`：`TIME_RANGES`/`DAYS_BY_RANGE`/`KEENABLE_REL`/`SEARXNG_TIME`/
-    `isoDaysAgo`/`parseTimeRange`/`approximateTimeRange`。
-  - `src/index.js` 改为导入并维持原 `export {}` 清单逐名等价；新增 `any` 0 个（仅两处窄断言）。
-  - tsconfig 切 `module ESNext / moduleResolution bundler`（typecheck-only，产物由 tsdown bundle）。
-- 验证：159/159 测试绿（egress/relevance/fetch-provider/browser-tier/alpn/md 均覆盖搬迁面），
-  导出 122 逐名不变，index 源 6696→6409 行，产物仍 `lib/` 三文件。
-
-## 0.17.0-rc.2 (2026-11-28)
-
-- **`src/mcp_adapter.js` → `src/mcp_adapter.ts`（纯类型化，行为零变化）**：JSON/SSE 双解析、
-  `envelope.error` vs `result.isError` 判别、401/403/超时/中断六类错误消息逐字保留（grep 8 处命中）；
-  新增 `McpEnvelope`/`McpCallToolResult`/`McpCallOptions` 接口，零新增 `any`；零运行时依赖不变
-  （仅 node:https/node:http，未顺手换 fetch）。tsdown 入口改指 `.ts`。
-- 验证：159/159 测试绿（deepseek-tools/notes-channel 的 MCP 路径覆盖），导出三名不变，
-  typecheck（strict）通过。
-
-## 0.17.0-rc.1 (2026-11-28)
-
-- **源码入场，`lib/` 降级为产物（纯重构，行为零变化）**：`lib/index.js`、`lib/mcp_adapter.js`
-  原样迁入 `src/`（过渡期仍为 JS），新增 `tsconfig.host.json`（typecheck-only）与
-  `tsdown.config.ts`（host 半双入口 bundle，产物仍逐名写回 `lib/index.js` / `lib/mcp_adapter.js`）。
-  `lib/client.js` 本片不纳入构建（rc.8 反抽取）。
-  - 构建器选型偏离原计划（tsc 镜像 emit）：`files` 逐名锁定三个 lib 文件且 release workflow
-    不跑 build，tsc 按域拆分后会在 `lib/` 产出新文件导致漏发；改用与兄弟仓同构的 tsdown 单文件
-    bundle，`./mcp_adapter.js` 显式 external。
-  - 新增 `build` / `build:host` / `typecheck` / `pretest` 脚本；`main`/`exports`/`files` 字面未动。
-  - 新增导出面门禁 `test/export-surface.test.mjs`（基线 122 项 = 121 项 `export {}` 清单 +
-    1 个内联 `export async function assertFetchTargetAllowed`，逐名相等）。
-  - CI/release 门禁链扩为 build → typecheck → test → `git diff --exit-code -- lib` 产物对拍
-    （`_tools/release-matrix.json` 已同步并重渲染 release.yml）。
-  - 验证：159/159 测试绿（基线 158 + 导出面 1），两次构建产物 sha256 相同，导出名单与
-    0.16.0 逐名一致，`pnpm pack --dry-run` 清单不变。
-
-## 0.16.0 (2026-11-27)
-
-- **接管残留自动回收（上游 #159）**：根因是 rc.2+ 唯一接管通道 `settings.mutate` 会把
-  `web.searchProvider`/`fetchProvider` 钉选落盘到 `cordis.patch.yml`，插件停用/崩溃后该持久值悬空成
-  `CONFIGURED_MISSING`。本次采用 **dispose 钩子 + 启动自检双保险**（宿主 0.2.3-alpha.2 探测证实无
-  非持久化 pin 通道，故在「写」的两端补救）。
-  - **停用自动回滚**：接管写入成功时登记 `ctx.effect` disposer，dispose 时只 `unset` 本插件自己写过的
-    字段（回滚前比对当前值 === 写入值）；已被用户改成第三方 id / 已是宿主出厂 id / 字段已不存在 →
-    只记日志不动。主路径 `settings.mutate` 的 unset（宿主 config-editor 会把空 config 的钉选行整行
-    清掉），抛错回落 `bin/restore.js` 文本状态机；回滚失败打 WARN 不中断 dispose。
-  - **启动自检**：接管前读当前钉选，`classifyPin` 五分类（absent/ours/shipped/our-legacy/foreign）；
-    `our-legacy`（旧 id 名单，如 `web-search-free`）命中即安全清除；`foreign` 能解析到已注册 provider
-    → 静默不动，解析不到 → ERROR 日志给修复命令但不自删。正常态零日志。
-  - **新配置 `autoRestoreOnDispose`**（boolean，默认 true，volatile 热生效）：关掉则跳过 dispose 登记与
-    自检清除，仅保留检测与 WARN。设置页「屏蔽系统自带搜索」抽屉新增开关 + 接管状态行（正常/悬空残留/
-    外部占用三态，走同一对 zh/en 文案）；bridge 新增 `/takeover-status`。
-  - **诚实边界**：卸载（`pnpm remove` 后插件代码不存在）任何钩子都无法执行，README 与日志均明写
-    需手跑 `bin/restore.js --apply`，不夸大。抽出模块级 `rollbackPinnedFields`/`classifyPin`/
-    `computeTakeoverState` 纯函数并导出。
-- 新增 `test/restore-auto.test.mjs` 11 用例（已加进 `test` 脚本）；全量 158/158 pass（基线 147）；
-  `test/restore.test.mjs` 零改动全绿。`fetchTakeover` 三态 / `blockSystemSearch` / V1 `deepseek-tools`
-  / `bin/restore.js` 命令行行为均不变。
-
-## 0.15.0 (2026-11-27)
-
-- **新引擎 `deepseek-tools`**：直连 `POST /v1/tools/search`，无模型参与；同 query 实测 ~0.3s，
-  对比 `deepseek-official`（走 /anthropic/v1/messages 模型轮次）约 5-6s，快 ~20×。
-  复用现有 `deepseekApiKey` / `DEEPSEEK_API_KEY`，不新增凭据；默认加入回退链且排在
-  `deepseek-official` 之前。协议层照 `searchKimi` 骨架（AbortController + 35s 内置超时 +
-  组合外部 signal + `redirect:"error"`）；错误分类三档（401/403 key 无效 / 非 2xx 带 status+detail /
-  网络异常包装）；`max_results` 钳制 1-20。
-- **透传 `rerank_score`→`score`、`authority`→`authority`**：服务端已算好，缺失时不写入该键（不造假值）；
-  `summary` 与 `snippet` 两字段名都兼容；multi 合并结果同样保留分数字段。
-- **端点可配 `deepseekToolsBaseUrl`**（volatile 热生效）：自建网关场景；完整端点 URL 与 base 两种填法
-  都吃（后缀嗅探），空/非法回落官方默认端点；设置页 API Key 抽屉新增输入框（zh/en 双语）。
-- **multi 模式同计费上游去重（处理上游 #167）**：`deepseek-tools` 与 `deepseek-official` 归为同一
-  计费族，同时点名只发先点名的一路，被跳过项列在结果 note 的 `dedupedSameBilling`；README zh/en 同步。
-- 新增 `test/deepseek-tools.test.mjs` 12 用例（已加进 `test` 脚本）；全量 147/147 pass（基线 135）。
-- `deepseek-official` / `kimi` 行为零变化；`blockSystemSearch` 仍只剔除出厂两 id，不误伤 `deepseek-tools`。
-
-## 0.14.0 (2026-11-27)
-
-- **设置页按种类抽屉化**（主题线 `0.14.0-rc.1`/`rc.2`）：设置页重组为 7 个可折叠 Section 抽屉，
-  开合态以 localStorage 持久，刷新后保持上次的展开/折叠状态。
-- **rc.2 修正分组映射漏项**：缓存时长块归入「搜索行为」抽屉。
-- 纯设置面（client）改动，引擎与协议层行为零变化；全量测试保持绿。
-
-## 0.13.0 (2026-11-26)
-
-- **fetch provider 浏览器升级档**（主题线 `0.13.0-rc.1`/`rc.2`，跨仓配套 dsh-browser-cdp 1.15.0）：
-  - provider 直连结果命中登录墙（HTTP 401/403）/反爬挑战/JS 空壳页特征时，经 cordis 服务总线
-    `ctx.get("browser-fetch")` 调 browser-cdp 新服务在已登录 agent 浏览器开后台 tab 重抓渲染 DOM，
-    再过同一套抽取/优化器链出 kind:text 成品，尾部附「fetched via user browser (session cookies
-    included)」声明；browser-cdp 不在位/服务错误/allowlist 未命中一律静默降级直连形态，不重试。
-  - 新配置（均 volatile 热生效）：`browserFetchTier` 默认 **false**（带 cookie 访问注入驱动 URL 是
-    身份泄漏面，永不默认开）；`browserFetchAllowHosts` 逗号分隔域名后缀白名单（含子域，空=不限）。
-  - 新判据纯函数 `hostInAllowlist` / `browserUpgradeNeeded`（导出+单测）；关闭态与 0.12.0 行为完全一致。
-  - 设置面双语开关行 + 白名单输入框（输入框随总开关禁用）；README zh/en 浏览器升级档分节。
-  - 新增 `test/browser-tier.test.mjs` 6 用例；全量 135/135 pass。装机双开联调（cdp 1.15.0 + 本 0.13.0）
-    留待 profile 验证轮。
-
-## 0.12.0 (2026-11-26)
-
-- **fetch provider 注册（直连档）**（主题线 `0.12.0-rc.1`/`rc.2`，格式优化器依定案留在本仓出口）：
-  - rc.1：`ctx.web.registerFetchProvider` 注册 provider id `union-search`，内部复用 advanceFetch
-    全栈（SSRF 门→ALPN 直连→charset→宿主同款优化器），返回 `kind:'text'` 成品 markdown—
-    —抢在宿主「先 2e5 截断再 HTML→MD」之前完成转换，结构性免疫上游 #161 的坑；advanceFetch
-    结果新增 `statusCode` 透传（重定向终点态）；旧宿主无此缝时能力探测跳过不崩。
-  - rc.2：新增 `fetchTakeover` 配置（默认关，热生效）：开 → 钉 `web.fetchProvider: union-search`；
-    仅 blockSystemSearch → 钳 http（原语义）；关且残留 union-search 钉选 → 回落 http。用户显式
-    选的第三方 fetch provider 永不越权覆盖；`available()` 受开关控制，关闭态完全不参与宿主选择
-    （不引入 AMBIGUOUS，零行为变化）。设置面双语开关行；bin/restore.js 无条件清
-    `fetchProvider: union-search` 悬空残留（第三方值仍只在 --include-fetch 动）。
-  - README（zh/en）web_fetch 分节新增 fetch 接管说明与配置示例行；
-    `providerTextFrom` 提为导函数，新增 `test/fetch-provider.test.mjs` 4 用例 + restore 新用例，
-    全量 129/129 pass。装机冒烟（开开关后宿主日志 pinned … fetchProvider=union-search）留待 profile 验证。
-
-## 0.11.6 (2026-11-26)
-
-- **接管悬空引用随包自愈**（平行移植上游 #159 / 767b5a4 概念，主题线 `0.11.6-rc.1`）：
-  新增 `bin/restore.js`（零依赖单文件，卸载/停用后仍可从任意位置 node 直跑）：扫描
-  `profiles/*/cordis.patch.yml`，逐行状态机定位 `- id: web` 条目 config 块，只删本插件钉选的
-  `searchProvider: ddg` 行（含引号/尾注释形态）；`fetchProvider` 指向宿主内建档默认保留，
-  仅 `--include-fetch` 时一并清；`--dry` 默认、`--apply` 落盘，CRLF/LF 行尾风格保持。
-  非 web 条目、同条目其他字段、宿主出厂值/第三方 provider 零误伤（用例覆盖）。
-- `package.json`：`files` 追加 `bin/restore.js`，新增 `bin` 映射 `dsh-union-search-restore`；
-  takeover 代码注释与 README（zh/en）的「手动删字段」指引改指 restore 命令。
-- 发布通道：本仓 release.yml 已加 rc 感知（-rc 版本 CI 自动 `--tag rc` + `--prerelease` Release，
-  不动 latest/线标签），`v0.11.6-rc.1` 经此通道发布。
-- 新增 `test/restore.test.mjs` 5 用例组，全量 124/124 pass。
-- 至此平行 bug 修补批（0.11.2~0.11.6）全部闭合：出口卫生 / 相关性守卫 / 升级核实 / ALPN 通道 / 悬空自愈。
-
-## 0.11.5 (2026-11-26)
-
-- **ALPN http/1.1 抓取通道**（平行移植上游 #162 / ec6c1bd，主题线 `0.11.5-rc.1`）：
-  部分站点/中间盒会 RST 不带 ALPN 扩展的 TLS 握手（浏览器能开、插件报 socket hang up），
-  而 undici fetch 无法声明 ALPNProtocols。新增自建 fetch-like 基元（node:https +
-  ALPN ["http/1.1"] + keepAlive）：零新依赖，解压 gzip/deflate(含 raw)/br，字符解码复用
-  decodeResponseBody（GBK 老站矩阵不回退）；不自动跟重定向。
-  - `fetchHtml`（bing/ddg  scraping 主路）与 `fetchVideoHtml` 切基元，重定向由 httpsFetchText
-    内部跟 ≤5 跳；超时/abort 透传/反爬 202 判定三条既有行为不变。
-  - `advanceFetch` 环内换 httpsLikeFetch（不跟 redirect），逐跳 SSRF 复检与 cookie 域匹配语义原样保留。
-  - `mcp_adapter.httpsPost` 补 ALPN agent（知乎/Exa MCP 端点同治）。
-  - 付费引擎 REST 端点（api.exa.ai 等 42 处）不动：正常 API 域名无此握手问题，最小变更。
-  - 新增 `test/alpn.test.mjs` 6 用例（agent 配置/gzip/raw-deflate/重定向链+限跳/非 2xx 透传/abort），
-    全量 119/119 pass；真机 ALPN 握手差异靠 t12 冒烟覆盖。
-
-## 0.11.4 (2026-11-26)
-
-- **一键升级不再盲信 pnpm 的 exit code**（平行移植上游 #163 / 0b2084e，主题线 `0.11.4-rc.1`）：
-  `updatePlugin()` 成功后新增 `verifyInstalledVersion(profileDir)` 核实——读 profile 实装的
-  `node_modules/dsh-union-search/package.json`（含 Windows BOM 剥除）与 npm latest 比对：
-  - 一致 → 成功文案改为报具体版本号（`upgraded to v<installed>`，不再悬空 "latest"）；
-  - 不一致 → `upgrade-stale`，报「请求 vX、实装 vY」并提示 minimumReleaseAge 冷却/读侧滞后成因；
-  - 读不到 → `upgrade-unknown`，不再虚报成功。pnpm 11 默认冷却期静默装回旧版、界面仍提示
-    「升级完成」的形态就此关闭；两个新 code 经既有错误行样式透传 message，客户端零改动。
-  - 新增 `test/upgrade.test.mjs` 3 用例组（正常/BOM/四种坏态），全量 113/113 pass。
-
-## 0.11.3 (2026-11-26)
-
-- **相关性守卫升级**（平行移植上游 5001357 + d019d04 终版判据，主题线 `0.11.3-rc.1`/`rc.2`）：
-  - `queryOverlapTokens`：中文单字不再入判据（年/月/日/系/统几乎出现在任何页面，#112 教训），只留二元组。
-  - `looksRelevant` 从「任一 token 重叠即放行」升级为三条件：命中源数 ≥1/3、token 重叠度（≥2 个或 ≥50%）、
-    存在标题强命中（中文二元组或 ≥4 位 ASCII 词；正文满屏热词但标题不答问的缓存页/导航页就是靠这条拉灭，
-    #132 补强）；纯符号/单字查询仍放行不误杀。
-  - 覆盖面从仅 bing 扩到 ddg-html / ddg-lite / searxng 出口（新 `guardRelevance` 统一包装：无关批次洗成
-    空结果交回退链，并清掉 content 聚合文案残留；searxng 双发/单发四 return 点经 Raw 包裹一次收口）。
-    视频类抽取引擎不接（目标就是拉列表，不适用词面判据）。
-  - 新增 `test/relevance.test.mjs` 9 用例（bigram 规则/强命中/标题零命中缓存页/符号放行/短 ASCII 后缀/
-    源数占比/纯数字/洗空带 content/透传），全量 110/110 pass。
-
-## 0.11.2 (2026-11-26)
-
-- **出口卫生：截断与实体解码的畸形码点防护**（平行移植上游 dsh-free-search #108 系列教训，主题线 `0.11.2-rc.1` 一并落地）：
-  - 新增 `cutSafe(text, limit)` 码点安全截断基元（代理对跨界回退到高代理前），接入 `cleanSnippet`（300 上限）与
-    `extractBySelector` fields 值（500 上限）；`smartTruncate` 的自建判则收敛到同一基元，行为不变。
-  - `decodeEntities` 数字实体分支：`String.fromCharCode` → 范围校验 + `String.fromCodePoint`。此前 `&#128512;` 这类
-    星平面实体直接产出孤立代理对（两个半代理拼错字符），越界（>0x10FFFF）、孤立代理区（D800-DFFF）与 `&#0;`
-    统一丢空，不再污染会话文本（孤立代理一旦入会话历史，后续请求序列化即不可恢复失败）。纯检测截断（反爬页
-    扫描等）保留原生 slice，不影响判定。
-  - 新增 `test/egress.test.mjs` 9 用例（跨界/透传/噪声剔除锚点/实体解码四态/解码×截断组合），全量 101/101 pass。
-  - 本仓无构建步骤，`lib/index.js` 即源；`cutSafe`/`cleanSnippet`/`decodeEntities` 进 exports 供测试消费。
-
-## 0.11.1 (2026-11-25)
-
-- feat(guide): 「重新查看引导」入口从 footer（卡片末尾）移到设置面最上方、贴士之前，并改为恒定渲染（原为收起后才出现）——与其余八个接了统一引导的插件同形态。跳过标记、十语外壳与三步正文逐字未动（`dsh.guide.union-search.skipped`）。本仓无构建步骤，`lib/client.js` 即源。
-
-## 0.11.0 (2026-11-24)
-
-- feat(guide): 首次使用引导（3 步）——web 设置 UI 顶部三步教学：免费引擎与付费 key 的关系、auto 智能路由与「全局回退优先级」（失败-aware 回退链）、`multi_search` 多源交叉核对。卡片底部恒定「重新查看引导」入口。
-- feat(guide): 引导外壳自带十语（zh·en·ja·ko·fr·de·it·ru·es·pt），认不出的语言落 en；步骤正文 zh/en，其余语种回退 en 不留空白。Skip 恒在每一步；Skip 与「开始使用」都写 `dsh.guide.union-search.skipped`。卡片自带 zh/EN 开关时引导跟随该开关，`<html lang>` 只作 fallback。
-- 为什么内联而不是共享副本：本仓**没有 src/、没有构建步骤**，`lib/client.js` 就是手维护的源（`window.__ModuleLoader__.load` 工厂）。引导按该文件既有 var/function + 中文注释风格内联在 `//#region guide` 区块；与真源的差异仅在无 TS 类型、无 GUIDE_LOCALES 导出、CSS 用固定色值 + dark media query。
-- 该文件行尾归位 LF（HEAD 本是 LF），本次 diff 为纯增量、无既有行被改。
-- 全量：92 tests / 92 pass。
-
-## 0.10.25
-
-- **适配 DSH 0.2.2-rc.5 的搜索缝语义变更**：宿主删除了 `- id: web` 里写死的
-  `searchProvider: deepseek-search-api`，改为"未配置就按模型请求的路由自选"
-  （`deepseek-official` / `deepseek-account` 路由 → `deepseek-official`，其余 → `deepseek-search-api`）。
-  接管判据本身不受影响（未设置仍走接管分支，两个出厂 id 仍在白名单），但**失败形态变了**：
-  钉选没落地时不再抛 `WEB_PROVIDER_AMBIGUOUS`，而是静默走官方通道。
-  据此改写 `settings service not ready` / `could not pin` 两条告警的话术，给出 rc.5
-  时代的自证信号（日志里出现 `pinned web entry config searchProvider=ddg` 才算成功），
-  并更新 `SHIPPED_SEARCH_PROVIDER_IDS` 上方关于"出厂默认"的注释与 README（zh/en）说明。
-- **修 `blockSystemSearch` 承诺的 fetch 钳制**：文档与代码注释一直说开启后会把
-  `web.fetchProvider` 钉回免费的 `http`，但实现里从未下发该 op（只出现在 YAML 建议串中）。
-  现在开启且 `fetchProvider` 未设置或仍是出厂按次档 `deepseek-fetch-api` 时，随
-  `searchProvider` 一起 `settings.mutate`；显式指定的第三方 fetch provider 不动。
-- **peer 精确枚举补到 0.2.2-rc.5**：`peerDependencies` 的逐 rc 白名单从 `0.2.2-rc.1`
-  延长到 `rc.2 || rc.3 || rc.4 || rc.5`（npm 实查四格俱在版），同步 `pnpm-lock.yaml`
-  的 specifier；`dsh.compatibility.dshReleases` 同步登记四格。
-
-## 0.10.24
-
-- 终端面（dsh-tui / Desktop 命令面板同源）：/ws 终端面（engines/priority/on/off，默认 dry）。
