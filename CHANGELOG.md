@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.24.0-feature.2 (2026-12-02)
+**设置页标签筛选与批量分组：引擎启用网格支持四轴 chip 筛选（跨轴 AND / 轴内 OR）与一键批量启用/禁用。**
+`.agents/plans/union-search-browser-free-tags` Phase 2：
+1. **筛选条**（`TagFilterBar`）：4 轴各一行 chip 带计数，零计数值置灰；清空恢复全量；
+   「隐藏 N 个未命中」计数提示与空结果态文案。
+2. **批量按钮**：「启用/禁用筛选结果」只作用于当前命中集；唯一启用项逐个跳过并提示
+   （不整体拒绝）；禁用命中当前 `provider` 时回落 `auto`。
+3. **行内徽章**：`browser-free`（蓝）、`billing=paid`（橙）、`captcha=high`（橙 ⚠），悬停 title 给解释。
+4. **样式**：`.dshfs-tagChip*` / `.dshfs-batchRow` / `.dshfs-tagBadge*` 浅色 + 暗色 +
+   `@container (max-width:520px)` 窄容器三套；I18N zh/en 新增键成对（含函数值与子表）。
+客户端 bundle 结构面锚定：`test/client-smoke` 新增一条字符串级用例。回归门禁：
+`tsdown` → **320 / 320** → `tsc host` + `tsc client` 干净。
+
 ## 0.24.0-feature.1 (2026-12-02)
 **引擎标签数据层：四轴闭集矩阵 `src/engines/tags.ts` 落地，客户端引擎表补齐 4 个外网浏览器档。**
 `.agents/plans/union-search-browser-free-tags` Phase 1：

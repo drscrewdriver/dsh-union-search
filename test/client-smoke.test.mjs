@@ -102,6 +102,14 @@ test("client factory exports only apply/inject; inject shape stable", () => {
   assert.ok(Array.isArray(api.inject) && api.inject.includes("slots"), "inject 应含 slots");
 });
 
+// 0.24.0 feature.2（task_2.7）：标签筛选/批量/徽章的结构面字符串级锚——
+// 组件与同源标签模块必须被打进 client bundle，且导出面仍只有 apply/inject。
+test("bundle contains tag filter/batch/badge structures (0.24.0 feature.2)", () => {
+  for (const needle of ["dshfs-tagBar", "dshfs-tagChip", "dshfs-batchRow", "dshfs-tagBadge", "browser-free"]) {
+    assert.ok(bundleSrc.includes(needle), "client bundle 缺标识: " + needle);
+  }
+});
+
 test("apply(ctx) executes under universal stub and injects card + guide CSS", () => {
   const captured = { defs: [], queries: [] };
   const { sandbox, styles } = makeSandbox(captured);

@@ -165,6 +165,34 @@ export const I18N = {
     testingAll: "全部测试中…",
     disableSuggestHint: "本次测试失败的引擎（勾选后点「应用禁用」；CAPTCHA/限流属暂时性故障可跳过，稍后可在上方引擎勾选区恢复）",
     applyDisable: "应用禁用",
+    // 0.24.0 feature.2：标签筛选条 + 批量分组 + 行内徽章（键集与 en 侧成对，audit 守着）
+    filterTitle: "标签筛选",
+    filterClear: "清空",
+    filterAll: "未筛选（显示全部）",
+    filterHidden: (n) => "隐藏 " + n + " 个未命中",
+    filterEmpty: "没有引擎命中当前筛选，点「清空」恢复",
+    batchEnable: "启用筛选结果",
+    batchDisable: "禁用筛选结果",
+    batchHint: "批量操作只作用于当前筛选命中的引擎，且保留至少一个启用",
+    batchSkipped: (n) => n > 0 ? "已跳过 " + n + " 个：唯一启用项不得禁用" : "",
+    batchNoop: "筛选结果已全部是目标状态，无变更",
+    tagAxisTitle: { browser: "浏览器", billing: "计费", network: "网络", captcha: "验证强度" },
+    tagValue: {
+      tag_browser_browser_free: "浏览器档",
+      tag_browser_no_browser: "免浏览器",
+      tag_billing_free: "免费",
+      tag_billing_freemium: "送额度",
+      tag_billing_paid: "付费",
+      tag_network_cn: "国内",
+      tag_network_global: "外网",
+      tag_captcha_none: "无验证",
+      tag_captcha_low: "低",
+      tag_captcha_mid: "中",
+      tag_captcha_high: "高验证",
+    },
+    badgeBrowserFree: "browser-free：借 dsh-browser-cdp 已登录浏览器访问 SERP",
+    badgePaid: "按量付费引擎",
+    badgeCaptchaHigh: "⚠ 机器人验证强，需人工过一次",
   },
   en: {
     description: "Union Search — free keyless engines (Bing / DuckDuckGo / AnySearch / SearXNG / Exa / Tavily / Keenable / Firecrawl / Parallel) plus many professional paid search APIs (Perplexity / DeepSeek official / Kimi / Zhipu / Bocha / Metaso / Doubao / You.com / OpenAI / Gemini / Claude / Grok)",
@@ -318,6 +346,34 @@ export const I18N = {
     testingAll: "Testing all…",
     disableSuggestHint: "Engines that failed this test (tick then click Apply to disable; transient CAPTCHA/rate-limit failures can be skipped, restore anytime in the engine checkboxes above)",
     applyDisable: "Apply disable",
+    // 0.24.0 feature.2: tag filter bar + batch grouping + inline badges (key set mirrors zh)
+    filterTitle: "Filter by tags",
+    filterClear: "Clear",
+    filterAll: "No filter (showing all)",
+    filterHidden: (n) => n + " not matching hidden",
+    filterEmpty: "No engines match the current filter — hit Clear to restore",
+    batchEnable: "Enable matched",
+    batchDisable: "Disable matched",
+    batchHint: "Batch actions only touch engines hit by the current filter, and always keep at least one enabled",
+    batchSkipped: (n) => n > 0 ? "Skipped " + n + ": the last enabled engine cannot be batch-disabled" : "",
+    batchNoop: "Matched engines are already in the target state, nothing changed",
+    tagAxisTitle: { browser: "Browser", billing: "Billing", network: "Network", captcha: "Bot check" },
+    tagValue: {
+      tag_browser_browser_free: "browser tier",
+      tag_browser_no_browser: "no browser",
+      tag_billing_free: "free",
+      tag_billing_freemium: "freemium",
+      tag_billing_paid: "paid",
+      tag_network_cn: "CN",
+      tag_network_global: "global",
+      tag_captcha_none: "none",
+      tag_captcha_low: "low",
+      tag_captcha_mid: "mid",
+      tag_captcha_high: "high",
+    },
+    badgeBrowserFree: "browser-free: visits the SERP through your logged-in dsh-browser-cdp browser",
+    badgePaid: "pay-per-use engine",
+    badgeCaptchaHigh: "\u26a0 strong bot protection - solve one CAPTCHA manually first",
   },
 };
 // 代理与浏览器面板的文案在 ./proxy-panel 里成对维护（zh/en 两份，key 集合由
@@ -327,7 +383,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.0-feature.1";
+export const PLUGIN_VERSION = "0.24.0-feature.2";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -867,6 +923,58 @@ export const UNION_SEARCH_GUIDE_STEPS = {
 };
 //#endregion
 
+// 0.24.0 feature.2（task_2.2）：标签筛选条——4 轴各一行 chip（带计数），纯展示组件，
+// 状态由父卡持有；沿用 react_jsx_runtime.jsx 手写形态（findings R6，不用 JSX 语法糖）。
+function TagFilterBar(props: any) {
+  const t = tt(props.lang);
+  const axes = TAG_AXES;
+  const filter = props.filter || {};
+  const counts = props.counts || {};
+  const active = axes.some((axis) => (filter[axis.id] || []).length > 0);
+  const axisLabel = (axisId) => (t.tagAxisTitle && t.tagAxisTitle[axisId]) || axisId;
+  const valueLabel = (key) => (t.tagValue && t.tagValue[key]) || key.replace(/^tag_/, "").replace(/_/g, "-");
+  return react_jsx_runtime.jsx("div", {
+    className: "dshfs-tagBar",
+    children: [
+      react_jsx_runtime.jsx("div", {
+        className: "dshfs-tagBarHead",
+        children: [
+          react_jsx_runtime.jsx("span", { className: "dshfs-label", children: t.filterTitle }),
+          active
+            ? react_jsx_runtime.jsx("button", { type: "button", className: "dshfs-btn dshfs-tagClear", onClick: () => props.onFilterChange({}), children: t.filterClear })
+            : react_jsx_runtime.jsx("span", { className: "dshfs-hint", children: t.filterAll }),
+        ],
+      }),
+      axes.map((axis) =>
+        react_jsx_runtime.jsx("div", {
+          className: "dshfs-tagRow",
+          children: [
+            react_jsx_runtime.jsx("span", { className: "dshfs-tagAxisName", children: axisLabel(axis.id) }),
+            ...axis.values.map((value) => {
+              const key = "tag_" + axis.id + "_" + value.replace(/-/g, "_");
+              const picked = (filter[axis.id] || []).includes(value);
+              const total = (counts[axis.id] && counts[axis.id][value]) || 0;
+              return react_jsx_runtime.jsx("button", {
+                type: "button",
+                className: "dshfs-tagChip" + (picked ? " dshfs-tagChipOn" : ""),
+                disabled: total === 0 && !picked,
+                onClick: () => {
+                  const cur = filter[axis.id] || [];
+                  const next = picked ? cur.filter((v) => v !== value) : [...cur, value];
+                  const merged: any = { ...filter };
+                  if (next.length) merged[axis.id] = next; else delete merged[axis.id];
+                  props.onFilterChange(merged);
+                },
+                children: valueLabel(key) + " " + total,
+              }, key);
+            }),
+          ],
+        }, axis.id)
+      ),
+    ],
+  });
+}
+
 export function UnionSearchCard(props) {
   // 检测应用主题深浅（读 body 的 --dsw-alias-bg-base 变量亮度），用于锁定原生下拉配色
   const isDarkScheme = react.useMemo(() => {
@@ -897,6 +1005,9 @@ export function UnionSearchCard(props) {
   const [state, setState] = react.useState<any>({ status: "loading" });
   const [provider, setProvider] = react.useState("bing");
   const [disabledEngines, setDisabledEngines] = react.useState([]);
+  // 0.24.0 feature.2：引擎网格标签筛选（跨轴 AND / 轴内 OR）+ 批量操作提示
+  const [tagFilter, setTagFilter] = react.useState<Record<string, string[]>>({});
+  const [batchMsg, setBatchMsg] = react.useState("");
   const [fallbackOrder, setFallbackOrder] = react.useState(DEFAULT_FALLBACK_ORDER);
   const [fallbackOn, setFallbackOn] = react.useState(FAILURE_CLASSES.map((cls) => cls.id));
   const [safeSearch, setSafeSearch] = react.useState("off");
@@ -1451,6 +1562,36 @@ export function UnionSearchCard(props) {
   const title = "Union Search";
   const description = t.description;
   const enabledEngineCount = ENGINES.filter((e) => e.id !== "auto" && e.id !== "multi" && !disabledEngines.includes(e.id)).length;
+  // 0.24.0 feature.2（task_2.3/2.4）：筛选命中集与批量启用/禁用（只作用于筛选结果，
+  // 护栏按「筛选结果里的启用项」逐个跳过唯一启用项，findings R4）
+  const allEngineChoices = ENGINES.filter((engine) => engine.id !== "auto" && engine.id !== "multi");
+  const visibleEngines = filterEnginesByTags(allEngineChoices, tagFilter);
+  const hiddenByFilterCount = allEngineChoices.length - visibleEngines.length;
+  const engineTagCounts = tagCounts(allEngineChoices);
+  const toggleBatchEngines = (wantEnabled: boolean) => {
+    const hits = visibleEngines.map((engine) => engine.id);
+    if (!hits.length) return;
+    let skipped = 0;
+    setDisabledEngines((prev) => {
+      const stillEnabledTotal = ENGINES.filter((e) => e.id !== "auto" && e.id !== "multi" && !prev.includes(e.id) && !hits.includes(e.id)).length;
+      if (wantEnabled) return prev.filter((id) => !hits.includes(id));
+      const next: string[] = [...prev];
+      for (const id of hits) {
+        if (next.includes(id)) continue;
+        if (stillEnabledTotal + skipped === 0) { skipped += 1; continue; }
+        next.push(id);
+      }
+      return next;
+    });
+    const noChange = wantEnabled
+      ? hits.every((id) => !disabledEngines.includes(id))
+      : hits.every((id) => disabledEngines.includes(id) || enabledEngineCount - hits.filter((h) => !disabledEngines.includes(h)).length < 1);
+    setBatchMsg(noChange && skipped === 0 ? t.batchNoop : skipped > 0 ? t.batchSkipped(skipped) : "");
+    if (!wantEnabled && hits.includes(provider)) setProvider("auto");
+    setDirty(true);
+    setFailed(false);
+    setSaveError("");
+  };
   const currentEngine = ENGINES.find((e) => e.id === provider) ?? ENGINES.find((e) => e.id === "bing") ?? ENGINES[0];
   const moveFallbackEngine = (engineId, delta) => {
     setFallbackOrder((prev) => {
@@ -1596,6 +1737,12 @@ react_jsx_runtime.jsx("div", {
                   }),
                 ],
               }),
+              react_jsx_runtime.jsx(TagFilterBar, {
+                lang,
+                filter: tagFilter,
+                counts: engineTagCounts,
+                onFilterChange: (next) => { setTagFilter(next); setBatchMsg(""); },
+              }),
               react_jsx_runtime.jsx("div", {
                 className: "dshfs-field",
                 children: [
@@ -1605,9 +1752,10 @@ react_jsx_runtime.jsx("div", {
                   }),
                   react_jsx_runtime.jsx("div", {
                     className: "dshfs-platforms",
-                    children: ENGINES.filter((engine) => engine.id !== "auto" && engine.id !== "multi").map((engine) => {
+                    children: visibleEngines.map((engine) => {
                       const enabled = !disabledEngines.includes(engine.id);
                       const lastEnabled = enabled && enabledEngineCount <= 1;
+                      const engTags = tagsForEngine(engine.id);
                       return react_jsx_runtime.jsx("label", {
                         className: "dshfs-platform",
                         children: [
@@ -1630,10 +1778,47 @@ react_jsx_runtime.jsx("div", {
                             },
                           }),
                           `${engine.label} (${engine.badge})${engine.price ? " · " + engine.price : ""}`,
+                          // task_2.5 行内徽章：browser-free（蓝）/ paid（橙）/ captcha=high（橙 ⚠），仅对应值出现时渲染
+                          engTags.browser === "browser-free"
+                            ? react_jsx_runtime.jsx("span", { className: "dshfs-tagBadge dshfs-tagBadgeBrowser", title: t.badgeBrowserFree, children: "browser-free" })
+                            : null,
+                          engTags.billing === "paid"
+                            ? react_jsx_runtime.jsx("span", { className: "dshfs-tagBadge dshfs-tagWarn", title: t.badgePaid, children: "paid" })
+                            : null,
+                          engTags.captcha === "high"
+                            ? react_jsx_runtime.jsx("span", { className: "dshfs-tagBadge dshfs-tagWarn", title: t.badgeCaptchaHigh, children: "⚠" })
+                            : null,
                         ],
                       }, engine.id);
                     }),
                   }),
+                  react_jsx_runtime.jsx("div", {
+                    className: "dshfs-batchRow",
+                    children: [
+                      react_jsx_runtime.jsx("button", {
+                        type: "button",
+                        className: "dshfs-btn",
+                        disabled: !ready || saving || !visibleEngines.length,
+                        onClick: () => toggleBatchEngines(true),
+                        children: t.batchEnable,
+                      }),
+                      react_jsx_runtime.jsx("button", {
+                        type: "button",
+                        className: "dshfs-btn",
+                        disabled: !ready || saving || !visibleEngines.length,
+                        onClick: () => toggleBatchEngines(false),
+                        children: t.batchDisable,
+                      }),
+                      react_jsx_runtime.jsx("span", {
+                        className: "dshfs-hint",
+                        children: hiddenByFilterCount > 0 ? t.filterHidden(hiddenByFilterCount) : t.batchHint,
+                      }),
+                      batchMsg ? react_jsx_runtime.jsx("span", { className: "dshfs-tagWarnText", children: batchMsg }) : null,
+                    ],
+                  }),
+                  visibleEngines.length === 0
+                    ? react_jsx_runtime.jsx("p", { className: "dshfs-hint", children: t.filterEmpty })
+                    : null,
                   react_jsx_runtime.jsx("p", {
                     className: "dshfs-hint",
                     children: t.engineEnableHint,
