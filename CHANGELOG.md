@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.23.0-rc.15 (2026-12-01)
+
+**task_5.4：探测按钮接 `/proxy-probe`，把四态画出来 —— 面板第一次能回答「代理到底通不通」。**
+
+路由（`proxy-probe`）与判定（`proxyEgressVerdict`：`both`/`direct-only`/`proxy-only`/`none`）
+早在 0.20.x 就存在，缺的一直是**看得见的地方**：用户改完代理只能靠「搜一次试不出来」猜。
+
+- 按钮 → `POST /api/dsh-union-search-settings/proxy-probe`（空体 = 用默认探针组），
+  同时从直连和代理各打一遍，逐端点回报可达性。
+- 四态各一句人话：都通 / 只直连通（代理没出去，最常见是没起或端口写错）/ 只代理通
+  （墙内正常形态）/ 两边都不通（先查网络）。
+- **探测失败与「两边都不通」分开报**（`probeError`）：把「探针自己挂了」画成「网络不通」
+  会把用户支去改代理配置，而真正该做的是看日志。
+- 没配代理时额外提示「只测了直连」，避免把 `direct-only` 误读成「代理坏了」。
+
+验证：`npx tsdown` + `tsc host/client` 干净；全量 312/312。
+
 ## 0.23.0-rc.14 (2026-12-01)
 
 **task_5.3：硬闸行上面板——国内引擎不是「可切换但无效」，是「不给你点」。**
@@ -865,16 +882,3 @@ cdp 的 `humanCheck` 状态位、设置页开关、`toutiao`/`quark` 支持、�
 
 - news.so.com 是另一套 DOM（非 web 的 res-title/data-mdurl）：结果块 `li.res-list.full-txtnews`/`.pure-txt`，
   **直链在 li 的 `data-url`（源站）**，标题 `h3.g-title .g-txt-inner`，摘要 `p.summary`。早期用 web 选择器只抽到 2 条（<5），
-  换专用 `extractSo360News` 后实测 news 稳定 ≥10 条，达标准时上线；<5 仍抛被 `classifyFailure` 归 **invalid-response** 的错。
-- 注册：`so360-news` 入 `ALL_ENGINES`（尾，不进 auto 头）+ provider 分发 + `runEngineTest` + 设置卡（中英）。
-- 导出面 **127 → 129**（+`searchSo360News` / +`extractSo360News`），baseline 同 commit 更新。
-- 门禁：build ✓ / typecheck ✓ / test ✓（news fixture 抽 ≥5 + 稀疏 <5→invalid-response）。
-
-## 0.20.0-rc.3 (2026-11-30)
-
-**段 1 · rc.3：新增 `searchSo360Image`（360 图片，JSON 通道）。**
-
-- `image.so.com/j?q=&pn=&rn=` 直返 `{list:[{title,thumb,width,height,imgsize,imgtype,site,link}]}`；
-  新增 `extractSo360Image`，映射 url=`link`/`img`/`thumb`、title、snippet=宽高·体积·格式。
-- 注册：`so360-image` 入 `ALL_ENGINES`（尾）+ provider 分发 + `runEngineTest` + 设置卡（中英）。
-- 导出面 **125 → 127**（+`searchSo360Image` / +`extractSo360Image`），baseline 同 commit 更新。
