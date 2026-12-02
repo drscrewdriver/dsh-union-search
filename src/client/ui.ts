@@ -207,6 +207,8 @@ export const I18N = {
     depActionNotInstalled: "在 profile 目录执行 pnpm add dsh-browser-cdp@latest 并重启宿主（需 ≥1.15.0）",
     depRecheck: "重新检测",
     depLockedHint: "依赖未就绪，开关已锁定；恢复后需手动重新打开（不会自动复活）",
+    // 0.24.0-rc.4（task_4c.6）：判定证据行——服务来源 / 落盘时刻 / inject 是否触发
+    depEvidence: (source, at, fired) => "判定来源 " + source + " · 落盘 " + at + (fired ? "" : " · inject 未触发"),
     depGridLockedRow: "浏览器档已门控关闭：装好/启用 dsh-browser-cdp 后手动打开总开关",
   },
   en: {
@@ -403,6 +405,8 @@ export const I18N = {
     depActionNotInstalled: "Run pnpm add dsh-browser-cdp@latest in the profile directory and restart the host (>=1.15.0 required)",
     depRecheck: "Recheck",
     depLockedHint: "Dependency not ready - the switch is locked; after restoring it you must turn it back on manually (no auto-revive)",
+    // 0.24.0-rc.4 (task_4c.6): evidence line - service source / report time / whether inject fired
+    depEvidence: (source, at, fired) => "verdict from " + source + " \u00b7 report " + at + (fired ? "" : " \u00b7 inject never fired"),
     depGridLockedRow: "Browser tier is gated off: install/enable dsh-browser-cdp, then turn the master switch back on",
   },
 };
@@ -413,7 +417,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.0-rc.3";
+export const PLUGIN_VERSION = "0.24.0-rc.4";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -1293,11 +1297,11 @@ export function UnionSearchCard(props) {
     void refreshDep(false);
   }, [load, refreshPool]);
 
-  // 依赖探测刷新（force=免缓存重探）；失败不阻塞面板，只把块置 unknown
+  // 依赖探测刷新（force=免缓存重探，write=顺带把这次判定落盘）；失败不阻塞面板，只把块置 unknown
   async function refreshDep(force) {
     setDepBusy(true);
     try {
-      const r = await bridgeBrowserDep(force ? { force: true } : {});
+      const r = await bridgeBrowserDep(force ? { force: true, write: true } : {});
       setBrowserDep(r && r.ok ? r.value : { state: "unknown", reason: String((r && r.message) || "bridge error") });
     } catch (e) {
       setBrowserDep({ state: "unknown", reason: e && e.message ? e.message : String(e) });
@@ -1811,6 +1815,17 @@ react_jsx_runtime.jsx(Section, { id: "engines", title: t.sec_engines, defaultOpe
                       ],
                     }),
                     dep.reason ? react_jsx_runtime.jsx("p", { className: "dshfs-hint", children: dep.reason }) : null,
+                    // rc.4：判定证据行（来源/落盘时刻/inject 是否触发）——把「凭什么判成这样」摆到脸上
+                    dep.serviceSource
+                      ? react_jsx_runtime.jsx("p", {
+                          className: "dshfs-hint",
+                          children: t.depEvidence(
+                            dep.serviceSource,
+                            dep.reportAt ? new Date(dep.reportAt).toLocaleTimeString() : "-",
+                            dep.injectFired === true,
+                          ),
+                        })
+                      : null,
                     actionKey ? react_jsx_runtime.jsx("p", { className: locked ? "dshfs-depAction" : "dshfs-hint", children: t[actionKey] }) : null,
                     locked ? react_jsx_runtime.jsx("p", { className: "dshfs-depAction", children: t.depLockedHint }) : null,
                   ],

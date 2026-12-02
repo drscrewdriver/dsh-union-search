@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.24.0-rc.4 (2026-12-02)
+**判定从「猜时序」改成「读证据」：`browser-free` 激活判定只看运行时服务面，并把这次 boot 的结论落盘；固定 1.5s 猜测删除。**
+`.agents/plans/union-search-browser-free-tags` Phase 4c（spec v2 §4.1–4.3）：
+1. **判定硬化**（`src/browser-dep.ts`）
+   - `profileRoot` 不再用 `process.cwd()`（宿主 cwd ≠ profile，v1 的 R4）：改为显式解析
+     `DSH_PROFILE_DIR` → `import.meta.url` 反推 → `DSH_PROFILE` → 扫描 `<dshHome>/profiles` →
+     历史 `detectInstallMode()`；全落空时 `reason` 以 `profile-unresolved` 开头，盘面不信。
+   - 新增 `serviceSource`（`reflect` / `event` / `none`）——归因树靠它区分「服务总线读不到」
+     与「事件没跨兄弟」。
+2. **push + 轮询兜底**（`watchBrowserDep`）：订阅前先跑一次 reflect 首判（事件早于订阅的兜底），
+   之后 `ctx.on("internal/service", h, { global: true })` 翻转（不带 `global` 会被提供方 ctx
+   的 filter 挡掉）；返回 disposer，回调抛错一律吞掉，判定链不得把挂载拖下水。
+3. **落盘件**（`writeProbeReport`）：`<dshHome>/union-search/browser-dep.json`，tmp+rename 原子写，
+   失败只 warn。字段：`schema/at/pid/hostVersion/state/serviceReady/serviceSource/installed/version/
+   enabled/profileDir/profileResolved/gateOpen/browserTierEnabled/trip/attemptMs/injectFired/mountAt/reason`。
+4. **判定节奏重写**（`src/index.ts` apply 直写，**不进 inject 回调**——rc.3 的 404 已证明回调内抛错
+   会让整段 effect 不执行）：`mountAt` → watch 首判 → `0/100/250/500/1000/2000/3000/4000/5000ms`
+   递增重试，首个 ready 即停，**九次全败才 trip**；每次判定写盘。inject 回调只置 `injectFired`
+   并写盘；`/browser-dep` 桥响应追加 `reportAt/serviceSource/reportPath/injectFired`，
+   `{write:true}`（设置页「重新检测」）顺带落盘。
+5. **两枚脚本**
+   - `bin/probe-browser-dep.mjs`：读三件（判定件 / cdp 激活件 / 部署回执）+ 独立复算盘面 +
+     `--expect` + `--json`；退出码 `0 ready / 3 not-loaded / 4 disabled / 5 not-installed /
+     6 部署不一致或断言不符 / 2 无判定件`。
+   - `bin/deploy-lib.mjs`：备份 → 复制 → sha256/版本串/标记串三向核对 → 回执 → 失败自动回滚。
+     union-search 核对「不含 `BEFORE-BRIDGE-INJECT`、含 `inject(["webServer", "settings"]`」；
+     cdp 核对「含 `activation.json`」。
+6. **门禁** `tsdown` → **352 / 352**（v1 基线 333 + 本版新增 19：watch 6 / probe 9 / deploy 4）；`tsc host` + `tsc client` 干净；host exports 167 → 171
+   （`browserDepReportPath` / `resolveProfileDir` / `watchBrowserDep` / `writeProbeReport`）。
+
 ## 0.24.0-rc.3 (2026-12-02)
 **修复：设置桥在打包桌面宿主 0.2.2-rc.5 上全量 404（`describe` / `browser-dep` / `takeover-status` 等所有桥路由未挂载）。**
 `.agents/plans/union-search-browser-free-tags` Phase 5 装机冒烟暴露：

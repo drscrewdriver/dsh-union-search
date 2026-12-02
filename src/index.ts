@@ -4,6 +4,7 @@ import z from "@deepseek-ai/schemastery";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import dnsPromises from "node:dns";
 import https from "node:https";
 import http from "node:http";
@@ -54,7 +55,7 @@ import { Config, LEGACY_MIGRATABLE_KEYS, dshHomeDir, parseLegacyScalar, parseLeg
 import { HELP_TOPICS, TOOL_TOPICS, GUIDANCE_SENT, firstTouchGuidance } from "./guidance";
 import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, BOT_WALL_COOLDOWN_MS, engineCooldowns, isCoolingDown, clearCooldown, setCooldown, applyFailureCooldown, FAILURE_CLASSES, DEFAULT_FALLBACK_ON, normalizeFallbackOn, classifyFailure, FAILURE_CLASS_LABELS, TIME_ENGINES, SEARCH_MODES, DEFAULT_FALLBACK_ORDER, normalizeDisabledEngines, SAME_BILLING_FAMILY, dedupeSameBilling, effectiveDisabledEngines, normalizeFallbackOrder, hasCustomFallbackOrder, enabledEngines, routeEngines, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "./engines/route";
 // 0.24.0-rc.1：browser-cdp 依赖四态探测（双通道：服务总线 + profile 落盘）
-import { probeBrowserDep, readDepVersion, readPatchDisabledFlag } from "./browser-dep";
+import { probeBrowserDep, readDepVersion, readPatchDisabledFlag, resolveProfileDir, watchBrowserDep, writeProbeReport } from "./browser-dep";
 import { isBrowserTierEngine } from "./engines/route";
 import { searchGrok } from "./engines/model/grok";
 import { OPENAI_DEFAULT_MODEL, OPENAI_DEFAULT_BASE_URL, openaiResponsesUrl, stripOpenaiTracking, searchOpenai } from "./engines/model/openai";
@@ -160,7 +161,7 @@ function toView(descriptor) {
   };
 }
 
-function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate, getBrowserFetch?, getQuickSearch?, currentCfg?) {
+function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate, getBrowserFetch?, getQuickSearch?, currentCfg?, getDiag?) {
   const allowlisted = () =>
     settings
       .describe({ redactSecrets: true })
@@ -523,6 +524,8 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
     },
     // 0.24.0-rc.1（task_3.3）：dsh-browser-cdp 依赖四态；body {force?} 触发免缓存重探。
     // 形态照抄 poolStatus（F4）：永远 ok:true，把「没装/禁用/未加载」画成人话而不是报错。
+    // 0.24.0-rc.4（task_4c.6）：追加 reportAt/serviceSource/injectFired 三个证据位；
+    // body {write:true}（设置页「重新检测」）顺带把这次判定写进 <dshHome>/union-search/browser-dep.json。
     browserDep(body) {
       const svc = typeof getBrowserFetch === "function" ? getBrowserFetch() : null;
       // 把已延迟求值的服务拉成同名 ctx 形态交给双通道探测（不依赖 apply 作用域的 ctx）。
@@ -530,7 +533,23 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
       // gateOpen 以落盘配置为准（trip 写回后 current 即 false）；仅内存态的极端分支由
       // 下一轮 describe 重拉兼顾，不在 bridge 面重复 apply 闭包状态。
       const gateOpen = probe.serviceReady && (typeof currentCfg === "function" ? currentCfg().browserTierEnabled !== false : true);
-      return { ok: true, value: { ...probe, gateOpen } };
+      let diag = typeof getDiag === "function" ? getDiag() : null;
+      if (body && body.write === true) {
+        try {
+          if (diag && typeof diag.refresh === "function") diag = diag.refresh(probe) ?? diag;
+        } catch {}
+      }
+      return {
+        ok: true,
+        value: {
+          ...probe,
+          gateOpen,
+          serviceSource: probe.serviceSource,
+          reportAt: diag ? diag.reportAt ?? null : null,
+          reportPath: diag ? diag.reportPath ?? null : null,
+          injectFired: !!(diag && diag.injectFired),
+        },
+      };
     },
     async poolHeaded(body) {
       const svc = typeof getQuickSearch === "function" ? getQuickSearch() : null;
@@ -810,6 +829,9 @@ const KEY_REF_MAP = {
 };
 
 function apply(ctx, config) {
+  // rc.4（task_4c.4）：挂载时刻。判定件里记 mountAt，用来回答「这次 boot 从什么时候开始判」；
+  // 与 process 启动时间拉开距离也说明 apply 是不是被晚加载。
+  const mountAt = Date.now();
   // compat-legacy:老宿主线(≤0.1.5)由 installSection 的 setSource 换绑配置源,
   // rc.1+ 则恒为 loader 传入的 volatile config——所以 current 必须可变。
   let current = () => resolveConfig(config);
@@ -902,6 +924,135 @@ function apply(ctx, config) {
   let browserTierTrip = null;
   let browserTierTripped = false;
   let lastBrowserDepProbe = null;
+
+  // 0.24.0-rc.4（task_4c.4/4c.5）：判定件的三个时间戳/标志位。
+  //   injectFired：inject 回调是否真的跑过——只看这个能区分「宿主没触发 inject」与
+  //                「inject 跑了但 effect 抛错」（rc.3 那次 404 的两种可能）；
+  //   reportAt：最近一次落盘时刻；reportPath：落盘成功时的绝对路径（失败为 null）；
+  //   mountAt 在 apply 顶部（判定链起点）。
+  // 落盘/订阅放在 **apply 直写**，绝不放进 inject 回调——rc.3 的 404 已经证明
+  // 回调内抛错会让整段 effect 不执行（findings F23），证据入口不能押在那儿。
+  let injectFired = false;
+  let reportAt = null;
+  let reportPath = null;
+  let watchdogReady = false;
+
+  // 判定件只描述**已安装实例**的本次 boot：本插件从仓库/临时目录加载时（开发热跑、单测、
+  // 直接 import mjs）不写盘。否则任何一次跑测试都会覆盖真机那份证据——rc.4 实测踩到过：
+  // 一次 `pnpm test` 就把 $DSH_HOME/union-search/browser-dep.json 刷成了测试盘面，
+  // 之后 probe 会照着假证据给结论。单测要验落盘时显式设 DSH_UNION_SEARCH_REPORT_ANY=1。
+  const reportHomeAllowed = (() => {
+    if (process.env.DSH_UNION_SEARCH_REPORT_ANY === "1") return true;
+    try {
+      const ambient = resolveProfileDir();
+      if (!ambient) return false;
+      // 用「加载位置是否在 profile 目录之内」判定，不用 equals：pnpm 会把真身放进
+      // <profile>/node_modules/.pnpm/… 下，两者都在 profile 之内。
+      const here = fileURLToPath(import.meta.url);
+      const root = path.resolve(ambient);
+      const rel = path.relative(root, here);
+      return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+    } catch {
+      return false;
+    }
+  })();
+
+  const writeBrowserDepReport = (probe, extra: { attemptMs?: number | null } = {}) => {
+    if (!reportHomeAllowed) return;
+    try {
+      const cfg = current() || {};
+      const browserTierEnabled = cfg.browserTierEnabled !== false;
+      const trip = browserTierTrip === false;
+      const report = {
+        at: Date.now(),
+        pid: process.pid,
+        hostVersion: null,
+        state: probe.state,
+        serviceReady: probe.serviceReady === true,
+        serviceSource: probe.serviceSource ?? "none",
+        installed: probe.installed === true,
+        version: probe.version ?? null,
+        enabled: probe.enabled !== false,
+        profileDir: probe.profileDir ?? null,
+        // 与 spec §2 一致：gateOpen = 开关开 ∧ 运行时服务就绪（trip 只经 browserTierEnabled 落盘体现）
+        gateOpen: browserTierEnabled && probe.serviceReady === true,
+        browserTierEnabled,
+        trip,
+        attemptMs: extra.attemptMs === undefined ? null : extra.attemptMs,
+        injectFired,
+        mountAt,
+        reason: probe.reason,
+      };
+      const written = writeProbeReport(report);
+      if (written) {
+        reportPath = written;
+        reportAt = Date.now();
+      } else {
+        logger.warn("union-search: browser-dep report could not be written (non-fatal, gate unaffected)");
+      }
+    } catch (error) {
+      // 落盘失败一律降级：证据面绝不阻塞挂载（spec §8）
+      logger.warn(`union-search: browser-dep report failed (${error instanceof Error ? error.message : String(error)})`);
+    }
+  };
+
+  // 0.24.0-rc.4（task_4c.4）：push 主 + 轮询兜底。
+  //   · watchBrowserDep 的首判同步跑（订阅前先 reflect 一次，事件早于订阅的兜底）；
+  //   · 0/100/250/500/1000/2000/3000/4000/5000ms 递增重试，首个 ready 即停；
+  //   · 九次全败才 trip（写回 browserTierEnabled=false），总预算 5s 不阻塞挂载；
+  //   · 每次判定都写盘 —— 落盘件就是「这次 boot 判成什么」的唯一证据。
+  // 固定的 1.5s 单次判定已删除：它把「挂载慢」和「没 provide」当成同一件事（v1 的误 trip 面）。
+  const GATE_ATTEMPT_TOTAL_MS = [0, 100, 250, 500, 1000, 2000, 3000, 4000, 5000];
+  let gateWatchdogDispose = null;
+
+  const onProbe = (probe, attemptMs: number | null) => {
+    lastBrowserDepProbe = probe;
+    if (probe.serviceReady) watchdogReady = true;
+    writeBrowserDepReport(probe, { attemptMs });
+  };
+
+  const gateReadyThenTrip = () => {
+    let index = 1;
+    const step = (prevTotal: number) => {
+      if (browserTierTripped || watchdogReady) return;
+      if (current().browserTierEnabled === false) return;
+      const total = GATE_ATTEMPT_TOTAL_MS[index];
+      if (total === undefined) {
+        // 九次全败：这才是 trip 的判据（固定 1.5s 猜测已删除）
+        tripNow();
+        return;
+      }
+      index += 1;
+      ctx.setTimeout(() => {
+        if (browserTierTripped || watchdogReady) return;
+        const probe = probeBrowserDep(ctx, { force: true });
+        onProbe(probe, total);
+        if (probe.serviceReady) return; // 首个 ready 即停，剩余档位不再空转
+        step(total);
+      }, total - prevTotal);
+    };
+    step(0);
+  };
+
+  // trip：一次性、可逆、不自动复活。写盘失败降级为仅内存态关闭 + 日志，不阻塞挂载（R2）。
+  const tripNow = () => {
+    if (browserTierTripped) return;
+    const probe = lastBrowserDepProbe ?? probeBrowserDep(ctx, { force: true });
+    if (probe.serviceReady) return;
+    if (current().browserTierEnabled === false) return;
+    browserTierTripped = true;
+    browserTierTrip = false;
+    logger.warn(`union-search: browser tier auto-disabled (dep: ${probe.state}) - install/enable dsh-browser-cdp, then turn the browser-free switch back on manually`);
+    writeBrowserDepReport(probe, { attemptMs: 5000 });
+    const settingsSvc = readService(ctx, "settings") ?? (() => { try { return ctx.get("settings"); } catch { return null; } })();
+    if (!settingsSvc || typeof settingsSvc.mutate !== "function") {
+      logger.warn("union-search: browser tier trip kept in-memory only (settings service unavailable)");
+      return;
+    }
+    void settingsSvc.mutate(UNION_SEARCH_NS, [{ op: "set", path: ["browserTierEnabled"], value: false }]).catch((error) => {
+      logger.warn(`union-search: browser tier trip could not persist (${error instanceof Error ? error.message : String(error)}); keeping in-memory state only`);
+    });
+  };
 
   // 旧版 settings.yaml `free-search:` 段的一次性补种：核心不会导入它（只映射 3 个特例），
   // 这里在首次启动时把可识别的字段写进本条目 config，之后靠 legacyYamlMigrated 去重。
@@ -1516,31 +1667,35 @@ function apply(ctx, config) {
   let admissionProbed = false;
   let warnedLoopbackFallback = false;
 
-  // 0.2.2-rc.5 适配：本桥原先声明 inject(["webServer","settings"])。打包桌面宿主上
-  // 同一 inject 里多声明一个服务时，回调可能因依赖到达顺序**静默不触发**（与
-  // dsh-context-compression-improved 记录的同型陷阱一致：多要一个服务 → 路由根本不
-  // 注册 → 宿主 404），导致设置桥在真机全量 404。这里只依赖 webServer 挂载，settings
-  // 改经 readService 延迟取用（请求到达时才读，那时 settings 早已 provide）。
-  ctx.inject(["webServer"], (sctx) => {
+  ctx.inject(["webServer", "settings"], (sctx) => {
+    // rc.4（task_4c.5）：inject 回调只做一件事——把「宿主确实触发了 inject」这一位落下，
+    // 然后写盘。判定链（首判/订阅/轮询/trip）全在 apply 直写，不依赖这里（findings F23）。
+    // 整个回调体用 try 包住：这里抛错会让 effect 都不跑 → 全路由 404，而证据仍要能落盘。
+    try {
+      injectFired = true;
+      const probe = lastBrowserDepProbe ?? probeBrowserDep(ctx, { force: true });
+      lastBrowserDepProbe = probe;
+      writeBrowserDepReport(probe, { attemptMs: null });
+    } catch (error) {
+      try { logger.warn(`union-search: inject diagnostics failed (non-fatal): ${error instanceof Error ? error.message : String(error)}`); } catch {}
+    }
     sctx.effect(() => {
-      // settings 延迟面：describe/mutate/writable 在每次请求时经 readService 现取，
-      // 与挂载解耦；拿不到服务时 describe 回空、mutate 显式 reject，绝不静默崩溃。
-      const settingsFace = {
-        describe: (opts) => { const s = readService(ctx, "settings"); return s ? s.describe(opts) : []; },
-        mutate: (ns, ops, rev) => {
-          const s = readService(ctx, "settings");
-          if (!s) return Promise.reject(new Error("union-search: settings service unavailable"));
-          return s.mutate(ns, ops, rev);
-        },
-        get writable() { const s = readService(ctx, "settings"); return s ? s.writable : true; },
-      };
-      // [0.10.17] takeover fires in inject (still guarded below for hosts without webServer)
+      // [0.10.17] settings guaranteed available here, initial takeover fires in inject
       try { applySearchTakeover(); } catch (e) {
         sctx.logger.warn("union-search: takeover in inject failed (non-fatal): " + (e && e.message || e));
       }
       if (!admissionProbed) {
         admissionProbed = true;
-        hostAdmission = probeHostAdmission(ctx);
+        // probeHostAdmission 会真实跑一遍宿主 authorize 瀑布；connection 服务可能晚于本
+        // 插件 provide，某些启动时序下会抛。这里必须兜住：探测失败降级为 "none"（强制回环，
+        // 安全底线不变），绝不能因探测抛错而让整段 effect 在注册路由前中断（否则桥静默不挂载
+        // → 全路由 404，且随启动时序非确定性地复现）。
+        try {
+          hostAdmission = probeHostAdmission(ctx);
+        } catch (e) {
+          hostAdmission = "none";
+          sctx.logger.warn("union-search: host admission probe failed, defaulting to loopback-only: " + (e && e.message || e));
+        }
       }
       // 结构模式（不含开关态）：决定路由是否声明 auth:'required'。
       const structuralMode = fenceMode(hostAdmission, false);
@@ -1565,7 +1720,7 @@ function apply(ctx, config) {
         onLoopbackFallback: warnLoopbackFallback,
       });
       const disposers = makeBridgeRoutes(
-        settingsFace,
+        sctx.settings,
         (request) => provider.search(request, undefined),
         (engine, query, timeRange) => {
           if (effectiveDisabledEngines(current()).includes(engine)) {
@@ -1583,7 +1738,20 @@ function apply(ctx, config) {
         // 实例池服务（段 5 · rc.13）：同样延迟求值——browser-cdp 可能晚于本插件挂载，
         // 而且它在 apply 之后才 provide；请求到达时再取，拿不到就报 available:false。
         () => { try { return ctx.get("browser-quick-search") } catch { return null } },
-        () => current()
+        () => current(),
+        // rc.4（task_4c.6）：判定件三证据位 + 「重新检测」落盘钩子。同样延迟求值：
+        // apply 尾部（watch/trip）才会写这些变量，而桥 handler 只在请求到达时读。
+        () => ({
+          reportAt,
+          reportPath,
+          injectFired,
+          refresh: (probe) => {
+            try {
+              onProbe(probe, null);
+            } catch {}
+            return { reportAt, reportPath, injectFired };
+          },
+        })
       ).map((route) =>
         // 0.2.3+ 的 auth 由宿主执行；0.2.2 及更早不认该字段（静默忽略），闸门在 gate 里。
         structuralMode === "authorize"
@@ -2867,31 +3035,22 @@ function apply(ctx, config) {
     sctx.effect(() => { refreshPrompt(); return () => { if (disposeSection) disposeSection(); disposeSection = null; }; }, "union-search: dynamic compact engine prompt");
   });
 
-  // 0.24.0-rc.2（task_4.2）：浏览器档 trip——一次性、可逆、不自动复活。延后 1.5s 再探：
-  // apply 期 dsh-browser-cdp 常常还没 provide（与 fence.ts 探测同形），立即判定会把
-  // 「装了、启了、只是挂载晚」误 trip。写盘失败降级为仅内存态关闭 + 日志，不阻塞挂载（R2）。
-  ctx.setTimeout(() => {
-    if (browserTierTripped) return;
-    if (current().browserTierEnabled !== false) {
-      const probe = probeBrowserDep(ctx, { force: true });
-      lastBrowserDepProbe = probe;
-      if (probe.state === "ready") return;
-      browserTierTripped = true;
-      browserTierTrip = false;
-      logger.warn(`union-search: browser tier auto-disabled (dep: ${probe.state}) - install/enable dsh-browser-cdp, then turn the browser-free switch back on manually`);
-      const settingsSvc = readService(ctx, "settings") ?? (() => { try { return ctx.get("settings"); } catch { return null; } })();
-      if (!settingsSvc || typeof settingsSvc.mutate !== "function") {
-        logger.warn("union-search: browser tier trip kept in-memory only (settings service unavailable)");
-        return;
-      }
-      void settingsSvc.mutate(UNION_SEARCH_NS, [{ op: "set", path: ["browserTierEnabled"], value: false }]).catch((error) => {
-        logger.warn(`union-search: browser tier trip could not persist (${error instanceof Error ? error.message : String(error)}); keeping in-memory state only`);
-      });
-    } else if (browserTierTrip === null) {
-      // 配置已是 false（历史 trip 落盘）：保持关闭，永不自动复活（R2）；只刷新探测缓存。
-      lastBrowserDepProbe = probeBrowserDep(ctx);
+  // 0.24.0-rc.4（task_4c.4/4c.5）：判定链终点。全部在 apply 直写（不在 inject 回调里）：
+  //   ① watchBrowserDep 同步首判 + internal/service 订阅（global:true）+ 写盘；
+  //   ② gateReadyThenTrip 递增重试 0→5s，首个 ready 即停，九次全败才 trip；
+  //   ③ 任何异常都吞掉并 warn —— 判定是证据面，绝不能把宿主挂载拖下水（spec §8）。
+  try {
+    gateWatchdogDispose = watchBrowserDep(ctx, (probe) => onProbe(probe, 0));
+    if (typeof ctx.effect === "function") {
+      ctx.effect(() => () => {
+        try { if (typeof gateWatchdogDispose === "function") gateWatchdogDispose(); } catch {}
+      }, "union-search: browser-dep watch");
     }
-  }, 1500);
+    // 首判已 ready（cdp 先于本插件 provide）或配置已关：不挂轮询，盘面已由首判落好。
+    if (!watchdogReady && current().browserTierEnabled !== false) gateReadyThenTrip();
+  } catch (error) {
+    logger.warn(`union-search: browser-dep watch failed (non-fatal, gate falls back to per-call probe): ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 export { assertFetchTargetAllowed };
@@ -2913,7 +3072,17 @@ export { BROWSER_TIER_ENGINES } from "./engines/route";
 // 0.24.0 feature.1：引擎标签矩阵（纯数据模块 re-export，client 半直接 import 同源）
 export { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "./engines/tags";
 // 0.24.0-rc.1：依赖探测面（门控/测试共用；readDepVersion/readPatchDisabledFlag 为审计钉点）
-export { probeBrowserDep, readDepVersion, readPatchDisabledFlag } from "./browser-dep";
+// 0.24.0-rc.4：判定硬化面——watchBrowserDep（首判+push 订阅）、writeProbeReport（原子落盘）、
+//   resolveProfileDir（显式解析，禁 process.cwd()）、browserDepReportPath（脚本/测试共用路径）。
+export {
+  probeBrowserDep,
+  readDepVersion,
+  readPatchDisabledFlag,
+  watchBrowserDep,
+  writeProbeReport,
+  resolveProfileDir,
+  browserDepReportPath,
+} from "./browser-dep";
 
 export {
   ALL_ENGINES,

@@ -972,11 +972,62 @@ dsh-tui 不加载插件的 client 半边（面板/卡片/设置页），也调�
 7 个 `<engine>_browser` 引擎借 **dsh-browser-cdp**（≥1.15.0）的已登录浏览器访问搜索引擎再结构化，
 因此有一条硬依赖：必须先安装、且处于启用态。
 
+### 三层判定：只有 L1 参与门控
+
+| 层 | 读什么 | 参与门控 | 不成立的含义 |
+|---|---|---|---|
+| **L1 运行时**（唯一权威） | `ctx.reflect.get("browser-fetch")` 带 `fetchRenderedHtml` + `internal/service` 推送 | **是** | cdp 未 provide / 未加载 / 不可见 |
+| L2 安装 | `profile/node_modules/dsh-browser-cdp/package.json` 版本 | 否（只做文案） | 没装 |
+| L3 启用 | `cordis.patch.yml` 该条 `disabled: true` | 否（只做文案） | 被停用 |
+
+对外仍四态 `ready` / `installed-disabled` / `installed-not-loaded` / `not-installed`，
+但 `state === "ready"` **当且仅当** L1 成立；`gateOpen = browserTierEnabled && serviceReady`。
+判定链是 push 优先、轮询兜底：`internal/service` 事件（`global: true`）翻转，事件没到达时按
+0/100/250/500/1000/2000/3000/4000/5000ms 递增重试（首个 ready 即停，**九次全败才 trip**）。
+
+### 一条命令验活（离线，不要鉴权、不看日志）
+
+重启宿主后：
+
+```bash
+node node_modules/dsh-union-search/bin/probe-browser-dep.mjs        # 退出码 0 = ready
+node node_modules/dsh-union-search/bin/probe-browser-dep.mjs --json # 机器可读
+```
+
+它只读三份落盘件，不联网、不读 `~/.dsh/logs`：
+
+1. `$DSH_HOME/union-search/browser-dep.json` —— 本插件本次 boot 的判定（含 `serviceSource`
+   `reflect`/`event`、`attemptMs`、`injectFired`、`mountAt`）；
+2. `<egoStateDir>/activation.json` —— dsh-browser-cdp ≥1.21.5 的 provide 结局
+   （`provideApi` / `provided[]` / `failed[]`；`egoStateDir` 在 Windows 上是
+   `%LOCALAPPDATA%\ego-lite-linux`）；
+3. `$DSH_HOME/union-search/deploy-receipt.json` —— 两包部署回执（sha256 + 版本串 + 标记串）。
+
+退出码：`0` ready / `3` installed-not-loaded / `4` installed-disabled / `5` not-installed /
+`6` 部署不一致或 `--expect` 不符 / `2` 无判定件。加 `--expect <state>` 可当预检断言用。
+
+### 失败唯一归因（六环）
+
+| 现象 | 结论 |
+|---|---|
+| 无 `browser-dep.json` | 本插件没进 apply（或落盘失败/不是已安装形态） |
+| 无 `activation.json` | cdp 未加载（或不是 ≥1.21.5） |
+| `activation.provided` 缺 `browser-fetch` 且 `failed` 有值 | cdp 的 provide 抛错 —— 只这一条该改 cdp |
+| `injectFired=false` | 宿主没触发 inject（记版本，**不改判定链**） |
+| `serviceReady=false` 但 cdp 已 provide | 看判定件的 `serviceSource`（reflect / event） |
+| `serviceReady=true` 但 `gateOpen=false` | 总开关被关 / 曾 trip 落盘过 —— 手动重开 |
+| 回执 sha256 与现盘不等 | 部署被覆盖（只更新了单包）—— 重跑 `bin/deploy-lib.mjs` |
+
+### 部署与门控行为
+
 1. **安装**：在 profile 目录 `pnpm add dsh-browser-cdp@latest` 后重启宿主；
-2. **启用**：设置页「Union Search」卡片顶部的 **browser-free 依赖块**实时显示四态——
+2. **部署**（仓库侧）：`node bin/deploy-lib.mjs --pkg dsh-browser-cdp && node bin/deploy-lib.mjs --pkg union-search`
+   —— 备份 → 复制 → sha256/版本串/标记串三向核对 → 写回执 → 失败自动回滚；
+3. **启用**：设置页「Union Search」卡片顶部的 **browser-free 依赖块**实时显示四态——
    `就绪` / `已安装但被禁用`（去「插件」页启用，cordis.patch.yml 行级 `disabled: true`）/
-   `已安装但未加载`（重启宿主）/ `未安装`；「重新检测」按钮免缓存重探；
-3. **门控**：总开关 `browserTierEnabled` 默认开，但启动探测到依赖未就绪会**一次性自动关闭**
+   `已安装但未加载`（重启宿主）/ `未安装`；「重新检测」按钮免缓存重探**并顺带落盘**；
+   块内还显示判定证据行（来源 / 落盘时刻 / inject 是否触发）；
+4. **门控**：总开关 `browserTierEnabled` 默认开，但启动判定九次全败才**一次性自动关闭**
    （写回配置 + 日志）；依赖恢复后**不会自动复活**，需回设置页手动重新打开。开关关闭期间
    整族浏览器档不进 auto 链/回退链，点名会直接报 `browser tier is off: dsh-browser-cdp is <state>`，
    「测试全部引擎」对浏览器档返回 skipped 不真跑。
