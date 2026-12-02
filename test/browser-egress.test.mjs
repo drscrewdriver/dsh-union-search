@@ -203,3 +203,35 @@ test("searchBrowserProvider：egress 一路传到 transport（含硬闸的国内
   // 三态之一被显式下发（旧行为是布尔 false 时不下发——那时「无头」是缺省值，不用传）。
   assert.deepEqual(cn.calls[0].quickSearchOptions, { slotKey: "direct", headless: "auto" });
 });
+
+// ── 0.24.11（task_C.6）：按引擎窗口形态 ──────────────────────────────────────
+test("browserWindowMode：显式值压过档位默认，三档都认", () => {
+  const proxy = "http://127.0.0.1:30987";
+  const base = { browserProxy: proxy };
+  // 外网档默认 headed，国内档默认 auto —— 显式值必须两边都能改
+  assert.equal(resolveBrowserEgress({ ...base, browserWindowMode: { yandex_browser: "headless" } }, "yandex_browser").headless, "headless");
+  assert.equal(resolveBrowserEgress({ ...base, browserWindowMode: { baidu_browser: "headed" } }, "baidu_browser").headless, "headed");
+  assert.equal(resolveBrowserEgress({ ...base, browserWindowMode: { google_browser: "auto" } }, "google_browser").headless, "auto");
+});
+
+test("browserWindowMode：空表/空串/非法值都不推翻档位默认，非法值留 note", () => {
+  const proxy = "http://127.0.0.1:30987";
+  const base = { browserProxy: proxy };
+  assert.equal(resolveBrowserEgress({ ...base }, "yandex_browser").headless, "headed", "空表 = 档位默认");
+  assert.equal(resolveBrowserEgress({ ...base, browserWindowMode: { yandex_browser: "" } }, "yandex_browser").headless, "headed", "空串不覆盖");
+  const bad = resolveBrowserEgress({ ...base, browserWindowMode: { yandex_browser: "on" } }, "yandex_browser");
+  assert.equal(bad.headless, "headed", "认不出的值不推翻默认");
+  assert.match(bad.note ?? "", /browserWindowMode\["yandex_browser"\] ignored/, "但必须留 note");
+});
+
+test("browserWindowMode：键与值都归一化（大小写/空白）", () => {
+  const proxy = "http://127.0.0.1:30987";
+  assert.equal(resolveBrowserEgress({ browserProxy: proxy, browserWindowMode: { " YANDEX_BROWSER ": " Headless " } }, "yandex_browser").headless, "headless");
+  assert.equal(resolveBrowserEgress({ browserProxy: proxy, browserWindowMode: { yandex_browser: "HEADED" } }, "yandex_browser").headless, "headed");
+});
+
+test("槽键不受窗口形态影响：形态是进程参数，不是出口", () => {
+  const proxy = "http://127.0.0.1:30987";
+  assert.equal(resolveBrowserEgress({ browserProxy: proxy, browserWindowMode: { yandex_browser: "headless" } }, "yandex_browser").slotKey, "proxy");
+  assert.equal(resolveBrowserEgress({ browserProxy: proxy, browserWindowMode: { yandex_browser: "headed" } }, "yandex_browser").slotKey, "proxy");
+});

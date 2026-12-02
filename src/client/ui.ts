@@ -453,7 +453,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.10";
+export const PLUGIN_VERSION = "0.24.11-rc.1";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -1171,6 +1171,8 @@ export function UnionSearchCard(props) {
   const [browserProxy, setBrowserProxy] = react.useState("");
   const [engineEgress, setEngineEgress] = react.useState({});
   const [browserEgress, setBrowserEgress] = react.useState({});
+  // 0.24.11：按引擎的窗口形态（空表 = 全按档位默认）
+  const [browserWindowMode, setBrowserWindowMode] = react.useState({});
   // 实例池视图（rc.13）：`null` = 还没拿到；拿不到时是 { available:false, reason }
   // 而不是空池——「服务没提供」必须与「池里没槽」画成两句话。
   const [pool, setPool] = react.useState(null);
@@ -1301,6 +1303,7 @@ export function UnionSearchCard(props) {
       browserProxy: String(browserProxy).trim(),
       engineEgress: engineEgress ?? {},
       browserEgress: browserEgress ?? {},
+      browserWindowMode: browserWindowMode ?? {},
     };
     if (searxngMode === "local") snapshot.searxngLocalUrl = (searxngLocalUrl || "").trim() || "http://localhost:8080";
     if (searxngMode === "custom") {
@@ -1389,6 +1392,7 @@ export function UnionSearchCard(props) {
           setBrowserProxy(typeof v.browserProxy === "string" ? v.browserProxy : "");
           setEngineEgress(v.engineEgress && typeof v.engineEgress === "object" && !Array.isArray(v.engineEgress) ? { ...v.engineEgress } : {});
           setBrowserEgress(v.browserEgress && typeof v.browserEgress === "object" && !Array.isArray(v.browserEgress) ? { ...v.browserEgress } : {});
+          setBrowserWindowMode(v.browserWindowMode && typeof v.browserWindowMode === "object" && !Array.isArray(v.browserWindowMode) ? { ...v.browserWindowMode } : {});
           setSearxngLang(typeof v.searxngLanguage === "string" && v.searxngLanguage ? v.searxngLanguage : "auto");
           // secrets 字段标记哪些 key 已配置（值被脱敏，仅显示"已配置"）
           const configured: any = {};
@@ -1660,6 +1664,7 @@ export function UnionSearchCard(props) {
       ops.push({ op: "set", path: ["browserProxy"], value: String(browserProxy).trim() });
       ops.push({ op: "set", path: ["engineEgress"], value: engineEgress ?? {} });
       ops.push({ op: "set", path: ["browserEgress"], value: browserEgress ?? {} });
+      ops.push({ op: "set", path: ["browserWindowMode"], value: browserWindowMode ?? {} });
       ops.push({ op: "set", path: ["searxngLanguage"], value: searxngLang });
       const result = await bridgeMutate({ ns: NS, ops });
       if (!result || !result.ok) {
@@ -2409,6 +2414,17 @@ react_jsx_runtime.jsx(Section, { id: "proxy", title: (t as any).sec_proxy, defau
                 },
                 onChangeBrowserEgress: (id, mode) => {
                   setBrowserEgress({ ...browserEgress, [id]: mode });
+                  setDirty(true);
+                  setFailed(false);
+                  setSaveError("");
+                },
+                browserWindowMode,
+                onChangeBrowserWindowMode: (id, mode) => {
+                  // 空串 = 清掉该项（跟随档位默认），不是写一个 "auto" 把默认值冻进配置。
+                  const next = { ...browserWindowMode };
+                  if (mode === "") delete next[id];
+                  else next[id] = mode;
+                  setBrowserWindowMode(next);
                   setDirty(true);
                   setFailed(false);
                   setSaveError("");

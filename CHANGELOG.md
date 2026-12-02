@@ -1,3 +1,18 @@
+## 0.24.11-rc.1 (2026-12-03)
+**按引擎钉窗口形态（`browserWindowMode`）。** 0.24.9 只是把三态**透传**下去，用谁的值由档位一刀切；
+这一版给用户按引擎选择的落点。
+
+- 新配置 `browserWindowMode: Record<engineId, "auto"|"headless"|"headed">`（`z.dict`，空表 = 全按档位默认）。
+  优先级：`browserWindowMode[engine]` > 档位默认（外网 headed / 国内 auto）。
+- 键与值都归一化（`" YANDEX_BROWSER ": " Headless "` 也认）；空串不覆盖；认不出的值不推翻默认，
+  但**必须留 note**——静默忽略会让面板显示"已设置"而行为没变。
+- 面板新增「本引擎窗口形态」逐引擎下拉（auto/headless/headed + 空=默认）。选空 = 从配置里删掉该项，
+  不是把当前默认值冻进配置。附 Google 的 reCAPTCHA 指引（撞墙改 headed、过一次再重试）。
+- **回退了一个错误判断**：原计划要在这一版做「外网引擎独占槽 `engine:<id>`」，复核 cdp 池语义后否决——
+  同槽键 = 同实例同 profile，**共享槽正是 cookie 跨引擎复用的载体**；按引擎拆槽等于每个引擎各背一份 profile，
+  内存翻倍且每份都要重新登录。槽键继续只由出口（direct/proxy）决定。
+- 门禁：browser-egress 增 4 例（显式压过默认 / 空与非法值 / 键值归一化 / 槽键不受形态影响）；460/460 通过。
+
 ## 0.24.10-rc.1 (2026-12-03)
 **新增 `google_browser`（Google，udm=14 Web 档）。** 这是本插件第一个「上网必须走代理 + 自带验证码墙判据」的浏览器引擎。
 

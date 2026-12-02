@@ -217,12 +217,21 @@ export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: strin
   // 早前它写在「走代理」分支里，于是 `browserEgress: { yandex_browser: 'direct' }` 会让
   // yandex 变成无头——而无头下 yandex 是**超时**而不是 humanCheck，人连窗口都看不到就收到失败。
   // 档位规则（task_3.5：外网档有头、其余无头）不能被出口选择覆盖。
-  const headless: BrowserWindowMode = OFFSHORE_BROWSER_ENGINES.includes(id) ? "headed" : "auto";
+  const tierDefault: BrowserWindowMode = OFFSHORE_BROWSER_ENGINES.includes(id) ? "headed" : "auto";
+  // 0.24.11（task_C.2）：按引擎的显式形态优先于档位默认。认不出的值不推翻默认，但留 note。
+  const winPicked = readWindowMode(cfg?.browserWindowMode, id);
+  const headless: BrowserWindowMode = winPicked.mode ?? tierDefault;
   const picked = readEgressMode(cfg?.browserEgress, id);
+  // note 合并：出口的 note 与形态的 note 都要能看见（两者都可能解释「为什么行为和配置不符」）。
+  const mergedNote = [picked.note, winPicked.note].filter(Boolean).join("; ") || undefined;
   // 所有出口都从 finish() 出：note 一旦产生就必须跟着结果走（含「被忽略的 mode +
   // 默认表生效」这种看起来正常的路径），否则「用户写了配置但行为不是他想的」仍然不可见。
   const finish = (slotKey: string, proxy: string, overrideNote?: string) => {
-    const note = overrideNote ?? picked.note;
+    // ⚠️ 0.24.11 复核后**不做**按引擎槽隔离（原 task_C.3 的判断是错的）：
+    // cdp 的池是「同槽键 = 同一实例 + 同一 profile，代理值变了才杀旧建新」。
+    // 也就是说**共享槽正是 cookie 跨引擎复用的载体**——登录一次，同槽的引擎都带着走。
+    // 按引擎拆槽会让每个引擎各背一份 profile：内存翻倍，且每份都要重新登录一次。
+    const note = overrideNote ?? mergedNote;
     return { slotKey, proxy, headless, ...(note ? { note } : {}) };
   };
   if (NEVER_PROXY_BROWSER_ENGINES.includes(id)) return finish("direct", "");
@@ -251,6 +260,30 @@ export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: strin
  * 实际每个请求都直连，日志里一句提示都没有。归一化后只剩「拼错」这一种失败，且带 note。
  * 不做 `_browser` 后缀推断：那会让「引擎名写错」变成「静默作用到另一个引擎」。
  */
+/**
+ * 读某引擎的显式窗口形态（0.24.11 / task_C.2）。
+ *
+ * 与 readEgressMode 同一套宽容度：键与值都归一化（`" Headless "` / `"HEADLESS"` 都算）。
+ * 认不出的值**不推翻档位默认**，但必须留 note——静默忽略会让面板显示"已设置"而行为没变。
+ */
+function readWindowMode(table: unknown, id: string): { mode?: BrowserWindowMode; note?: string } {
+  if (!table || typeof table !== "object") return {};
+  const bag = table as Record<string, unknown>;
+  let raw: unknown;
+  let found = false;
+  for (const key of Object.keys(bag)) {
+    if (key.trim().toLowerCase() !== id) continue;
+    raw = bag[key];
+    found = true;
+    break;
+  }
+  if (!found) return {};
+  const value = String(raw ?? "").trim().toLowerCase();
+  if (!value) return {};
+  if (value === "auto" || value === "headless" || value === "headed") return { mode: value };
+  return { note: `browserWindowMode["${id}"] ignored: "${String(raw)}" is not auto/headless/headed` };
+}
+
 function readEgressMode(table: unknown, id: string): { mode?: string; note?: string } {
   if (!table || typeof table !== "object") return {};
   const bag = table as Record<string, unknown>;

@@ -74,6 +74,11 @@ export const Config = z.object({
   // 国内浏览器档（baidu_browser / so360_browser / sogou_browser）受硬闸保护，
   // 即使在这里显式写 proxy 也不生效（见 engines/common.ts resolveBrowserEgress）。
   browserEgress: z.dict(z.string()).default({}).volatile(),
+  // 0.24.11（task_C.1）：按引擎钉窗口形态 `Record<engineId, "auto"|"headless"|"headed">`。
+  // 空表 = 全部按**档位默认**（外网 headed、国内 auto）。这张表存在的理由：
+  // 同一个外网引擎，有人要「不弹窗直接失败」（headless）、有人要「撞墙就弹窗让我过」（auto），
+  // 档位默认只能取一种。空值/非法值一律归一成 auto，并留 note（不静默）。
+  browserWindowMode: z.dict(z.string()).default({}).volatile(),
   // SearXNG 返回语言（0.10.3）："auto"（缺省）= query 文字检测优先、设置页语言兜底；
   // 显式值（如 zh-CN/en/ja/all）= 锁定档，不再随 query 变化
   searxngLanguage: z.string().default("auto").volatile(),

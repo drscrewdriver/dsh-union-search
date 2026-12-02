@@ -30,6 +30,12 @@ const ZH: Record<string, string> = {
     followLegacyActive: "cdp 未读到代理，当前使用下方后备值",
     followLegacyIdle: "已由 dsh-browser-cdp 接管，后备值暂不生效（仍可编辑，读不到 cdp 时自动启用）",
     followEmpty: "还没有读到跟随状态",
+    windowModeTitle: "本引擎窗口形态",
+    windowAuto: "auto（无头起步，撞墙才弹窗）",
+    windowHeadless: "headless（钉死无头，撞墙直接报错）",
+    windowHeaded: "headed（一上来就有头）",
+    windowModeHint: "空 = 按档位默认（外网档有头、国内档 auto）。Google 建议 headless：能跑就不弹窗。",
+    windowModeGoogleHint: "Google 的 reCAPTCHA 常需人眼过一次：撞墙时把这里改成 headed，在浏览器窗口里完成验证后重试。",
     proxyHttpPh: "例如 127.0.0.1:30987",
     proxyBrowserLabel: "浏览器层代理（--proxy-server，冷启动生效）",
     proxyBrowserHint: "host:port 或 http://host:port；留空 = 直连。**不支持带账号密码**（会明文进进程命令行，含 @ 的值会被拒绝并回落到直连）。改完要等该槽的浏览器重启才生效。",
@@ -100,6 +106,12 @@ const EN: Record<string, string> = {
     followLegacyActive: "No proxy read from cdp — the fallback below is in use",
     followLegacyIdle: "Owned by dsh-browser-cdp; the fallback is inactive (still editable, used automatically when cdp has none)",
     followEmpty: "Follow state not read yet",
+    windowModeTitle: "Window mode for this engine",
+    windowAuto: "auto (headless first, pops a window only when blocked)",
+    windowHeadless: "headless (never pops a window; reports the wall as an error)",
+    windowHeaded: "headed (visible window from the start)",
+    windowModeHint: "Empty = tier default (offshore headed, domestic auto). Google is happiest headless.",
+    windowModeGoogleHint: "Google's reCAPTCHA often needs one human pass: switch to headed when blocked, solve it, then retry.",
     proxyHttpPh: "e.g. 127.0.0.1:30987",
     proxyBrowserLabel: "Browser-layer proxy (--proxy-server, cold start)",
     proxyBrowserHint: "host:port or http://host:port; empty = direct. **Credentials are not supported** (they would land in the process command line in clear text; values containing @ are rejected and fall back to direct). Takes effect after that slot's browser restarts.",
@@ -256,6 +268,9 @@ export interface ProxyPanelProps {
   onChangeHttpsProxy: (value: string) => void
   onChangeBrowserProxy: (value: string) => void
   onChangeEngineEgress: (id: string, mode: string) => void
+  /** 0.24.11：按引擎钉窗口形态（auto/headless/headed）；空 = 按档位默认。 */
+  browserWindowMode?: Record<string, string>
+  onChangeBrowserWindowMode?: (id: string, mode: string) => void
   onChangeBrowserEgress: (id: string, mode: string) => void
   /** 探测结果（rc.15 起）：`null` = 没探测过；`{ error }` = 探测失败。 */
   probe?: { verdict?: { state?: string; direct?: string[]; proxy?: string[] }; proxyConfigured?: boolean; error?: string } | null
@@ -366,6 +381,40 @@ function followBlock(p: ProxyPanelProps): any {
     h("p", { className: "dshfs-hint" }, t.followAuthNote))
 }
 
+const WINDOW_MODES: Array<{ value: string; key: string }> = [
+  { value: "", key: "windowAuto" },
+  { value: "headless", key: "windowHeadless" },
+  { value: "headed", key: "windowHeaded" },
+]
+
+/**
+ * 按引擎的窗口形态（0.24.11 / task_C.5）。
+ *
+ * 为什么给整行下拉而不是开关：三态里 `auto` 与 `headless` 的区别正是「撞墙能不能弹窗」，
+ * 布尔表达不出来（0.24.9 之前正是这个坑）。空值 = 跟随档位默认，避免把默认值写死进配置。
+ */
+function windowModeBlock(p: ProxyPanelProps): any {
+  const t = p.t
+  if (p.onChangeBrowserWindowMode === undefined) return null
+  const table = p.browserWindowMode ?? {}
+  const rows = EGRESS_BROWSER_DEFAULT_PROXY.map((id) => {
+    const current = String(table[id] ?? "").trim().toLowerCase()
+    const value = current === "headless" || current === "headed" ? current : ""
+    return h("div", { style: ROW_STYLE, key: "win-" + id },
+      h("span", { style: { ...NAME_STYLE, flex: "1 1 auto" } }, p.engineLabel(id)),
+      h("select", {
+        style: { font: "inherit", fontSize: "12px" },
+        value,
+        onChange: (event: any) => p.onChangeBrowserWindowMode?.(id, String(event?.target?.value ?? "")),
+      }, WINDOW_MODES.map((option) => h("option", { value: option.value, key: option.key }, t[option.key]))))
+  })
+  return h("div", { className: "dshfs-field", key: "window-mode" },
+    h("div", { className: "dshfs-label" }, t.windowModeTitle),
+    h("p", { className: "dshfs-hint" }, t.windowModeHint),
+    h("p", { className: "dshfs-hint" }, t.windowModeGoogleHint),
+    h("div", null, rows))
+}
+
 function poolBlock(p: ProxyPanelProps): any {
   const t = p.t
   const pool = p.pool
@@ -470,6 +519,7 @@ export function proxySectionChildren(p: ProxyPanelProps): any[] {
     probeBlock(p),
     tableBlock({ title: t.tableHttpTitle, hint: t.tableHttpHint, gateHint: t.hardGateHint, rows: [...httpGateRows, ...httpRows] }),
     tableBlock({ title: t.tableBrowserTitle, hint: t.tableBrowserHint, gateHint: t.hardGateHint, rows: [...browserGateRows, ...browserRows] }),
+    windowModeBlock(p),
     poolBlock(p),
   ]
 }
