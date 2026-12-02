@@ -124,4 +124,18 @@ const autoSaveCore: UserConfig = {
   outputOptions: { entryFileNames: 'auto-save.mjs' },
 }
 
-export default defineConfig([host, mcpAdapter, client, cliRestore, cliServer, autoSaveCore])
+/** G3/G4：star 页脚节点契约（10 语 / aria / 收敛态 / 样式）单独出一份 ESM 给单测，同源不复制。 */
+const starRowCore: UserConfig = {
+  name: `${ID}/star-row`,
+  entry: { 'star-row': 'src/client/star-row-copy.ts' },
+  outDir: 'tools',
+  format: ['esm'],
+  platform: 'neutral',
+  target: 'es2022',
+  dts: false,
+  minify: false,
+  clean: false,
+  outputOptions: { entryFileNames: 'star-row.mjs' },
+}
+
+export default defineConfig([host, mcpAdapter, client, cliRestore, cliServer, autoSaveCore, starRowCore])

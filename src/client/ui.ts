@@ -3447,7 +3447,12 @@ react_jsx_runtime.jsx(Section, { id: "update", title: t.sec_update, defaultOpen:
               react_jsx_runtime.jsx("div", {
                 key: "star-row",
                 style: { width: "100%" },
-                ref: (n: HTMLElement | null) => { if (n && !n.firstChild) n.appendChild(mountStarRow()) },
+                // G3：守卫改按「有没有 star 节点」判，不再按 firstChild —— React 重渲染清空自挂子树后要能补挂
+                ref: (n: HTMLElement | null) => {
+                  if (!n) return;
+                  if (n.querySelector(".dsh-star-foot, .dsh-star-foot-collapsed, .dsh-star-row")) return;
+                  n.appendChild(mountStarRow());
+                },
               }),
               ],
             })

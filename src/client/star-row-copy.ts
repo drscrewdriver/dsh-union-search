@@ -85,7 +85,7 @@ function pickLang(): { ask: string } {
 const STAR_VERSION = "0.24.3-rc.1";
 // STAR-VER:END
 
-const STAR_FOOT_COPY: Record<string, { ask: string; star: string; issue: string; support: string }> = {
+export const STAR_FOOT_COPY: Record<string, { ask: string; star: string; issue: string; support: string }> = {
   zh: { ask: "觉得好用？", star: "去 GitHub 点个 Star", issue: "反馈建议 / 提 issue", support: "我已支持" },
   en: { ask: "Finding it useful?", star: "Star on GitHub", issue: "Feedback / open an issue", support: "Supported, thanks" },
   ja: { ask: "お役に立っていますか？", star: "GitHub でスター", issue: "ご意見・不具合報告", support: "サポートしました" },
@@ -99,7 +99,8 @@ const STAR_FOOT_COPY: Record<string, { ask: string; star: string; issue: string;
 };
 
 const STAR_FOOT_STYLE_ID = "dsh-star-foot-style";
-const STAR_FOOT_STYLE = [
+/** G4：导出给 tools/star-row.mjs 单测（节点契约 / 焦点环 / 截断），不进包对外导出面。 */
+export const STAR_FOOT_STYLE = [
   ".dsh-star-foot{display:flex;flex-direction:column;align-items:flex-start;gap:6px;",
   "font-size:12px;line-height:1.6;color:inherit;opacity:.85;margin-top:10px}",
   ".dsh-star-foot:hover{opacity:1}",
@@ -113,8 +114,12 @@ const STAR_FOOT_STYLE = [
   ".dsh-star-btn{display:inline-flex;align-items:center;gap:4px;flex:none;appearance:none;",
   "font:inherit;font-size:11px;line-height:1.5;padding:2px 10px;border-radius:999px;",
   "border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;",
-  "text-decoration:none;opacity:.75}",
+  "text-decoration:none;opacity:.75;max-width:100%;overflow:hidden;",
+  "text-overflow:ellipsis;white-space:nowrap}",
   ".dsh-star-btn:hover{opacity:1;text-decoration:none}",
+  // G4：键盘可达 —— 三个胶囊都有可见外环（Tab 走到才算），不靠 hover 才看得见
+  ".dsh-star-btn:focus-visible{outline:2px solid currentColor;outline-offset:2px;opacity:1}",
+  ".dsh-star-foot-collapsed a:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:4px}",
   ".dsh-star-foot-collapsed{display:flex;align-items:center;gap:8px;flex-wrap:wrap;",
   "font-size:12px;line-height:1.6;color:inherit;opacity:.72;margin-top:10px}",
   ".dsh-star-foot-collapsed .dsh-star-row{display:inline-flex;align-items:center;gap:7px;",
@@ -123,7 +128,7 @@ const STAR_FOOT_STYLE = [
 ].join("");
 
 /** 宿主语言标签归一：取 `documentElement.lang` 的前缀，命中 STAR_LANGS 即用。 */
-function starLang(): string {
+export function starLang(): string {
   const tag = (typeof document !== "undefined" && document.documentElement.lang) || "";
   const low = tag.toLowerCase();
   for (const cand of STAR_LANGS) if (low.startsWith(cand)) return cand;
@@ -190,9 +195,11 @@ function footItem(d: Document, tag: "a" | "span", text: string, href?: string): 
 }
 
 /** 描边胶囊动作：链接与按钮共用一套外观（issue 也不再是裸链接）。 */
-function footBtn(d: Document, tag: "a" | "button", text: string, href?: string): HTMLElement {
+function footBtn(d: Document, tag: "a" | "button", text: string, href?: string, ariaLabel?: string): HTMLElement {
   const el = d.createElement(tag);
   el.className = "dsh-star-btn";
+  // G4：动作文案里带 emoji（⭐ / 💬），读屏会念成乱码——统一挂纯文字 aria-label
+  if (ariaLabel) el.setAttribute("aria-label", ariaLabel);
   if (tag === "a" && href) {
     const a = el as HTMLAnchorElement;
     a.href = href;
@@ -218,7 +225,8 @@ function collapsedFoot(neutral: HTMLAnchorElement, d: Document, issuesUrl: strin
   box.className = "dsh-star-foot-collapsed";
   neutral.className = "dsh-star-row";
   box.appendChild(neutral);
-  box.appendChild(footBtn(d, "a", "💬 " + (STAR_FOOT_COPY[starLang()] ?? STAR_FOOT_COPY.en!).issue, issuesUrl));
+  const collapsedCopy = STAR_FOOT_COPY[starLang()] ?? STAR_FOOT_COPY.en!;
+  box.appendChild(footBtn(d, "a", "💬 " + collapsedCopy.issue, issuesUrl, collapsedCopy.issue));
   return box;
 }
 
@@ -236,6 +244,8 @@ function extendedStarRow(neutral: HTMLAnchorElement, d: Document): HTMLElement |
 
   const row = d.createElement("div");
   row.className = "dsh-star-foot";
+  // G3：稳定标记 —— 目检 / 取证 / 重挂载守卫都靠它（document.querySelector('[data-dsh-star-row]')）
+  row.setAttribute("data-dsh-star-row", "1");
 
   // 行1：版本 · 问句 · ⭐ Star · [我已支持]
   const line1 = d.createElement("div");
@@ -246,12 +256,13 @@ function extendedStarRow(neutral: HTMLAnchorElement, d: Document): HTMLElement |
   line1.appendChild(ver);
   line1.appendChild(footDot(d));
   line1.appendChild(footItem(d, "span", copy.ask));
-  line1.appendChild(footBtn(d, "a", "⭐ " + copy.star, REPO_URL));
+  line1.appendChild(footBtn(d, "a", "⭐ " + copy.star, REPO_URL, copy.star));
   line1.appendChild(footDot(d));
   const support = d.createElement("button");
   support.type = "button";
   support.className = "dsh-star-btn dsh-star-support";
   support.textContent = copy.support;
+  support.setAttribute("aria-label", copy.support);
   support.addEventListener("click", function () {
     starSupport();
     if (row.parentNode) row.parentNode.replaceChild(collapsedFoot(neutral, d, issuesUrl), row);
@@ -261,7 +272,7 @@ function extendedStarRow(neutral: HTMLAnchorElement, d: Document): HTMLElement |
   // 行2：💬 issue（issue 与 star 分离，独占一行）
   const line2 = d.createElement("div");
   line2.className = "dsh-star-foot-line";
-  line2.appendChild(footBtn(d, "a", "💬 " + copy.issue, issuesUrl));
+  line2.appendChild(footBtn(d, "a", "💬 " + copy.issue, issuesUrl, copy.issue));
 
   row.appendChild(line1);
   row.appendChild(line2);
