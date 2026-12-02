@@ -481,13 +481,27 @@ export const normalizeFallbackOn = (value) => {
   return [...new Set(value.filter((id) => FAILURE_CLASSES.some((cls) => cls.id === id)))];
 };
 
+// 桥响应安全解析：非 2xx 或响应体非 JSON（如宿主对未注册路由返回纯文本 "not found"）
+// 时返回结构化 {ok:false, message}，而不是让 response.json() 抛 SyntaxError 把崩溃串直接暴露给用户。
+async function bridgeJson(response, label) {
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
+  if (!response.ok) {
+    const msg = parsed && parsed.message ? String(parsed.message) : (label + " HTTP " + response.status + (text ? ": " + text.slice(0, 80) : ""));
+    return { ok: false, code: "bridge-http", message: msg };
+  }
+  if (parsed === null) return { ok: false, code: "bridge-bad-json", message: label + " 返回的不是 JSON（桥可能未挂载）" };
+  return parsed;
+}
+
 export async function bridgeDescribe() {
   const response = await fetch(`${BRIDGE_PREFIX}/describe`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: "{}",
   });
-  return response.json();
+  return bridgeJson(response, "describe");
 }
 
 export async function bridgeMutate(payload) {
@@ -515,7 +529,7 @@ export async function bridgeBrowserDep(payload) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload ?? {}),
   });
-  return response.json();
+  return bridgeJson(response, "browser-dep");
 }
 
 export async function bridgeSearxngProbe(urls) {
