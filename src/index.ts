@@ -3090,6 +3090,8 @@ export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES,
 export { BROWSER_TIER_ENGINES } from "./engines/route";
 // 0.24.0 feature.1：引擎标签矩阵（纯数据模块 re-export，client 半直接 import 同源）
 export { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "./engines/tags";
+// 0.24.1：批量启用/禁用的纯计算（client 半同源；导出面新增 1 项，基线同步 + CHANGELOG 记账）
+export { computeBatchToggle } from "./engines/batch-engines";
 // 0.24.0-rc.1：依赖探测面（门控/测试共用；readDepVersion/readPatchDisabledFlag 为审计钉点）
 // 0.24.0-rc.4：判定硬化面——watchBrowserDep（首判+push 订阅）、writeProbeReport（原子落盘）、
 //   resolveProfileDir（显式解析，禁 process.cwd()）、browserDepReportPath（脚本/测试共用路径）。

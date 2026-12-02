@@ -169,3 +169,4 @@ verifyInstalledVersion
 watchBrowserDep
 wrapUntrustedBlock
 writeProbeReport
+computeBatchToggle

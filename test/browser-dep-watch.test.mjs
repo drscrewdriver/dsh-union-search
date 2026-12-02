@@ -122,14 +122,27 @@ function applyHarness({ service = null, config = {}, injectRuns = true } = {}) {
   // 判定链走全局定时器，这里换成可驱动的 spy。桩里不得再补假的 ctx.setTimeout。
   const realSetTimeout = globalThis.setTimeout;
   const realClearTimeout = globalThis.clearTimeout;
-  globalThis.setTimeout = (fn, delay) => {
+  const spySetTimeout = (fn, delay) => {
     const token = { fn, delay, cleared: false };
     timers.push(token);
     return token;
   };
-  globalThis.clearTimeout = (token) => {
+  const spyClearTimeout = (token) => {
     if (token && typeof token === "object" && "cleared" in token) token.cleared = true;
     else realClearTimeout(token);
+  };
+  let spying = false;
+  const installSpy = () => {
+    if (spying) return;
+    globalThis.setTimeout = spySetTimeout;
+    globalThis.clearTimeout = spyClearTimeout;
+    spying = true;
+  };
+  const uninstallSpy = () => {
+    if (!spying) return;
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+    spying = false;
   };
   const mutates = [];
   const providers = [];
@@ -164,26 +177,27 @@ function applyHarness({ service = null, config = {}, injectRuns = true } = {}) {
       return callback(Object.assign({}, ctx, { settings, webServer: { register: () => () => {} } }));
     },
   };
-  apply(ctx, config);
+  installSpy();
+  try { apply(ctx, config); } finally { uninstallSpy(); }
   return {
     warns, timers, mutates, listeners, services, ctx,
-    restore() {
-      globalThis.setTimeout = realSetTimeout;
-      globalThis.clearTimeout = realClearTimeout;
-    },
+    restore() { uninstallSpy(); },
     pending() { return timers.filter((t) => !t.cleared); },
     /** 按 FIFO 跑档位；before(n) 在每档 fn 前回调（n 从 1 起），返回已跑间隔。 */
     drive(before) {
       const elapsed = [];
       let n = 0;
-      while (this.pending().length > 0) {
-        const next = this.pending()[0];
-        next.cleared = true;
-        n += 1;
-        elapsed.push(next.delay);
-        before?.(n);
-        next.fn();
-      }
+      installSpy();
+      try {
+        while (this.pending().length > 0) {
+          const next = this.pending()[0];
+          next.cleared = true;
+          n += 1;
+          elapsed.push(next.delay);
+          before?.(n);
+          next.fn();
+        }
+      } finally { uninstallSpy(); }
       return elapsed;
     },
     tierWrites() {

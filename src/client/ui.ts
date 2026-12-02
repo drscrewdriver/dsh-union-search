@@ -6,6 +6,8 @@ import { mountStarRow } from "./star-row-copy";
 import { PROXY_COPY, proxySectionChildren } from "./proxy-panel";
 // 0.24.0 feature.1：标签矩阵与 host 半同源（tsdown 会把纯数据模块打进 client.js）。
 import { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "../engines/tags";
+// 0.24.1：批量启用/禁用的纯计算抽到 host/client 同源模块，批量动作算完即落盘。
+import { computeBatchToggle } from "../engines/batch-engines";
 
 export const BRIDGE_PREFIX = "/api/dsh-union-search-settings";
 // rc.1: the settings namespace is the profile composition entry id (the
@@ -176,6 +178,8 @@ export const I18N = {
     batchHint: "批量操作只作用于当前筛选命中的引擎，且保留至少一个启用",
     batchSkipped: (n) => n > 0 ? "已跳过 " + n + " 个：唯一启用项不得禁用" : "",
     batchNoop: "筛选结果已全部是目标状态，无变更",
+    batchSaved: "已保存",
+    batchSaveFailed: "批量写入失败，可点「保存」重试",
     tagAxisTitle: { browser: "浏览器", billing: "计费", network: "网络", captcha: "验证强度" },
     tagValue: {
       tag_browser_browser_free: "浏览器档",
@@ -374,6 +378,8 @@ export const I18N = {
     batchHint: "Batch actions only touch engines hit by the current filter, and always keep at least one enabled",
     batchSkipped: (n) => n > 0 ? "Skipped " + n + ": the last enabled engine cannot be batch-disabled" : "",
     batchNoop: "Matched engines are already in the target state, nothing changed",
+    batchSaved: "Saved",
+    batchSaveFailed: "Batch write failed - use Save to retry",
     tagAxisTitle: { browser: "Browser", billing: "Billing", network: "Network", captcha: "Bot check" },
     tagValue: {
       tag_browser_browser_free: "browser tier",
@@ -1646,29 +1652,52 @@ export function UnionSearchCard(props) {
   const visibleEngines = filterEnginesByTags(allEngineChoices, tagFilter);
   const hiddenByFilterCount = allEngineChoices.length - visibleEngines.length;
   const engineTagCounts = tagCounts(allEngineChoices);
+  // 批量动作即时落盘（0.24.1）：只写 disabledEngines（+ 必要时 provider），
+  // 不碰表单里其它未保存草稿，所以不再需要用户手动点「保存」。
+  const persistBatchEngines = async (nextDisabled: string[], nextProvider: string | null, message: string) => {
+    setSaving(true);
+    setFailed(false);
+    setSaveError("");
+    try {
+      const ops: any[] = [{ op: "set", path: ["disabledEngines"], value: nextDisabled }];
+      if (nextProvider) ops.push({ op: "set", path: ["provider"], value: nextProvider });
+      const result = await bridgeMutate({ ns: NS, ops });
+      if (!result || !result.ok) {
+        const code = (result && result.code) || "error";
+        const msg = (result && result.message) || "";
+        setFailed(true);
+        setSaveError(`mutate: ${code}${msg ? " — " + msg : ""}`);
+        setBatchMsg(t.batchSaveFailed);
+        setDirty(true);
+        return false;
+      }
+      setBatchMsg(message);
+      return true;
+    } catch (e) {
+      const msg = e && e.message ? e.message : String(e);
+      setFailed(true);
+      setSaveError(`exception: ${msg}`);
+      setBatchMsg(t.batchSaveFailed);
+      setDirty(true);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
   const toggleBatchEngines = (wantEnabled: boolean) => {
     const hits = visibleEngines.map((engine) => engine.id);
     if (!hits.length) return;
-    let skipped = 0;
-    setDisabledEngines((prev) => {
-      const stillEnabledTotal = ENGINES.filter((e) => e.id !== "auto" && e.id !== "multi" && !prev.includes(e.id) && !hits.includes(e.id)).length;
-      if (wantEnabled) return prev.filter((id) => !hits.includes(id));
-      const next: string[] = [...prev];
-      for (const id of hits) {
-        if (next.includes(id)) continue;
-        if (stillEnabledTotal + skipped === 0) { skipped += 1; continue; }
-        next.push(id);
-      }
-      return next;
-    });
-    const noChange = wantEnabled
-      ? hits.every((id) => !disabledEngines.includes(id))
-      : hits.every((id) => disabledEngines.includes(id) || enabledEngineCount - hits.filter((h) => !disabledEngines.includes(h)).length < 1);
-    setBatchMsg(noChange && skipped === 0 ? t.batchNoop : skipped > 0 ? t.batchSkipped(skipped) : "");
-    if (!wantEnabled && hits.includes(provider)) setProvider("auto");
-    setDirty(true);
-    setFailed(false);
-    setSaveError("");
+    const allIds = allEngineChoices.map((engine) => engine.id);
+    const { nextDisabled, skipped, changed } = computeBatchToggle(disabledEngines, hits, allIds, wantEnabled);
+    if (!changed) {
+      setBatchMsg(skipped > 0 ? t.batchSkipped(skipped) : t.batchNoop);
+      return;
+    }
+    const nextProvider = !wantEnabled && hits.includes(provider) ? "auto" : null;
+    setDisabledEngines(nextDisabled);
+    if (nextProvider) setProvider(nextProvider);
+    const message = skipped > 0 ? t.batchSkipped(skipped) : t.batchSaved;
+    void persistBatchEngines(nextDisabled, nextProvider, message);
   };
   const currentEngine = ENGINES.find((e) => e.id === provider) ?? ENGINES.find((e) => e.id === "bing") ?? ENGINES[0];
   const moveFallbackEngine = (engineId, delta) => {

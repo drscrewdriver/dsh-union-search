@@ -110,6 +110,19 @@ test("bundle contains tag filter/batch/badge structures (0.24.0 feature.2)", () 
   }
 });
 
+// 0.24.1：批量动作即时落盘的结构锚——批量处理必须直接走 /mutate 写 disabledEngines，
+// 且带「已保存/失败」文案键；没有这些串说明批量又退回「只置 dirty 等用户点保存」。
+test("bundle wires batch actions to immediate persist (0.24.1)", () => {
+  for (const needle of ["persistBatchEngines", "batchSaved", "batchSaveFailed"]) {
+    assert.ok(bundleSrc.includes(needle), "client bundle 缺批量即时落盘标识: " + needle);
+  }
+  const persistStart = bundleSrc.indexOf("const persistBatchEngines");
+  assert.ok(persistStart >= 0, "client bundle 缺 persistBatchEngines 实现");
+  const persistBody = bundleSrc.slice(persistStart, persistStart + 800);
+  assert.ok(persistBody.includes('path: ["disabledEngines"]'), "批量落盘必须写 disabledEngines");
+  assert.ok(persistBody.includes("value: nextDisabled"), "批量落盘必须写算好的 nextDisabled（不是旧 state）");
+});
+
 // 0.24.0-rc.2（task_4.5）：依赖块结构锚（四态徽标类名 + 重新检测 + browser-dep 路由前缀）
 test("bundle contains browser-free dependency block structures (0.24.0-rc.2)", () => {
   for (const needle of ["dshfs-depBlock", "dshfs-depBadge", "/browser-dep"]) {

@@ -41,16 +41,32 @@ function harness({ service = null, config = {}, injectRuns = true } = {}) {
   // 判定链因此必须走全局定时器；这里把全局 setTimeout 换成可驱动的 spy，
   // 桩里绝不再补一个假的 ctx.setTimeout —— 那正是 rc.2~rc.4 把
   // `cannot get property "timer" without inject` 抹平、直到真机重启才暴露的原因。
+  // spy 只在本文件的「apply / drive」两个同步窗口内接管全局定时器：
+  // 用例里的真实网络请求（provider.search）仍要用系统定时器，否则 undici 的
+  // keep-alive/timeout 全部失效，promise 挂起会以 cancelledByParent 收尾。
   const realSetTimeout = globalThis.setTimeout;
   const realClearTimeout = globalThis.clearTimeout;
-  globalThis.setTimeout = (fn, delay) => {
+  const spySetTimeout = (fn, delay) => {
     const token = { fn, delay, cleared: false };
     timers.push(token);
     return token;
   };
-  globalThis.clearTimeout = (token) => {
+  const spyClearTimeout = (token) => {
     if (token && typeof token === "object" && "cleared" in token) token.cleared = true;
     else realClearTimeout(token);
+  };
+  let spying = false;
+  const installSpy = () => {
+    if (spying) return;
+    globalThis.setTimeout = spySetTimeout;
+    globalThis.clearTimeout = spyClearTimeout;
+    spying = true;
+  };
+  const uninstallSpy = () => {
+    if (!spying) return;
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+    spying = false;
   };
   const settings = {
     writable: true,
@@ -82,31 +98,35 @@ function harness({ service = null, config = {}, injectRuns = true } = {}) {
       return callback(Object.assign({}, ctx, { settings, webServer: { register: () => () => {} } }));
     },
   };
-  apply(ctx, config);
+  installSpy();
+  try { apply(ctx, config); } finally { uninstallSpy(); }
   const pending = () => timers.filter((t) => !t.cleared);
   return {
     config, warns, timers, mutates, listeners, services, pending, ctx,
     provider: providers[0],
     /** 还原全局定时器（每个用例 t.after(h.restore)）。 */
-    restore() {
-      globalThis.setTimeout = realSetTimeout;
-      globalThis.clearTimeout = realClearTimeout;
-    },
+    restore() { uninstallSpy(); },
     /** 逆序跑 ctx.effect 的清理器（模拟宿主 dispose）。 */
     dispose() {
-      for (const d of [...effects].reverse()) { try { if (typeof d === "function") d(); } catch {} }
+      installSpy();
+      try {
+        for (const d of [...effects].reverse()) { try { if (typeof d === "function") d(); } catch {} }
+      } finally { uninstallSpy(); }
     },
     /** 按 FIFO 把递增档位跑到收敛（每跑一档可能排下一档）；maxRounds 防死循环。 */
     drive(maxRounds = 20) {
       const elapsed = [];
       let rounds = 0;
-      while (pending().length > 0 && rounds < maxRounds) {
-        const next = pending()[0];
-        next.cleared = true; // 已出队，避免重复触发
-        elapsed.push(next.delay);
-        rounds += 1;
-        next.fn();
-      }
+      installSpy();
+      try {
+        while (pending().length > 0 && rounds < maxRounds) {
+          const next = pending()[0];
+          next.cleared = true; // 已出队，避免重复触发
+          elapsed.push(next.delay);
+          rounds += 1;
+          next.fn();
+        }
+      } finally { uninstallSpy(); }
       return elapsed;
     },
     emitService(name, value) { for (const l of listeners) if (l.name === name) l.handler(name, value); },

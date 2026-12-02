@@ -1,7 +1,24 @@
 # Changelog
 
 ## 0.24.1 (2026-12-02)
-**真机回归：`cannot get property "timer" without inject` —— 判定链不再借用 `ctx.setTimeout`。**
+**批量启用/禁用即时落盘 + 真机回归：`cannot get property "timer" without inject`。**
+
+### 批量启用/禁用即时保存（本轮新增）
+起因：「批量禁用没有保存」——批量动作原来只改本地草稿并置 `dirty`，必须再点一次
+「保存」才落盘；用户期望点了批量就生效。
+
+- 新增 host/client 同源纯计算 `src/engines/batch-engines.ts` 的 `computeBatchToggle()`：
+  命中集、`disabledEngines`、全局引擎表进，`{nextDisabled, skipped, changed}` 出；
+  「至少保留一个启用」的护栏从 React updater 里搬出来，可单测。
+- 客户端批量按钮改成**算完即写**：`persistBatchEngines()` 只 mutate
+  `disabledEngines`（必要时带 `provider`），不触碰表单里其它未保存草稿；
+  成功提示「已保存」，失败提示「批量写入失败，可点保存重试」并保留 `dirty`。
+- 无变更（目标态已达成）不写盘，仍提示「无变更」，避免空写设置节。
+- 测试：`test/batch-engines.test.mjs` 6 例（含护栏/顺序/输入不可变）；
+  `client-smoke` 加结构锚，确认 bundle 里批量走 `/mutate` 且写 `nextDisabled`；
+  导出面基线 171 → 172（新增 `computeBatchToggle`，对外语义只增不改）。
+
+### 判定链 timer 回归
 
 起因：0.24.0 部署后重启宿主，`apply` 尾部抛
 `cannot get property "timer" without inject`，整段判定链被 try/catch 吞成一行 warn，
