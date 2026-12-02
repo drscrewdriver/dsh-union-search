@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.24.3-rc.1 (2026-12-02)
+**G2 · 即改即存 + 乐观锁：改完不用点保存，两个窗口也不会互相覆盖。**
+
+### 为什么是这一代
+旧保存是「一把梭」全量 ops：点一次保存就把整张表单写一遍。两个窗口各改一个字段时，
+后写方会把对方改过的字段一起写回**自己内存里的旧值** —— 覆盖丢失，而且现场看不出来。
+改完还得记得点保存，忘了就白改。
+
+### 本轮改动
+- **`src/client/auto-save.ts`（新，纯逻辑无 React/DOM）**：字段级队列 —— 同字段后写覆盖先写、
+  不同字段并存；去抖（默认 700ms）；提交带 `expectedRevision`；命中 `settings-conflict`
+  先 `describe` 取新 revision **重试一次**，二次冲突**回滚**并清空队列；非冲突失败按
+  `800ms → 2× → 4×` 指数退避，超过 `maxRetries` 转 `error` 并保留队列等手动重试。
+  计时器可注入（`setTimer/clearTimer`），单测用假时钟。
+- **设置卡接入**：`load()` 存 describe 的 revision 并建水位线；每次渲染按字段比对水位线，
+  **只有变化过的字段进队列**（回填不算改动、另一窗口改的字段不会被写回）；
+  卡片头新增同步态 pill（待同步 / 同步中… / 已同步 / 冲突已刷新 / 同步失败，点它=手动重试）；
+  底部主按钮由「保存」改为「**全部同步**」——常规改动早就落盘了，它只剩「补写密钥/凭据中心字段」
+  与「失败后重试」两件事。
+- **密钥字段不进即改即存**：凭据中心（默认）与设置页写入仍走全部同步，避免把半截 key 落盘。
+- **门禁**：`test/auto-save.test.mjs` 10 例（字段合并 / 去抖 / revision 透传 / 冲突重试一次 /
+  二次冲突回滚 / 退避 / 超限转 error + 手动重试 / 撤销字段 / dispose / 结构与接线锚）
+  + `test/mutate-revision.test.mjs` 3 例（宿主半：当前 revision → ok 且回新 revision；
+  过期 revision → `settings-conflict` 且不落盘；不带 revision → last-write-wins 零回归）。
+  **破坏自证**：删掉 `payload.expectedRevision = revision` → 用例 3/4 双红；还原 → 10/10 绿。
+- 新增 `tools/auto-save.mjs`（tsdown 独立出口，仅供仓内测试 import，不进 npm 包）。
+
 ## 0.24.2-rc.1 (2026-12-02)
 **G1 · timer 不再复发：门禁 + 加载链去耦 + 装机三向核验（判据升级为「桥可达」）。**
 
@@ -842,218 +869,3 @@ build ✓ / typecheck（host + client）✓ / test **256/256** ✓（+14 `browse
 **段 4 MVP · 浏览器 SERP 桥（把「模拟人在浏览器里搜」接成可调用链路）。**
 
 真机验证的问题：国内搜索引擎的 HTTP 直连会撞风控墙（搜狗 4/4 次触发图片点选验证码），
-而 `dsh-browser-cdp` 提供的 `browser-fetch` 能借用户已登录的浏览器渲染真实页面。
-本版本把这条通道接到 union-search，并把 SERP DOM 直接抽成结构体。
-
-### 关键修复（这是 MVP 能跑起来的前提）
-
-`browser-fetch` 服务此前**读不到**：`getBrowserFetch` 用 `ctx.get("browser-fetch")`，
-但 `ctx.get` 走 cordis Proxy 的「未注入即抛」陷阱——本插件 `inject` 只有 `web`，
-调用必然抛错被 `catch` 吞成 `null`，整条浏览器升级档 / SERP 桥是死代码。
-改用 `fence.ts` 里 0.19.1 就写好的 `readService`（`ctx.reflect.get` 优先，再退回 `get`），
-并把它从 `registerFetchProvider` 的 `if` 块提升到 `apply` 作用域供桥路由共用。
-—— 与 0.19.1 修 `connection` 服务是同一个坑，第二次踩。
-
-### 新增
-
-- `src/engines/browser/serp.ts`：单引擎 SERP 抓取 + 抽取 + 判定一条龙。
-  - `browserSearch(svc, {engine, query, page, maxResults, includeKinds})`：主入口。
-    返回 `{ok:true,value:{sources, allCount, visibleCount, kindCounts, finalUrl, ...}}`；
-    失败分四种明确码：`bot-wall`（验证码）/ `empty-serp`（选择器 0 命中）/ `fetch-failed` /
-    `browser-unavailable`。**验证码绝不返回空数组**——空数组会让人误判成「引擎没结果」。
-  - 已支持引擎：`baidu`（`#content_left .c-container` + 容器 `[mu]`）、
-    `so360`（`li.res-list` + `a[data-mdurl]`）、`sogou`（`.vrwrap` + `.r-sech[data-url]`）。
-  - `UNSUPPORTED_SERP_ENGINES = ["toutiao","quark"]`：已知但未实现（头条真链是
-    `search/jump?url=` 嵌套需二次解码；夸克 `[class*=card]` 选择器过宽且撞 `punish` 风控）。
-    写进代码而不是只写文档，避免下次重新踩。
-- 桥路由 `POST ${BRIDGE_PREFIX}/browser-search` 与 `GET ${BRIDGE_PREFIX}/browser-search-probe`。
-- 新导出（段 4 累计 145→149）：`browserSearch`、`listSerpEngines`、`SERP_ENGINES`、
-  `UNSUPPORTED_SERP_ENGINES`。
-
-### 真机发现的缺陷（已修）
-
-百度 `new_baikan_index` 卡落在 `nourl.ubs.baidu.com`——**没有可点真链的百科占位卡**。
-早期 `classifyBaidu` 按 tpl 先判 → 被标成 `baike` 混进默认呈现层。
-修法：**URL 可点性优先于 tpl**，无真链的一律 `aggregate`（数据层保留、呈现层默认隐藏）。
-真机复测：`kindCounts {baike:2, aggregate:3, web:5}`，默认呈现层 5 条干净 web 结果。
-
-### 真机验证（ego 浏览器，非 fixture）
-
-百度 `DeepSeek Harness` 实测：11 个 `.c-container`，10 个带 `[mu]`（第 11 个是无 tpl 无 mu
-的广告位，被自然丢弃），**零验证码**。
-
-| 判据 | 结果 |
-|---|---|
-| M1 sources[] 带 url/title | ✓ 10/10 |
-| M2 零跳转壳（无 `baidu.com/link`） | ✓ |
-| M3 真机 ≥5 条 | ✓ 10 条 |
-| M4 验证码页报明确错误 | ✓ `bot-wall` |
-| M5 一条命令可观测 | ✓ `node test/live-baidu.mjs` |
-
-真机 HTML 存为 `test/fixtures/baidu-serp-live.html`（1.4 MB）+ golden，进入常驻回归。
-
-### 门禁
-
-build ✓ / typecheck ✓ / test **242/242** ✓（+14 `browser-serp` 单测，含上面那条缺陷回归）。
-桥路由 13→15：`test/fence.test.mjs` 的路由计数与「全部经闸门」用例同步更新。
-导出面基线 145→149。
-
-### 已知未做（下一 rc）
-
-cdp 的 `humanCheck` 状态位、设置页开关、`toutiao`/`quark` 支持、垂类参数（`vertical`）、
-回退链与冷却。本 rc 只保证「单引擎单请求能出结构体」。
-
-## 0.21.0 (2026-11-30)
-
-**段 2 收口 · 外网经代理（出口矩阵）。** 本版本把“开代理即可用的国外主流引擎/平台”接入逐引擎出口路由，与段 1（国内直连）合并成完整出口矩阵。
-
-出口矩阵（`cfg.httpsProxy` 已配时生效；默认全 direct，国内引擎受 `NEVER_PROXY_ENGINES` 硬闸永不为 proxy）：
-
-| 类型 | 走代理（proxy） | 直连（direct） |
-|---|---|---|
-| HTTP 引擎 | `ddg` / `ddg-lite`（DEFAULT_EGRESS） | `bing` / `baidu` / `so360*` / 国内全系 / 付费 API 引擎 |
-| 平台族 | `wikipedia` / `v2ex` / `reddit`（PLATFORM_DEFAULT_EGRESS） | `github` / `hn` / `npm` / `stackoverflow` / `bilibili` |
-| 仅浏览器档 | —（不入 egress 表） | `baike` / `bimage` / `brave` / `ecosia` / `mojeek` / `yandex`（requiresBrowser→段 4） |
-
-新增导出（段 2 累计 132→140）：`httpsViaProxy`（rc.1，undici ProxyAgent 隧道）、`parseProxy`/`resolveEgress`/`NEVER_PROXY_ENGINES`（rc.2）、
-`proxyEgressVerdict`（rc.3）、`DEFAULT_EGRESS`（rc.4）、`PLATFORM_DEFAULT_EGRESS`/`resolvePlatformEgress`（rc.6）；新增桥路由 `proxy-probe`（rc.3）。
-
-关键修复：rc.1 手搭 `tls.connect` 隧道对真实海外站不可靠 → rc.4 改用 undici `ProxyAgent`（静态导入+声明依赖，恢复三文件 bundle 契约）；
-补录段 1 遗留的 so360.test.mjs 漏挂 npm test。
-
-门禁：build ✓ / typecheck ✓ / test **211/211** ✓（+3 条出口矩阵一次性断言）。
-真机验证：wikipedia 经代理 8 条（rc.6）、google 经隧道 200（rc.4）；ddg 因共享出口 IP 反爬现场推至干净出口环境复核。
-
-## 0.21.0-rc.6 (2026-11-30)
-
-**段 2 · rc.6：平台族出口切换（wikipedia/v2ex/reddit 经代理）。**
-
-- `platform.ts` 新增 `platformFetch(url, init, cfg, platform)`：命中代理时走 rc.1/rc.4 的 `httpsViaProxy`（包装为 fetch-like，保留
-  `.ok/.status/.json()/.text()`，8 处原调用点只改函数名不改后续逻辑）；未命中保持 global fetch。wikipedia/v2ex/reddit/bilibili/github/
-  hn/stackoverflow/npm 均接 cfg（可选尾参，向后兼容）。`searchPlatform(..., cfg?)` 透传；index.ts 调用点传 `current()`。
-- 新增 `PLATFORM_DEFAULT_EGRESS = { wikipedia:"proxy", v2ex:"proxy", reddit:"proxy" }` + `resolvePlatformEgress(cfg, platform)`
-  （`cfg.platformEgress` 显式项优先 → 默认表兜底 → 否则 direct；仅 httpsProxy 已配才真走）。github/hn/npm/stackoverflow 直连 200 → 不入表。
-- 导出面 **138 → 140**（+`PLATFORM_DEFAULT_EGRESS` / +`resolvePlatformEgress`），baseline 同 commit 更新。
-- `proxy.test.mjs` +3 条离线断言（表内容 / 配 httpsProxy 时三平台走代理且 github/npm 不回退 / 无 httpsProxy全 null + platformEgress 覆盖）。
-- 门禁：build ✓ / typecheck ✓ / test ✓（208/208）。wiki 经代理真机 ≥5 条归 0.21.0 收口复核（需干净出口）。
-
-## 0.21.0-rc.5 (2026-11-30)
-
-**段 2 · rc.5：海外不可用引擎前向声明为仅浏览器档（元数据，task_2_06）。**
-
-- `route.ts` 的 `REQUIRES_BROWSER_ENGINES` 由 `[baike, bimage]` 扩到 `[baike, bimage, brave, ecosia, mojeek, yandex]`：
-  11-30 实测这些海外引擎两端都难 HTTP 抽（Brave 429 / Ecosia 403 / Mojeek 403 / Yandex 验证页），不塞进代理 egress 表，
-  而是交给段 4 浏览器档承接；它们不在 `ALL_ENGINES`，此表仅作约束——若将来被注册为引擎，HTTP 路径会直接拒发（unsupported-http）而不会误路由到代理。
-- `proxy.test.mjs` +2 条元数据不变量断言：`requiresBrowser` 对四引擎为 true、对 ddg/bing/baidu/so360 为 false；且 `REQUIRES_BROWSER_ENGINES` 与
-  `ALL_ENGINES` / `DEFAULT_EGRESS` 无交集，`resolveEgress` 对它们永远返回 undefined。
-- 导出面 **138 → 138**（无新增，仅扩展已导出数组内容）。
-- 门禁：build ✓ / typecheck ✓ / test ✓（205/205）。
-
-## 0.21.0-rc.4 (2026-11-30)
-
-**段 2 · rc.4：`ddg`/`ddg-lite` 出口默认走代理 + `httpsViaProxy` 改用 undici ProxyAgent（隧道可靠性修复）。**
-
-- **隧道实现替换**：rc.1 手搭 `tls.connect` 隧道对真实海外站不可靠——实测 TLS 握手虽成功，但复用已加密 socket 的
-  `http.request({createConnection})` 立即 `ECONNREFUSED`（google / wikipedia / ddg 全挂，仅 example.com 通）。
-  改用 **undici `ProxyAgent`** 作 dispatcher（CONNECT 隧道 + TLS 由 undici 处理）：实测 google 200 / 256ms、
-  wikipedia 200 / 295ms、ddg-lite 200，隧道稳定可用。
-- **bundle 契约修复**：此前动态 `await import("undici")` 被 tsdown 打包成 `lib/undici-*.mjs` 分片（连带 `rolldown-runtime-*.mjs`），
-  二者均不在 `package.json.files` 白名单 → 发版会漏发、运行时 `httpsViaProxy` 崩。改为**静态顶层导入**并把 `undici` 声明为
-  **依赖**（`^8.13.1`），与 `cheerio`/`turndown` 同构：tsdown 按外部依赖处理，产物重回纯净三文件（`index.js`/`client.js`/`mcp_adapter.js`）。
-- `common.ts` 新增 `DEFAULT_EGRESS = { ddg:"proxy", "ddg-lite":"proxy" }`：`resolveEgress` 在用户 `engineEgress` 未显式指定时兜底查此表
-  （仍需 `httpsProxy` 已配才实际走隧道）；用户显式项优先，国内引擎受 `NEVER_PROXY_ENGINES` 硬闸永不为 proxy。
-- `ddg.ts` 两函数内部自算 `resolveEgress(options,"ddg"/"ddg-lite")` 传给 `fetchHtmlWithRetry` 第 4 参（调用点零改）。
-- 导出面 **137 → 138**（+`DEFAULT_EGRESS`），baseline 同 commit 更新。
-- 门禁：build ✓ / typecheck ✓ / test **203/203** ✓（+2 条 DEFAULT_EGRESS 兜底断言）。
-- **真机冒烟说明**：隧道本身经 google 验证可取海外内容；但 `html.duckduckgo.com` 对本代理共享出口 IP 持续返 202 反爬页（lite 也空），
-  属 DDG 数据中心 IP 风控、非代码缺陷。故 ddg“≥8 条”现场门推至 0.21.0 收口（换干净出口）复核。
-
-## 0.21.0-rc.3 (2026-11-30)
-
-**段 2 · rc.3：`proxyProbe` 桥路由（三态出口健康）。**
-
-- 新增设置桥路由 `POST /proxy-probe`（仿 `searxng-probe`，共 13 条路由）：对 3 个代表端点（ddg / google / bing）各打
-  直连与隧道（若 `proxy` 已配）一次，回报每端点 `{ok,latencyMs,status}` 与汇总三态。
-- `common.ts` 新增纯函数 `proxyEgressVerdict(probes)` → `state: both | direct-only | proxy-only | none`（都不达）。
-- 导出面 **136 → 137**（+`proxyEgressVerdict`），baseline 同 commit 更新。
-- 门禁：build ✓ / typecheck ✓ / test ✓（新增 3 条 verdict 三态断言，离线）。设置卡按钮（client React）待 rc.4/收口接入。
-
-## 0.21.0-rc.2 (2026-11-30)
-
-**段 2 · rc.2：出口配置面 + `fetchHtml` 第 4 参（签名向后兼容）。**
-
-- `settings.ts` 新增 `httpsProxy`（`host:port` 字符串，默认空）+ `engineEgress`（`Record<engineId,"direct"|"proxy">`，默认全 direct）。
-- `common.ts` 新增 `parseProxy`（兼容 `http://` 前缀与 `user@` 段，非法/越界→null）、`resolveEgress`（表驱动决策，含
-  `NEVER_PROXY_ENGINES=[baidu,so360*]` 硬闸——国内引擎即便被误标 proxy 也不走，防百度经代理 ECONNRESET 回归）。
-- `fetchHtml` / `fetchHtmlWithRetry` 加**可选第 4 参** `egress`：`egress.proxy` 存在则走 rc.1 的 `httpsViaProxy`，否则维持 ALPN 直连；
-  现有 7 个引擎调用点（bing/ddg×2/so360×4）**不改即可编译**。
-- 导出面 **133 → 136**（+`parseProxy` / +`resolveEgress` / +`NEVER_PROXY_ENGINES`），baseline 同 commit 更新。
-  （计划原估 rc.2 出口面 0，实际因需单测这两个纯函数而 +3，已同步修正 tasks 行。）
-- 门禁：build ✓ / typecheck ✓ / test ✓（新增 4 条 rc.2 纯函数断言，含百度/360 永不为 proxy）。
-
-## 0.21.0-rc.1 (2026-11-30)
-
-**段 2 · 外网经代理启动：新增 `httpsViaProxy`（CONNECT 隧道）。**
-
-- 根因：Node 22 下 `HTTPS_PROXY` 对 undici `fetch` 无效，外网引擎无法靠环境变量走代理。新增
-  `util/http.ts:httpsViaProxy(url, {host,port}, …)`：`http.request(CONNECT)` 建隧道 → https 目标走
-  `tls.connect({ ALPN:["http/1.1"] })` → `https.request({ socket, agent:false })`；跟 ≤5 跳、
-  gzip/br/deflate 解压、`decodeResponseBody` 解码，返回契约与 `httpsFetchText` 一致（`{status,ok,text,finalUrl}`）。
-- **门禁完整性修复**：`test` 脚本补回 `so360.test.mjs`（段 1 阶梯时漏挂，so360 行为断言此前未在 `pnpm test` 中执行）。
-- 导出面 **132 → 133**（+`httpsViaProxy`），baseline 同 commit 更新。
-- 新增 `test/proxy.test.mjs`：本地假 CONNECT 代理 + 本地 http 目标，验隧道建立/gzip 解压/4xx 透传/302 跟随/代理拒绝 502。
-- 门禁：build ✓ / typecheck ✓ / test ✓（含首次真正跑起来的 so360 9 条）。
-
-## 0.20.3 (2026-11-30)
-
-**历史清洗后的对齐发版。** 无代码/功能变化，导出面与门禁同 0.20.2。
-
-- 应上游作者隐私请求，已对全部分支与 tag 重写 git 历史：清空 83 个提交中以其个人邮箱填写的 author/committer 字段，并删除历史各版本 README/CHANGELOG 内的该邮箱串。
-- 本版本仅用于让 npm 制品 / git tag / GitHub Release 对齐到清洗后的历史。
-
-## 0.20.2 (2026-11-30)
-
-**文档微调。** 纯 README 改动，代码与导出面不变。
-
-- 致谢表第一行收敛为中性描述「上游主干维护」，不再附带邮箱或删除说明。
-- 同步移去 0.20.1 CHANGELOG 条目中误留的邮箱清单。
-- 无功能/引擎/门禁变化。
-
-## 0.20.1 (2026-11-30)
-
-**文档变更（隐私处理）。** 纯 README 改动，代码与导出面不变。
-
-- 致谢表第一行「暮迟 / DDDMUC」移除了该上游主干作者列出的个人邮箱清单，仅保留公开 git 署名。
-- 无功能/引擎/门禁变化；`build` / `typecheck` / `test` 结果同 0.20.0。
-
-## 0.20.0 (2026-11-30)
-
-**段 1 · 国内直连正式版。** 由 rc.1–rc.6 阶梯整合而来（各中间 rc 均保留独立 tag / GitHub Release / npm 版本）。
-
-- **新增 4 个 360 免费引擎**（无需 key、国内直连）：`so360`（网页）、`so360-baike`（百科）、
-  `so360-image`（图片 JSON 通道）、`so360-news`（新闻，专用选择器 `li.res-list.full-txtnews`/`data-url`）。
-  真机直连实测 web=5 / baike=10 / image=4 / news=10（零 so.com/link 跳转壳）。
-- **百度/搜狗显式 bot-wall**：`httpsFetchText` 返 `finalUrl`，`detectDomesticBotWall(finalUrl, html)` 按跳转
-  落点域名判风控（`bioc-static`/`ds_svcp`/`/captcha/`/`/antip=`），fetchHtml 命中即归 bot-wall（60s 冷却）。
-- **requiresBrowser 收口**：`baike`/`bimage` 标为仅浏览器档，HTTP 路径直接拒发（段 4 承接）。
-- 导出面 **122 → 132**（+10）；引擎总数 **31**；设置卡（中英）、provider 分发、`runEngineTest`、路由注册全部同步。
-- 门禁：build ✓ / typecheck ✓ / test 180/180 ✓。
-
-## 0.20.0-rc.6 (2026-11-30)
-
-**段 1 · rc.6：requiresBrowser 元数据 + provider HTTP 守卫 + 注册收口。**
-
-- `route.ts` 新增 `REQUIRES_BROWSER_ENGINES = ["baike", "bimage"]` 与 `requiresBrowser(engine)`：
-  百度百科/图片在 HTTP 侧实测空壳/403/antiFlag，标为仅浏览器档可救（段 4 承接）。
-- provider 链在 effSignal 之后加守卫：命中 `requiresBrowser` 直接 `continue`（记 unsupported-http 错），
-  不浪费一次必失败的抓取。
-- 导出面 **130 → 132**（+`REQUIRES_BROWSER_ENGINES` / +`requiresBrowser`），baseline 同 commit 更新。
-- 段 1 六个引擎（so360/-baike/-image/-news）全部入 `ALL_ENGINES` 收口。
-- 门禁：build ✓ / typecheck ✓ / test ✓（rc.6 断言 baike/bimage 命中、so360 不误判、长度=2）。
-
-## 0.20.0-rc.5 (2026-11-30)
-
-**段 1 · rc.5：百度/搜狗显式 bot-wall（不再静默把验证页当正文）。**
-
-- **勘误**：本仓 `baidu` 是 keyed API（`qianfan.baidubce.com`），**没有** HTTP `searchBaidu` 免费引擎，故 rc.5
-  不是「改现有 searchBaidu」，而是把 bot-wall 判据**通用化进 fetchHtml**（任何走 HTTP 撞风控墙的引擎都受益，

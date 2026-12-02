@@ -8,6 +8,8 @@ import { PROXY_COPY, proxySectionChildren } from "./proxy-panel";
 import { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "../engines/tags";
 // 0.24.1：批量启用/禁用的纯计算抽到 host/client 同源模块，批量动作算完即落盘。
 import { computeBatchToggle } from "../engines/batch-engines";
+// G2（0.24.3）：即改即存 + 乐观锁核心（纯逻辑，无 React/DOM；同一份源码也被 tools/auto-save.mjs 单测消费）
+import { createAutoSave, SYNC_PHASE_KEYS } from "./auto-save";
 
 export const BRIDGE_PREFIX = "/api/dsh-union-search-settings";
 // rc.1: the settings namespace is the profile composition entry id (the
@@ -18,6 +20,16 @@ export const I18N = {
   zh: {
     description: "Union Search —— 免 API key 免费引擎（Bing / DuckDuckGo / AnySearch / SearXNG / Exa / Tavily / Keenable / Firecrawl / Parallel）+ 多种专业付费搜索 API（Perplexity / DeepSeek 官方 / Kimi / 智谱 / 博查 / 秘塔 / 豆包 / You.com / OpenAI / Gemini / Claude / Grok 等）",
     unsaved: "未保存",
+    // G2 同步态四态（+ 失败/冲突各一格）：卡片头 pill 与底部按钮共用
+    syncIdle: "已同步",
+    syncPending: "待同步",
+    syncSaving: "同步中…",
+    syncSaved: "已同步",
+    syncConflict: "冲突已刷新",
+    syncError: "同步失败",
+    syncRetry: "重试",
+    allSync: "全部同步",
+    syncHint: "改动即保存：按字段提交（带 revision 乐观锁），别处改了同一字段会自动刷新",
     searchEngine: "搜索引擎",
     visit: "访问官网 →",
     getKey: "获取 API Key →",
@@ -218,6 +230,15 @@ export const I18N = {
   en: {
     description: "Union Search — free keyless engines (Bing / DuckDuckGo / AnySearch / SearXNG / Exa / Tavily / Keenable / Firecrawl / Parallel) plus many professional paid search APIs (Perplexity / DeepSeek official / Kimi / Zhipu / Bocha / Metaso / Doubao / You.com / OpenAI / Gemini / Claude / Grok)",
     unsaved: "unsaved",
+    syncIdle: "Synced",
+    syncPending: "Pending",
+    syncSaving: "Syncing…",
+    syncSaved: "Synced",
+    syncConflict: "Conflict · refreshed",
+    syncError: "Sync failed",
+    syncRetry: "Retry",
+    allSync: "Sync all",
+    syncHint: "Saves as you type: per-field commits with an expectedRevision lock; a field edited elsewhere refreshes automatically",
     searchEngine: "Search engine",
     visit: "Visit website →",
     getKey: "Get API Key →",
@@ -423,7 +444,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.2-rc.1";
+export const PLUGIN_VERSION = "0.24.3-rc.1";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -1173,6 +1194,103 @@ export function UnionSearchCard(props) {
     }
   }, []);
 
+  // ── G2（0.24.3）即改即存 + 乐观锁 ─────────────────────────────────────────────
+  // 旧保存是一次性全量 ops：两个窗口各改一个字段时，后写方会把对方改过的字段一起写回
+  // 旧值（覆盖丢失）。这里改成**按字段**排队提交：只有变化过的字段进队列，同字段后写覆盖
+  // 先写；提交带 expectedRevision；冲突时重读 revision 再试一次，二次冲突回滚成远端值。
+  // 水位线 autoBaseRef 存 JSON 串，load() 之后第一帧用水位线建基线（不把回填当改动）。
+  const autoSaveRef = react.useRef(null);
+  const autoBaseRef = react.useRef(null);
+  const [revision, setRevision] = react.useState(null);
+  const [syncPhase, setSyncPhase] = react.useState("idle");
+  const [syncFields, setSyncFields] = react.useState([]);
+  const [syncNotice, setSyncNotice] = react.useState("");
+  const ensureAutoSave = () => {
+    if (autoSaveRef.current) return autoSaveRef.current;
+    autoSaveRef.current = createAutoSave({
+      ns: NS,
+      mutate: (payload) => bridgeMutate(payload),
+      describe: async () => {
+        const r = await bridgeDescribe();
+        const view = r && r.ok ? r.value.namespaces.find((n) => n.ns === NS) : undefined;
+        return view ? view.revision : null;
+      },
+      onState: (next) => {
+        setSyncPhase(next.phase);
+        setSyncFields(next.fields ?? []);
+        if (next.phase === "conflict") setSyncNotice(t.syncConflict);
+        else if (next.phase === "error") setSyncNotice(next.message || next.code || t.syncError);
+        else if (next.phase === "saved") setSyncNotice("");
+      },
+      onSaved: (info) => {
+        if (typeof info.revision === "number") setRevision(info.revision);
+      },
+      onConflict: () => {
+        // 二次冲突 = 真竞争：以远端为准重画（值回到远端），队列已由核心清空
+        autoBaseRef.current = null;
+        void load();
+      },
+    });
+    return autoSaveRef.current;
+  };
+  react.useEffect(() => () => { if (autoSaveRef.current) autoSaveRef.current.dispose(); }, []);
+  // 只收「可即改即存」的字段；密钥字段不在其列（凭据中心 / 设置页写入仍走全部同步，
+  // 避免输入中途把半截 key 落盘）。
+  const syncSnapshot = () => {
+    const snapshot: Record<string, any> = {
+      provider,
+      disabledEngines,
+      fallbackOrder: normalizeFallbackOrder(fallbackOrder),
+      fallbackOn: normalizeFallbackOn(fallbackOn),
+      lang,
+      keyStorage,
+      safeSearch,
+      bingMarket,
+      searxngMode,
+      searxngLanguage: searxngLang,
+      platforms,
+      cacheTtl: Math.min(Math.max(Number(cacheTtl) ?? 5, 0), 5),
+      blockSystemSearch,
+      browserTierEnabled,
+      autoRestoreOnDispose,
+      fetchTakeover,
+      browserFetchTier,
+      browserFetchAllowHosts: String(browserFetchAllowHosts).trim(),
+      deepseekToolsBaseUrl: String(deepseekToolsBaseUrl).trim(),
+      advanceFetchEnabled,
+      advanceFetchAllowPrivate,
+      bridgeRestrictLoopback,
+      httpsProxy: String(httpsProxy).trim(),
+      browserProxy: String(browserProxy).trim(),
+      engineEgress: engineEgress ?? {},
+      browserEgress: browserEgress ?? {},
+    };
+    if (searxngMode === "local") snapshot.searxngLocalUrl = (searxngLocalUrl || "").trim() || "http://localhost:8080";
+    if (searxngMode === "custom") {
+      snapshot.searxngInstances = [...new Set(searxngInstancesText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))];
+    }
+    const encoded = {};
+    for (const [field, value] of Object.entries(snapshot)) encoded[field] = JSON.stringify(value);
+    return encoded;
+  };
+  react.useEffect(() => {
+    if (state.status !== "ready") return;
+    const autoSave = ensureAutoSave();
+    const current = syncSnapshot();
+    if (autoBaseRef.current === null) {
+      autoBaseRef.current = current;
+      return;
+    }
+    const base = autoBaseRef.current;
+    for (const field of Object.keys(current)) {
+      if (base[field] === current[field]) continue;
+      base[field] = current[field];
+      let value;
+      try { value = JSON.parse(current[field]); } catch { value = current[field]; }
+      autoSave.push(field, [{ op: "set", path: [field], value }]);
+    }
+  });
+
   const load = react.useCallback(async () => {
     try {
       const result: any = await bridgeDescribe();
@@ -1269,6 +1387,12 @@ export function UnionSearchCard(props) {
           // key 存储位置（默认凭据中心）
           setKeyStorage(v.keyStorage === "settings" ? "settings" : "credentials");
           setState({ status: "ready", writable: result.value.writable });
+          // G2：describe 的 revision 是乐观锁基线；重读后清空队列与水位线（远端为准）
+          if (typeof view.revision === "number") setRevision(view.revision);
+          const autoSaveNow = ensureAutoSave();
+          autoSaveNow.setRevision(typeof view.revision === "number" ? view.revision : null);
+          autoSaveNow.reset();
+          autoBaseRef.current = null;
           // 查询凭据中心里各 key 的配置状态
           try {
             const cred = await bridgeCredentialsStatus();
@@ -1763,6 +1887,18 @@ export function UnionSearchCard(props) {
             ] }),
             react_jsx_runtime.jsx("span", { className: badgeClass, children: currentEngine.badge }),
           priceBadge,
+          // G2 同步态 pill：四态（待同步/同步中/已同步/冲突已刷新）+ 失败态；点它=手动重试
+          react_jsx_runtime.jsx("button", {
+            type: "button",
+            className: "dshfs-syncPill dshfs-sync-" + syncPhase,
+            title: syncNotice || t.syncHint,
+            onClick: (e) => {
+              e.stopPropagation();
+              if (syncPhase === "conflict") { autoBaseRef.current = null; void load(); }
+              else if (syncPhase === "error") void ensureAutoSave().retry();
+            },
+            children: t[SYNC_PHASE_KEYS[syncPhase]] ?? t.syncIdle,
+          }),
           dirty ? react_jsx_runtime.jsx("span", { className: "dshfs-pending", children: t.unsaved }) : null,
           react_jsx_runtime.jsx("button", {
             type: "button",
@@ -3210,12 +3346,27 @@ react_jsx_runtime.jsx(Section, { id: "update", title: t.sec_update, defaultOpen:
                     disabled: saving || !dirty,
                     children: t.discard,
                   }),
+                  // G2：常规改动早就按字段落盘了，这颗按钮只剩两件事——
+                  // 补写不参与即改即存的字段（密钥/凭据中心），以及失败后的手动重试。
+                  syncPhase === "error" || syncPhase === "conflict"
+                    ? react_jsx_runtime.jsx("button", {
+                        className: "dshfs-btn dshfs-syncRetry",
+                        type: "button",
+                        onClick: () => {
+                          if (syncPhase === "conflict") { autoBaseRef.current = null; void load(); }
+                          else void ensureAutoSave().retry();
+                        },
+                        disabled: !ready,
+                        title: syncNotice || void 0,
+                        children: t.syncRetry,
+                      })
+                    : null,
                   react_jsx_runtime.jsx("button", {
                     className: "dshfs-btn dshfs-save",
                     type: "button",
                     onClick: save,
-                    disabled: saving || !dirty || !ready,
-                    children: saving ? t.saving : t.save,
+                    disabled: saving || !ready,
+                    children: saving ? t.saving : t.allSync,
                   }),
                 ],
               }),

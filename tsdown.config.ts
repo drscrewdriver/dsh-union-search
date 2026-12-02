@@ -106,4 +106,22 @@ const cliServer: UserConfig = {
   clean: false,
   outputOptions: { entryFileNames: 'server.mjs' },
 }
-export default defineConfig([host, mcpAdapter, client, cliRestore, cliServer])
+/**
+ * G2（0.24.3）：即改即存核心是纯逻辑（无 React/DOM），单独出一份 ESM 到 tools/ 供 node --test
+ * 直接 import。它同时被 client bundle 通过 ui.ts 引进去——同一份源码两处消费，不复制实现。
+ * tools/ 不在 package.json files[] 里，所以这份产物只服务仓内测试，不进 npm 包。
+ */
+const autoSaveCore: UserConfig = {
+  name: `${ID}/auto-save`,
+  entry: { 'auto-save': 'src/client/auto-save.ts' },
+  outDir: 'tools',
+  format: ['esm'],
+  platform: 'neutral',
+  target: 'es2022',
+  dts: false,
+  minify: false,
+  clean: false,
+  outputOptions: { entryFileNames: 'auto-save.mjs' },
+}
+
+export default defineConfig([host, mcpAdapter, client, cliRestore, cliServer, autoSaveCore])
