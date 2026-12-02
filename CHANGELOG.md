@@ -1,3 +1,17 @@
+## 0.24.9-rc.1 (2026-12-02)
+**浏览器档的窗口形态跟随 dsh-browser-cdp 1.22.0 的三态：`headless` 从布尔扩成 `auto | headless | headed`（可选，缺省 `auto`），布尔写法继续兼容。**
+
+- 跨插件契约（`BrowserFetchService.quickSearchOptions.headless`）：`boolean | BrowserWindowMode`。
+  本插件只**透传**，判定在 transport —— 但透传本身以前是错的：只认 `=== false`，于是
+  `'headless'`（钉死无头、撞墙也不弹窗）会被**静默丢掉**，上层以为配了不弹窗，实际撞墙照样弹窗。
+- 整条链一起改，绝不留一半：主抓取（`browserSearch`）、brave 真链解析（`resolveTrackingRows`）、
+  provider 出口（`searchBrowserProvider` 的 `egress`）、`resolveUrl` 契约，四处同一套归一化。
+- 档位映射更新：外网档 `false` → `"headed"`；国内/未知档 `true` → `"auto"`（语义不变：
+  无头起步、撞墙可升级，但不再与「钉死无头」共用一个布尔的两端）。
+- legacy 布尔在**透传前**归一化成字符串，两个插件之间只跑一种语义。
+- 门禁：`test/browser-egress.test.mjs` 增「三态整条透传」用例；`test/browser-tier-audit.test.mjs`
+  的矩阵/§9/§11 期望值改为三态。全量 452 passed。
+
 ## 0.24.8-rc.1 (2026-12-02)
 **代理跟随 dsh-browser-cdp + 原生支持 socks/socks5 代理。** HTTP 抓取层不再只管本插件自己的 `httpsProxy`。
 

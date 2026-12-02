@@ -22,6 +22,17 @@ import {
   type RowSpec,
 } from "./row-extract";
 
+/**
+ * 浏览器实例的窗口形态（dsh-browser-cdp ≥1.22.0 的可选三态）。
+ *
+ * 为什么不是布尔：1.22.0 起「无头」不再只有是/否两种答案——
+ *   - `auto`（默认）= 无头起步，撞上人机验证才升级成可见窗口；
+ *   - `headless` = 钉死无头，撞墙直接报 bot-wall，**绝不弹窗**；
+ *   - `headed` = 一上来就有头（外网档的既有做法）。
+ * 本插件只**透传**这个值；老 transport 收到字符串会当未知字段忽略（行为同 1.21）。
+ */
+export type BrowserWindowMode = 'auto' | 'headless' | 'headed'
+
 /** browser-fetch 服务的最小结构契约（只依赖我们用到的那个方法）。 */
 export interface BrowserFetchService {
   fetchRenderedHtml(
@@ -36,11 +47,14 @@ export interface BrowserFetchService {
       /**
        * dsh-browser-cdp ≥1.20.0：实例池出口。同一个出口复用同一个槽；
        * 换出口会在下次取用时杀旧建新（--proxy-server 是进程级参数）。
+       *
+       * ≥1.22.0：`headless` 可传三态字符串（`BrowserWindowMode`），布尔仍然可用
+       * （`true`=headless、`false`=headed），缺省 `auto`。
        */
       quickSearchOptions?: {
         slotKey?: string
         proxy?: string
-        headless?: boolean
+        headless?: boolean | BrowserWindowMode
         allowHeadedTakeover?: boolean
       }
     },
@@ -71,7 +85,7 @@ export interface BrowserFetchService {
       quickSearchOptions?: {
         slotKey?: string
         proxy?: string
-        headless?: boolean
+        headless?: boolean | BrowserWindowMode
         allowHeadedTakeover?: boolean
       }
     },
@@ -305,8 +319,17 @@ export interface BrowserSearchRequest {
   proxy?: string;
   /** 池键；缺省由 transport 决定（'direct'）。 */
   slotKey?: string;
-  /** 是否无头；缺省 true。有头是运行时接管，不是常规配置。 */
-  headless?: boolean;
+  /**
+   * 窗口形态（1.22.0 起可选三态，缺省 `auto`）。
+   *
+   * - `auto` = 无头起步，撞上人机验证才升级成可见窗口（既有行为，默认）；
+   * - `headless` = 钉死无头，撞墙直接报 bot-wall，绝不弹窗；
+   * - `headed` = 一上来就有头。
+   *
+   * 布尔仍然可用（`true`=headless、`false`=headed），老调用方不受影响。
+   * 本层只透传，不解释；判定在 transport（dsh-browser-cdp 的 browser-fetch）。
+   */
+  headless?: boolean | BrowserWindowMode;
   /**
    * 跳转壳引擎（目前只有 brave）最多解析多少条真链，默认 5，上限 20，0 = 不解析。
    *
@@ -398,15 +421,22 @@ export async function browserSearch(
 
   // 0.23.0-rc.3：把这个引擎的出口折成 transport 的 quickSearchOptions。
   // 全空时**不传**（保留 1.18 行为，也避免在日志里出现含义不清的 proxy:''）。
+  //
+  // 1.22.0：窗口形态改为**透传三态**而不是只认 `false`。旧写法 `headless === false` 只
+  // 能把「有头」这一个方向传下去——`'headless'`（钉死无头、撞墙也不弹窗）会被静默丢掉，
+  // 上层以为配了不弹窗，实际撞墙照样升级成可见窗口。缺省仍不传 = transport 的 `auto`。
   const proxy = typeof request.proxy === "string" ? request.proxy.trim() : "";
   const slotKey = typeof request.slotKey === "string" ? request.slotKey.trim() : "";
-  const headedRequested = request.headless === false;
+  const windowMode: BrowserWindowMode | undefined =
+    request.headless === false ? "headed"
+      : request.headless === true ? undefined // legacy true = 1.20 默认（无头起步 + 可升级），保持不变
+        : typeof request.headless === "string" ? request.headless : undefined;
   const quickSearchOptions =
-    proxy || slotKey || headedRequested
+    proxy || slotKey || windowMode !== undefined
       ? {
           ...(slotKey ? { slotKey } : {}),
           ...(proxy ? { proxy } : {}),
-          ...(headedRequested ? { headless: false } : {}),
+          ...(windowMode !== undefined ? { headless: windowMode } : {}),
         }
       : undefined;
 
@@ -504,11 +534,13 @@ export async function browserSearch(
       Math.max(Math.floor(Number(request.resolveLinks ?? DEFAULT_RESOLVE_LINKS)) || 0, 0),
       MAX_RESOLVE_LINKS,
     );
-    const qsOpts = request.proxy || request.slotKey || request.headless === false
+    // 1.22.0：同 browserSearch 的主抓取——形态三态整条透传，别在这里退化成只认 `false`
+    // （否则 brave 的真链解析会以另一套形态跑，同一个引擎两种行为）。
+    const qsOpts = request.proxy || request.slotKey || windowMode !== undefined
       ? {
           ...(request.slotKey ? { slotKey: request.slotKey } : {}),
           ...(request.proxy ? { proxy: request.proxy } : {}),
-          ...(request.headless === false ? { headless: false } : {}),
+          ...(windowMode !== undefined ? { headless: windowMode } : {}),
         }
       : undefined;
     const pass = await resolveTrackingRows(all, svc, {
@@ -626,7 +658,7 @@ async function resolveTrackingRows(
     budgetMs: number
     perUrlMs: number
     quickSearch: boolean
-    quickSearchOptions?: { slotKey?: string; proxy?: string; headless?: boolean }
+    quickSearchOptions?: { slotKey?: string; proxy?: string; headless?: boolean | BrowserWindowMode }
     signal?: AbortSignal
   },
 ): Promise<{ rows: RowResult[]; notes: string[] }> {
@@ -752,7 +784,7 @@ export async function searchBrowserProvider(
   maxResults?: number,
   signal?: AbortSignal,
   /** 0.23.0-rc.3：该引擎的浏览器出口（由 resolveBrowserEgress 算出）。缺省 = 直连。 */
-  egress?: { slotKey?: string; proxy?: string; headless?: boolean },
+  egress?: { slotKey?: string; proxy?: string; headless?: boolean | BrowserWindowMode },
 ): Promise<{ sources: Array<{ url: string; title?: string; snippet?: string; publishedAt?: string }>; truncated: boolean }> {
   const res = await browserSearch(
     svc,
@@ -763,7 +795,9 @@ export async function searchBrowserProvider(
       includeKinds: ["web"],
       ...(egress?.slotKey ? { slotKey: egress.slotKey } : {}),
       ...(egress?.proxy ? { proxy: egress.proxy } : {}),
-      ...(egress?.headless === false ? { headless: false } : {}),
+      // 1.22.0：形态三态整条透传（`'headless'` 不再被静默丢掉）。布尔照旧：`false` = headed。
+      ...(egress?.headless === false ? { headless: "headed" as BrowserWindowMode }
+        : typeof egress?.headless === "string" ? { headless: egress.headless } : {}),
     },
     signal,
   );

@@ -96,17 +96,19 @@ test("审计 §6：硬闸表 ⊆ 档位表、与外网档不相交；HTTP egress
 test("审计 §7：矩阵 —— 默认表 / 显式 direct / 显式 proxy / 硬闸，headless 只跟档位走", () => {
   const cfg = { browserProxy: "http://127.0.0.1:30987", browserEgress: {} };
   for (const id of OFFSHORE_TIER) {
-    assert.deepEqual(resolveBrowserEgress(cfg, id), { slotKey: "proxy", proxy: "http://127.0.0.1:30987", headless: false }, id + " 默认");
+    // 1.22.0：出口判定的形状不变，只有 headless 从布尔换成三态
+    // （外网档 "headed"、国内/未知档 "auto"）。「出口变了、档位没变」这条语义原样保留。
+    assert.deepEqual(resolveBrowserEgress(cfg, id), { slotKey: "proxy", proxy: "http://127.0.0.1:30987", headless: "headed" }, id + " 默认");
     assert.deepEqual(resolveBrowserEgress({ ...cfg, browserEgress: { [id]: "direct" } }, id),
-      { slotKey: "direct", proxy: "", headless: false }, id + " 显式 direct：出口变了，档位没变");
+      { slotKey: "direct", proxy: "", headless: "headed" }, id + " 显式 direct：出口变了，档位没变");
     assert.deepEqual(resolveBrowserEgress({ ...cfg, browserEgress: { [id]: "proxy" } }, id),
-      { slotKey: "proxy", proxy: "http://127.0.0.1:30987", headless: false }, id + " 显式 proxy");
+      { slotKey: "proxy", proxy: "http://127.0.0.1:30987", headless: "headed" }, id + " 显式 proxy");
   }
   for (const id of DOMESTIC) {
-    assert.deepEqual(resolveBrowserEgress(cfg, id), { slotKey: "direct", proxy: "", headless: true }, id + " 硬闸：默认就直连");
+    assert.deepEqual(resolveBrowserEgress(cfg, id), { slotKey: "direct", proxy: "", headless: "auto" }, id + " 硬闸：默认就直连");
     // 硬闸高于显式配置：误标 proxy 也不生效（防「百度经代理」那类回归）
     assert.deepEqual(resolveBrowserEgress({ ...cfg, browserEgress: { [id]: "proxy" } }, id),
-      { slotKey: "direct", proxy: "", headless: true }, id + " 硬闸必须压过显式 proxy");
+      { slotKey: "direct", proxy: "", headless: "auto" }, id + " 硬闸必须压过显式 proxy");
   }
 });
 
@@ -125,7 +127,7 @@ test("审计 §9：认不出的 mode 不推翻默认表，但必须留下 note",
   const out = resolveBrowserEgress({ browserProxy: "http://127.0.0.1:30987", browserEgress: { yandex_browser: "on" } }, "yandex_browser");
   assert.equal(out.slotKey, "proxy", "默认表照旧生效");
   assert.match(out.note ?? "", /browserEgress\["yandex_browser"\] ignored/);
-  assert.equal(out.headless, false, "档位不受影响");
+  assert.equal(out.headless, "headed", "档位不受影响（1.22.0 起外网档 = headed）");
   // 国内硬闸：note 也不会把它变成 proxy
   const domestic = resolveBrowserEgress({ browserProxy: "http://127.0.0.1:30987", browserEgress: { baidu_browser: "on" } }, "baidu_browser");
   assert.equal(domestic.slotKey, "direct");
@@ -171,12 +173,14 @@ test("审计 §11：6 家逐一走 searchBrowserProvider，出口真的落到 tr
     if (OFFSHORE_TIER.includes(id)) {
       assert.equal(opts.slotKey, "proxy", id + " 应落 proxy 槽");
       assert.equal(opts.proxy, "http://127.0.0.1:30987", id + " 应带上 --proxy-server 的值");
-      assert.equal(opts.headless, false, id + " 外网档必须显式下发 headless:false");
+      assert.equal(opts.headless, "headed", id + ' 外网档必须显式下发 headless:"headed"');
       assert.match(seen[0].url, /^https:\/\//, id + " 应打到该引擎的搜索 URL");
     } else {
       assert.equal(opts.slotKey, "direct", id + " 硬闸：不下发槽键之外的出口");
       assert.equal(opts.proxy, undefined, id + " 硬闸：不得下发 proxy");
-      assert.equal(opts.headless, undefined, id + " 无头档不必显式下发 headless");
+      // 1.22.0：国内档的形态是 "auto"，会作为三态之一显式下发（旧的布尔时代它是
+      // 缺省值，所以不下发）。两者语义一致：无头起步、撞墙可升级。
+      assert.equal(opts.headless, "auto", id + ' 国内档下发 headless:"auto"');
     }
   }
 });

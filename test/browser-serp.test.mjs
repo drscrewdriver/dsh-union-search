@@ -460,7 +460,9 @@ test("brave：真链逐条展开，结果里只有真地址（默认前 5 条）
   // 出口一路透传到解析调用：有头 + 代理 + 槽键（否则解析会落到直连/无头实例）
   assert.equal(seen[0].quickSearchOptions.proxy, "http://127.0.0.1:30987");
   assert.equal(seen[0].quickSearchOptions.slotKey, "proxy");
-  assert.equal(seen[0].quickSearchOptions.headless, false);
+  // 1.22.0：显式 headless:false 在透传前归一化成三态 "headed"（同一个意思，说得更直白；
+  // 也让「钉死无头」的 "headless" 有了独立表达，不再和「有头」共用一个布尔的两端）。
+  assert.equal(seen[0].quickSearchOptions.headless, "headed");
   for (const s of res.value.sources) {
     assert.match(s.url, /^https:\/\/real\.example\//, "结果必须是真链: " + s.url);
     assert.ok(!s.url.includes("/go/v1"), "绝不能出现跳转壳");

@@ -180,6 +180,14 @@ export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "s
  * brave 的真实状态写在 serp.ts 的 UNSUPPORTED_SERP_ENGINES（/go/v1 跟踪壳，真链不在 DOM）。
  */
 export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser"];
+
+/**
+ * 浏览器实例的窗口形态（与 dsh-browser-cdp ≥1.22.0 的 `QuickSearchWindowMode` 同义）。
+ *
+ * 本插件不 import 那个包（服务面是结构契约，见 serp.ts 的 BrowserFetchService），
+ * 所以这里重声明一次；两边取值范围必须保持一致，改了要一起改。
+ */
+export type BrowserWindowMode = "auto" | "headless" | "headed";
 /** 浏览器层出口默认表（用户 browserEgress 显式项优先）。 */
 export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
   brave_browser: "proxy",
@@ -191,19 +199,21 @@ export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
  * 解析某引擎的浏览器出口：{slotKey, proxy, headless}。
  *
  * 优先级：硬闸（国内三家）> browserEgress 显式项 > DEFAULT_BROWSER_EGRESS > 直连。
- * headless 按**档位**给（1.20.0-rc.13 起）：
+ * headless 按**档位**给（1.20.0-rc.13 起；1.22.0 起改为三态字符串）：
  *   · 外网浏览器档（OFFSHORE_BROWSER_ENGINES）= **有头**。依据是真机复测：无头下 yandex
  *     直接超时（人机验证探测根本跑不到，所以"撞墙再升级"这条链没有触发点），有头才 200。
- *   · 其它（国内档/未知）= 无头。有头只在真的需要人眼看窗口时才用。
+ *   · 其它（国内档/未知）= **auto**：无头起步，撞墙由 transport 升级成可见窗口
+ *     （1.22.0 之前的等价行为是布尔 `true`；`auto` 把它说清楚，并让调用方能区分
+ *     「无头起步可升级」与「钉死无头」）。
  * 硬闸高于显式配置：国内引擎被误标 proxy 也不会生效（与 NEVER_PROXY_ENGINES 同构）。
  */
-export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: string; proxy: string; headless: boolean; note?: string } {
+export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: string; proxy: string; headless: BrowserWindowMode; note?: string } {
   const id = String(engine ?? "").trim().toLowerCase();
   // ⚠️ headless 由**档位**决定，与出口无关（0.23.0-rc.10 修正）。
   // 早前它写在「走代理」分支里，于是 `browserEgress: { yandex_browser: 'direct' }` 会让
   // yandex 变成无头——而无头下 yandex 是**超时**而不是 humanCheck，人连窗口都看不到就收到失败。
   // 档位规则（task_3.5：外网档有头、其余无头）不能被出口选择覆盖。
-  const headless = !OFFSHORE_BROWSER_ENGINES.includes(id);
+  const headless: BrowserWindowMode = OFFSHORE_BROWSER_ENGINES.includes(id) ? "headed" : "auto";
   const picked = readEgressMode(cfg?.browserEgress, id);
   // 所有出口都从 finish() 出：note 一旦产生就必须跟着结果走（含「被忽略的 mode +
   // 默认表生效」这种看起来正常的路径），否则「用户写了配置但行为不是他想的」仍然不可见。
