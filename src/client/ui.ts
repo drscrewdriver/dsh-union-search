@@ -10,6 +10,8 @@ import { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } 
 import { computeBatchToggle } from "../engines/batch-engines";
 // G2（0.24.3）：即改即存 + 乐观锁核心（纯逻辑，无 React/DOM；同一份源码也被 tools/auto-save.mjs 单测消费）
 import { createAutoSave, SYNC_PHASE_KEYS } from "./auto-save";
+// 0.24.6：回退优先级列表的展示分区（禁用的引擎沉底，↑↓ 只在本组内换位）
+import { partitionFallbackOrder, moveInPriorityOrder } from "./priority-order";
 
 export const BRIDGE_PREFIX = "/api/dsh-union-search-settings";
 // rc.1: the settings namespace is the profile composition entry id (the
@@ -67,7 +69,7 @@ export const I18N = {
     engineEnable: "全局启用的搜索引擎",
     engineEnableHint: "取消勾选后，该引擎会从普通 web_search 回退链、Auto 智能路由、advanced_search、multi_search 和引擎测试中全局排除。至少保留一个引擎。",
     fallbackPriority: "全局回退优先级",
-    fallbackPriorityHint: "从上到下为回退顺序。首选引擎仍先尝试；Auto 保留语言/时间路由，但自定义后同一分组内及后续回退按此顺序。禁用引擎不会执行，但会保留当前位置。",
+    fallbackPriorityHint: "从上到下为回退顺序。首选引擎仍先尝试；Auto 保留语言/时间路由，但自定义后同一分组内及后续回退按此顺序。未启用的引擎会自动沉底到末尾，重新启用后回到启用组。",
     fallbackPriorityReset: "恢复默认顺序",
     fallbackOnLabel: "回退触发条件（fallbackOn）",
     fallbackOnHint: "勾选哪些失败类别允许触发回退到下一个引擎。全部勾选＝保持现状（搜索永不直接失败）；取消某类＝遇到该类失败就停下并把该引擎的错误报出，不再换引擎。缺 key、被禁用、不支持时间过滤不算失败，始终会换引擎。",
@@ -276,7 +278,7 @@ export const I18N = {
     engineEnable: "Globally enabled search engines",
     engineEnableHint: "Unchecked engines are excluded globally from web_search fallback, Auto routing, advanced_search, multi_search, and engine tests. At least one engine must remain enabled.",
     fallbackPriority: "Global fallback priority",
-    fallbackPriorityHint: "Top to bottom is the fallback order. The preferred engine is still tried first. Auto keeps language/time routing, while customized priority orders engines within a route group and the remaining fallback chain. Disabled engines keep their position but are skipped.",
+    fallbackPriorityHint: "Top to bottom is the fallback order. The preferred engine is still tried first. Auto keeps language/time routing, while customized priority orders engines within a route group and the remaining fallback chain. Disabled engines sink to the bottom automatically and rejoin the active group when re-enabled.",
     fallbackPriorityReset: "Reset default order",
     fallbackOnLabel: "Fallback triggers (fallbackOn)",
     fallbackOnHint: "Choose which failure classes may trigger a fallback to the next engine. All checked = current behaviour (search never fails outright); unchecking one means such a failure stops the search and surfaces that engine's error instead of trying another engine. Missing keys, disabled engines and unsupported time filters are not failures and always advance.",
@@ -444,7 +446,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.5";
+export const PLUGIN_VERSION = "0.24.6-rc.1";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -1826,12 +1828,9 @@ export function UnionSearchCard(props) {
   const currentEngine = ENGINES.find((e) => e.id === provider) ?? ENGINES.find((e) => e.id === "bing") ?? ENGINES[0];
   const moveFallbackEngine = (engineId, delta) => {
     setFallbackOrder((prev) => {
-      const next = normalizeFallbackOrder(prev);
-      const from = next.indexOf(engineId);
-      const to = from + delta;
-      if (from < 0 || to < 0 || to >= next.length) return next;
-      [next[from], next[to]] = [next[to], next[from]];
-      return next;
+      // 0.24.6：换位在「展示顺序」上做（启用组在前、禁用组沉底），跨组边界不动；
+      // 落盘即写分区后的顺序，避免展示顺序与存储顺序两套真相。
+      return moveInPriorityOrder(normalizeFallbackOrder(prev), engineId, delta, disabledEngines);
     });
     setDirty(true);
     setFailed(false);
@@ -1871,6 +1870,11 @@ export function UnionSearchCard(props) {
     setFailed(false);
     setSaveError("");
   };
+
+  // 0.24.6：回退优先级的展示顺序 —— 稳定分区，禁用的引擎自动沉底（编号也跟着沉底）。
+  // 存储顺序不变（除了用户按 ↑↓ 时写回分区顺序），所以重新启用后按原相对位置回到启用组。
+  const priorityView = partitionFallbackOrder(normalizeFallbackOrder(fallbackOrder), disabledEngines);
+  const defaultPriorityView = partitionFallbackOrder(DEFAULT_FALLBACK_ORDER, disabledEngines);
 
   return react_jsx_runtime.jsx("li", {
     className: (open ? "dshfs-card dshfs-cardOpen" : "dshfs-card") + (pageMode ? " dshfs-pageMode" : ""),
@@ -2155,7 +2159,7 @@ react_jsx_runtime.jsx("div", {
                   }),
                   react_jsx_runtime.jsx("div", {
                     className: "dshfs-priorityList",
-                    children: fallbackOrder.map((engineId, index) => {
+                    children: priorityView.map((engineId, index) => {
                       const engine = ENGINES.find((item) => item.id === engineId);
                       if (!engine) return null;
                       const isDisabled = disabledEngines.includes(engineId);
@@ -2182,7 +2186,7 @@ react_jsx_runtime.jsx("div", {
                               react_jsx_runtime.jsx("button", {
                                 type: "button",
                                 className: "dshfs-btn dshfs-priorityBtn",
-                                disabled: !ready || saving || index === fallbackOrder.length - 1,
+                                disabled: !ready || saving || index === priorityView.length - 1,
                                 onClick: () => moveFallbackEngine(engineId, 1),
                                 "aria-label": `${engine.label} ↓`,
                                 title: "↓",
@@ -2198,9 +2202,9 @@ react_jsx_runtime.jsx("div", {
                     children: react_jsx_runtime.jsx("button", {
                       type: "button",
                       className: "dshfs-btn",
-                      disabled: !ready || saving || fallbackOrder.join(",") === DEFAULT_FALLBACK_ORDER.join(","),
+                      disabled: !ready || saving || priorityView.join(",") === defaultPriorityView.join(","),
                       onClick: () => {
-                        setFallbackOrder(DEFAULT_FALLBACK_ORDER.slice());
+                        setFallbackOrder(defaultPriorityView.slice());
                         setDirty(true);
                         setFailed(false);
                         setSaveError("");

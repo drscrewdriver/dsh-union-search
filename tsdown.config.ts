@@ -138,4 +138,18 @@ const starRowCore: UserConfig = {
   outputOptions: { entryFileNames: 'star-row.mjs' },
 }
 
-export default defineConfig([host, mcpAdapter, client, cliRestore, cliServer, autoSaveCore, starRowCore])
+/** 0.24.6：回退优先级展示分区（禁用沉底）纯逻辑，单独出一份 ESM 给单测，同源不复制。 */
+const priorityOrderCore: UserConfig = {
+  name: `${ID}/priority-order`,
+  entry: { 'priority-order': 'src/client/priority-order.ts' },
+  outDir: 'tools',
+  format: ['esm'],
+  platform: 'neutral',
+  target: 'es2022',
+  dts: false,
+  minify: false,
+  clean: false,
+  outputOptions: { entryFileNames: 'priority-order.mjs' },
+}
+
+export default defineConfig([host, mcpAdapter, client, cliRestore, cliServer, autoSaveCore, starRowCore, priorityOrderCore])
