@@ -4,3 +4,6 @@ node_modules/
 tools/.radar-state.json
 *.tgz
 tmp/
+
+# 0.24.7 效果图渲染临时目录（不发布）
+.tmp/
