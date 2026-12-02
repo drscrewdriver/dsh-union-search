@@ -1,4 +1,34 @@
-# Changelog
+## 0.24.4-rc.1 (2026-12-02)
+**G3 + G4 · star 行：先证伪「DOM 自身坏了」，再把 v4 收口的可达性钉成契约。**
+
+> 计划差异（已记入 findings §九）：G3 的判定前提是「G1 之后目检 star 行」——一旦 G1 把
+> 桥修好，star 行本来就是**桥挂掉的连带症状**（设置卡整段不渲染 → 卡尾的挂载点根本不存在），
+> G3 只剩「证据 + 回归护栏」。G3 与 G4 改的是同一份 DOM/CSS，分开发只会多一次重启窗口，
+> 因此**合并为一版**：护栏与收口同批交付，Must Pass 逐条照验。
+
+### G3 · 归因与护栏
+- **归因（代码链，无需重启即可复核）**：star 行由 `ui.ts` 卡尾 `div` 的 ref 回调挂载，
+  该 `div` 在 `open && ready` 的卡体里；桥挂掉时卡体只画「设置不可用」提示，挂载点不存在
+  → star 行必然缺失。与 G1 的「桥路由消失」是同一条因果链，不是独立的 ref/裁剪/样式问题。
+- **取证入口**：页脚根节点新增 `data-dsh-star-row="1"`，目检/取证直接
+  `document.querySelector('[data-dsh-star-row]')` + `getBoundingClientRect()`；
+  原有 `.dsh-star-foot` / `#dsh-star-foot-style` 不变。
+- **重挂载守卫**：ref 判断从 `!n.firstChild` 改为「有没有 star 节点」（`querySelector` 三类
+  根类名），React 重渲染清空自挂子树后能补挂，不会重复挂。
+
+### G4 · v4 收口
+- **10 语键集**（zh/en/ja/ko/fr/de/it/ru/es/pt）在`STAR_FOOT_COPY` 对齐，`starLang()` 按
+  `documentElement.lang` 前缀回退、未知语回 `en`。
+- **可达性**：三个动作胶囊全部带**随语 aria-label 且不含 emoji**（读屏不再念「⭐」乱码）；
+  「我已支持」保持 `type=button`；新增 `:focus-visible` 外环（Tab 走到才显形）。
+- **窄容器**：胶囊加 `max-width:100% / overflow:hidden / text-overflow:ellipsis`，
+  行容器既有 `min-width:0` + `flex-wrap`，380px 不溢出。
+- **门禁** `test/star-row.test.mjs` 7 例：10 语键集对齐、`starLang` 12 组回退、
+  挂载结构（两行 / 三动作 / 样式只注入一次 / 稳定标记）、aria-label 随语且无 emoji、
+  收敛态可逆（点「我已支持」→ 折叠 / 写 `v4.supported` / 再挂载仍收敛）、样式门禁
+  （截断 + focus 环）、接线回归锚（bundle 含 `.dsh-star-foot`/`data-dsh-star-row`，
+  ui.ts 用 star 节点守卫而非 `firstChild`）。
+- 新增 `tools/star-row.mjs`（tsdown 独立出口，仅供仓内测试 import，不进 npm 包）。
 
 ## 0.24.3-rc.1 (2026-12-02)
 **G2 · 即改即存 + 乐观锁：改完不用点保存，两个窗口也不会互相覆盖。**
@@ -825,47 +855,3 @@ rc.1 只做到「curl 能调通」——`browserSearch` 是个桥路由，`advan
 不是「又多一个引擎」。
 
 ### 回退链策略（本次改动的真正风险点）
-
-`routeEngines` 的 `remaining` 分支会把 `ALL_ENGINES` 中**所有未禁用引擎**追加进链——
-注册进 `ALL_ENGINES` 就等于「允许自动调用」。因此必须区分：
-
-| 引擎 | 进默认回退链 | 理由 |
-|---|---|---|
-| `baidu_browser` | ✅ 是（排在 keyed `baidu` 之后） | 百度唯一免 key 通路，有 key 时仍优先官方 API |
-| `so360_browser` | ❌ 显式专用 | 360 HTTP 直连已免 key 稳定，浏览器通道每跑一次多花一次真浏览器加载 |
-| `sogou_browser` | ❌ 显式专用 | 真机 4/4 触发图片点选验证码，自动调用只会制造失败 + 60s 冷却 |
-
-后两者加入 `EXPLICIT_ONLY_ENGINES`，仍可显式点名（人工过完验证码后想直连时有用）。
-
-### 新增导出（149→154）
-
-`searchBrowserProvider`、`isBrowserProvider`、`BROWSER_PROVIDER_IDS`、
-`BROWSER_EXPLICIT_ONLY`、`BROWSER_FALLBACK_ENGINES`。
-
-`searchBrowserProvider` 与 `browserSearch` **是两个层次，刻意不合并**：
-后者是桥路由的完整诊断形状（带 `allCount`/`kindCounts`/`notes`，失败分四种 code）；
-前者是 provider 形状，**失败一律 throw**——provider 链靠异常跑
-`classifyFailure` → bot-wall 冷却 / fallback 换引擎，返回空数组会被当成「这个引擎没结果」
-而静默继续，正是 M4 要防的失败模式。
-
-### 接入点（8 处）
-
-- `route.ts`：`BROWSER_TIER_ENGINES` 常量、`ALL_ENGINES`、`FREE_ENGINES`、
-  `EXPLICIT_ONLY_ENGINES`、`DEFAULT_FALLBACK_ORDER`
-- `index.ts`：provider dispatch 分支、`runEngineTest` switch 分支、import/export
-- `client/ui.ts`：设置页三条引擎卡片（含搜狗验证码警告）
-
-### 门禁
-
-build ✓ / typecheck（host + client）✓ / test **256/256** ✓（+14 `browser-provider` 单测）。
-导出面基线 149→154。
-
-关键回归是**路由语义**而不是抽取正确性——`browser-provider.test.mjs` 里用真
-`routeEngines()` 跑中英文查询，断言两个显式专用引擎绝不出现在自动链里。
-这类错误「跑通测试」是看不出来的。
-
-## 0.22.0-rc.1 (2026-11-30)
-
-**段 4 MVP · 浏览器 SERP 桥（把「模拟人在浏览器里搜」接成可调用链路）。**
-
-真机验证的问题：国内搜索引擎的 HTTP 直连会撞风控墙（搜狗 4/4 次触发图片点选验证码），
