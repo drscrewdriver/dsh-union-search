@@ -117,6 +117,23 @@ test("拖动：存储序里禁用项夹在中间（用户截图形态）→ 拖�
   assert.deepEqual(reorderPriorityOrder(mixed, "bing", "perplexity", DISABLED, true), view);
 });
 
+test("接线锚：拖到自己 / 相邻同位置不产生多余写请求（applyPriorityOrder 的等价短路）", () => {
+  // 行为侧：拖自己 / 拖到等价位置时，reorderPriorityOrder 返回内容完全相同的数组
+  const view = partitionFallbackOrder(ORDER, DISABLED);
+  assert.deepEqual(reorderPriorityOrder(ORDER, "exa", "exa", DISABLED, true), view);
+  // 拖到相邻位的前一个落点 == 原顺序（exa 的 before-tavily 是原位，不产生位移）
+  assert.deepEqual(reorderPriorityOrder(ORDER, "tavily", "exa", DISABLED, false), view);
+  // 写口侧：applyPriorityOrder 必须先比对分区序，相同就直接 return false（不置脏、不发写）
+  const applyStart = ui.indexOf("const applyPriorityOrder = (next) =>");
+  assert.ok(applyStart > 0, "applyPriorityOrder 定义必须存在");
+  const applyBlock = ui.slice(applyStart, applyStart + 600);
+  assert.ok(/const current = partitionFallbackOrder\(normalizeFallbackOrder\(fallbackOrder\), disabledEngines\)/.test(applyBlock),
+    "必须先算出当前分区序作为比对基线");
+  assert.ok(/if \(view\.join\(","\) === current\.join\(","\)\) return false;/.test(applyBlock),
+    "顺序等价必须短路 return false（拖自己 / 相邻同位不产生写请求）");
+  assert.ok(applyBlock.indexOf("setFallbackOrder(") > applyBlock.indexOf("if (view.join"), "短路必须在 setFallbackOrder 之前");
+});
+
 test("接线锚：priority-order.ts 导出 reorderPriorityOrder，tools 镜像同步", () => {
   const ts = read("src/client/priority-order.ts");
   assert.ok(ts.includes("export function reorderPriorityOrder("), "源码必须导出 reorderPriorityOrder");
