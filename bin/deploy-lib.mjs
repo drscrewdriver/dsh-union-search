@@ -177,6 +177,22 @@ const repoPkgJson = readJson(path.join(repoDir, "package.json"));
 const repoVersion = repoPkgJson && repoPkgJson.version ? String(repoPkgJson.version) : null;
 if (!repoVersion) fail(`${path.join(repoDir, "package.json")} 没有 version`);
 
+// ── 钉版闸（0.24.2 · G1，task_1.4）──────────────────────────────────────
+// findings §一 · L3：手工部署成功之后，宿主启动会按 profile package.json 的钉版跑
+// pnpm install 对账，把产物换回旧版——「复制成功」于是不等于「部署生效」。
+// 所以 pin 与仓库版本不一致时直接 FAIL（复制前就停），别把假绿留到重启后才暴露。
+const profilePkgJson = readJson(path.join(profileDir, "package.json"));
+const pinRaw = profilePkgJson && profilePkgJson.dependencies ? profilePkgJson.dependencies[pkg] : undefined;
+const pinnedVersion = typeof pinRaw === "string" ? pinRaw.replace(/^[~^]/, "") : null;
+if (pinnedVersion !== null && pinnedVersion !== repoVersion) {
+  fail(
+    `钉版闸：profile 钉 ${pinnedVersion}，仓库是 ${repoVersion}。宿主会按钉版对账安装、把产物换回去。` +
+      ` 先改 ${path.join(profileDir, "package.json")} 里 ${pkg} 为 ${repoVersion}，` +
+      `关掉宿主后 (cd "${profileDir}" && pnpm install --prefer-offline)，再重跑本脚本。`
+  );
+}
+if (pinnedVersion !== null) process.stdout.write(`pin         : ${pinnedVersion}（与仓库版本一致，闸门放行）\n`);
+
 const deployDir = path.join(profileDir, "node_modules", pkg);
 if (!fs.existsSync(deployDir)) fail(`profile 里没有装 ${pkg}（${deployDir} 不存在）—— 先装再部署`);
 const deployedPkgJson = readJson(path.join(deployDir, "package.json"));

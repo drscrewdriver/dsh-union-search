@@ -1006,6 +1006,20 @@ node node_modules/dsh-union-search/bin/probe-browser-dep.mjs --json # 机器可�
 退出码：`0` ready / `3` installed-not-loaded / `4` installed-disabled / `5` not-installed /
 `6` 部署不一致或 `--expect` 不符 / `2` 无判定件。加 `--expect <state>` 可当预检断言用。
 
+### 装机三向核验（钉版 / 发布后必跑）
+
+宿按 profile 钉版对账安装，**「复制成功」不等于「部署生效」**——手工部署后它会静默换回旧版。
+这条命令把「这次到底跑的哪份字节」变成一次退出码判定：
+
+```bash
+node node_modules/dsh-union-search/bin/verify-install.mjs   # 退出码 0 = pin == repo == installed 且 sha 一致
+```
+
+三行输出：`pin`（profile package.json 的依赖版本）、`repo`（仓库版本 + `lib/index.js` sha）、
+`installed`（装机版本 + sha）。不一致时退出码 1 并打印修复命令（改 pin → 关宿主 →
+`pnpm install --prefer-offline`）；找不到 profile / 仓库产物时退出码 2（环境错误，不与版本不一致混淆）。
+`bin/deploy-lib.mjs` 也在复制前跑同一道闸：pin != 仓库版本直接 FAIL。
+
 ### 失败唯一归因（六环）
 
 | 现象 | 结论 |

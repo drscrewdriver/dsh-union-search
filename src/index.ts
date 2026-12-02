@@ -1,4 +1,3 @@
-import { SettingsConflictError } from "@deepseek-ai/dsh-settings";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import z from "@deepseek-ai/schemastery";
 import fs from "node:fs";
@@ -159,6 +158,17 @@ function toView(descriptor) {
       : { secrets: descriptor.secrets.map((secret) => ({ path: [...secret.path], set: secret.set })) }),
     revision: descriptor.revision,
   };
+}
+
+// G1（0.24.2 · task_1.3）：settings 冲突判定**不再**依赖
+// `@deepseek-ai/dsh-settings` 的 SettingsConflictError 类（原来是一条静态 import）。
+// 为什么去掉：静态 import 是加载期硬依赖——profile 依赖树一变，host 半就在 import 期
+// 整体失败，apply 根本没机会跑，桥路由全 404（findings §二 的第 2 条）。冲突是宿主
+// 两代（旧 `SettingsConflictError` 类 / 新打标）都有的**语义**，按 name / code 识别即可。
+function isSettingsConflict(error: unknown): boolean {
+  if (error === null || typeof error !== "object") return false;
+  const { name, code } = error as { name?: unknown; code?: unknown };
+  return name === "SettingsConflictError" || code === "settings-conflict" || code === "ERR_SETTINGS_CONFLICT";
 }
 
 function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCredentials, takeoverStatus, gate, getBrowserFetch?, getQuickSearch?, currentCfg?, getDiag?) {
@@ -352,7 +362,7 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
           resetIgnoredAnysearchKey();
         }
       } catch (error) {
-        if (error instanceof SettingsConflictError) {
+        if (isSettingsConflict(error)) {
           return { ok: false, code: "settings-conflict", message: error.message };
         }
         const message = error instanceof Error ? error.message : String(error);
