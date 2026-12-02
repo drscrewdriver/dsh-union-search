@@ -118,6 +118,19 @@ test("writeProbeReport：原子写、字段齐全、无 .tmp- 残留", () => {
 function applyHarness({ service = null, config = {}, injectRuns = true } = {}) {
   const warns = [];
   const timers = [];
+  // 同 browser-gate：真机根 ctx 没有 ctx.setTimeout（那是 inject:['timer']）；
+  // 判定链走全局定时器，这里换成可驱动的 spy。桩里不得再补假的 ctx.setTimeout。
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, delay) => {
+    const token = { fn, delay, cleared: false };
+    timers.push(token);
+    return token;
+  };
+  globalThis.clearTimeout = (token) => {
+    if (token && typeof token === "object" && "cleared" in token) token.cleared = true;
+    else realClearTimeout(token);
+  };
   const mutates = [];
   const providers = [];
   const listeners = [];
@@ -142,7 +155,6 @@ function applyHarness({ service = null, config = {}, injectRuns = true } = {}) {
     effect(run) { const d = run(); return typeof d === "function" ? d : () => {}; },
     on(name, handler, options) { listeners.push({ name, handler, options }); return () => {}; },
     once() { return () => {}; },
-    setTimeout(fn, delay) { timers.push({ fn, delay }); return timers.length; },
     get(name) { return services[name]; },
     reflect: { get: (name) => services[name] },
     bail() { return undefined; },
@@ -154,30 +166,45 @@ function applyHarness({ service = null, config = {}, injectRuns = true } = {}) {
   };
   apply(ctx, config);
   return {
-    warns, timers, mutates, listeners, services,
+    warns, timers, mutates, listeners, services, ctx,
+    restore() {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+    },
+    pending() { return timers.filter((t) => !t.cleared); },
+    /** 按 FIFO 跑档位；before(n) 在每档 fn 前回调（n 从 1 起），返回已跑间隔。 */
+    drive(before) {
+      const elapsed = [];
+      let n = 0;
+      while (this.pending().length > 0) {
+        const next = this.pending()[0];
+        next.cleared = true;
+        n += 1;
+        elapsed.push(next.delay);
+        before?.(n);
+        next.fn();
+      }
+      return elapsed;
+    },
     tierWrites() {
       return mutates.filter((m) => m.ops.some((op) => String(op.path) === "browserTierEnabled")).length;
     },
   };
 }
 
-test("无事件时递增轮询收敛：cdp 第 6 档（3000ms）才 provide → 不 trip 且判定件记 attemptMs=3000", () => {
+test("无事件时递增轮询收敛：cdp 第 6 档（3000ms）才 provide → 不 trip 且判定件记 attemptMs=3000", (t) => {
   try { fs.unlinkSync(reportFile); } catch {}
   const h = applyHarness({ config: { browserTierEnabled: true, provider: "auto" }, injectRuns: false });
+  t.after(() => h.restore());
+  assert.ok(!("setTimeout" in h.ctx), "桩 ctx 不得提供 setTimeout（真机只有 inject:['timer'] 才有）");
   const first = readReport();
   assert.equal(first.attemptMs, 0, "首判应留下 attemptMs=0 的记录");
   assert.equal(first.state, "installed-not-loaded");
   assert.equal(first.injectFired, false, "injectRuns=false 时 injectFired 必须是 false");
   // 第 6 档（累计 3000ms）之前把服务给上：模拟 cdp 挂载晚
-  const totals = [];
-  let fired = 0;
-  while (h.timers.length > 0) {
-    const next = h.timers.shift();
-    totals.push(next.delay);
-    fired += 1;
-    if (fired === 6) h.services["browser-fetch"] = readyService; // 第 6 档（累计 3000ms）探测前就位
-    next.fn();
-  }
+  const totals = h.drive((n) => {
+    if (n === 6) h.services["browser-fetch"] = readyService; // 第 6 档（累计 3000ms）探测前就位
+  });
   assert.deepEqual(totals, [100, 150, 250, 500, 1000, 1000], "递增档位间隔不符（第 6 档累计 3000ms 即收敛，后续档位不再排）");
   assert.equal(h.tierWrites(), 0, "依赖在 5s 预算内恢复 → 不得 trip");
   const report = readReport();
@@ -189,9 +216,10 @@ test("无事件时递增轮询收敛：cdp 第 6 档（3000ms）才 provide → 
   assert.ok(h.listeners.some((l) => l.name === "internal/service" && l.options?.global === true), "apply 里必须挂 global 的 internal/service 订阅");
 });
 
-test("事件先于轮询到达：直接收敛，不写 trip、不留后续档位", () => {
+test("事件先于轮询到达：直接收敛，不写 trip、不留后续档位", (t) => {
   try { fs.unlinkSync(reportFile); } catch {}
   const h = applyHarness({ config: { browserTierEnabled: true, provider: "auto" } });
+  t.after(() => h.restore());
   const sub = h.listeners.find((l) => l.name === "internal/service");
   assert.ok(sub, "apply 必须订阅 internal/service");
   sub.handler("browser-fetch", readyService);
@@ -200,7 +228,7 @@ test("事件先于轮询到达：直接收敛，不写 trip、不留后续档位
   assert.equal(report.serviceSource, "event");
   assert.equal(report.injectFired, true, "inject 跑过时判定件必须记 true");
   // 后续档位被 watchdogReady 短路：跑完也不再 trip
-  while (h.timers.length > 0) h.timers.shift().fn();
+  h.drive();
   assert.equal(h.tierWrites(), 0, "事件已证明 ready → 不得 trip");
 });
 

@@ -36,6 +36,22 @@ function harness({ service = null, config = {}, injectRuns = true } = {}) {
   const mutates = [];
   const providers = [];
   const listeners = [];
+  const effects = [];
+  // 真机根 ctx 上**没有** ctx.setTimeout（那是 inject:['timer'] 的注入能力，本插件只 inject ['web']）。
+  // 判定链因此必须走全局定时器；这里把全局 setTimeout 换成可驱动的 spy，
+  // 桩里绝不再补一个假的 ctx.setTimeout —— 那正是 rc.2~rc.4 把
+  // `cannot get property "timer" without inject` 抹平、直到真机重启才暴露的原因。
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, delay) => {
+    const token = { fn, delay, cleared: false };
+    timers.push(token);
+    return token;
+  };
+  globalThis.clearTimeout = (token) => {
+    if (token && typeof token === "object" && "cleared" in token) token.cleared = true;
+    else realClearTimeout(token);
+  };
   const settings = {
     writable: true,
     describe() { return [{ ns: NS, revision: 1, values: {}, secrets: [] }]; },
@@ -54,10 +70,9 @@ function harness({ service = null, config = {}, injectRuns = true } = {}) {
     logger,
     fiber: {},
     web,
-    effect(run) { const d = run(); return typeof d === "function" ? d : () => {}; },
+    effect(run) { const d = run(); effects.push(d); return typeof d === "function" ? d : () => {}; },
     on(name, handler, options) { listeners.push({ name, handler, options }); return () => {}; },
     once() { return () => {}; },
-    setTimeout(fn, delay) { timers.push({ fn, delay }); return timers.length; },
     get(name) { return services[name]; },
     reflect: { get: (name) => services[name] },
     bail() { return undefined; },
@@ -68,15 +83,26 @@ function harness({ service = null, config = {}, injectRuns = true } = {}) {
     },
   };
   apply(ctx, config);
+  const pending = () => timers.filter((t) => !t.cleared);
   return {
-    config, warns, timers, mutates, listeners, services,
+    config, warns, timers, mutates, listeners, services, pending, ctx,
     provider: providers[0],
+    /** 还原全局定时器（每个用例 t.after(h.restore)）。 */
+    restore() {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+    },
+    /** 逆序跑 ctx.effect 的清理器（模拟宿主 dispose）。 */
+    dispose() {
+      for (const d of [...effects].reverse()) { try { if (typeof d === "function") d(); } catch {} }
+    },
     /** 按 FIFO 把递增档位跑到收敛（每跑一档可能排下一档）；maxRounds 防死循环。 */
     drive(maxRounds = 20) {
       const elapsed = [];
       let rounds = 0;
-      while (timers.length > 0 && rounds < maxRounds) {
-        const next = timers.shift();
+      while (pending().length > 0 && rounds < maxRounds) {
+        const next = pending()[0];
+        next.cleared = true; // 已出队，避免重复触发
         elapsed.push(next.delay);
         rounds += 1;
         next.fn();
@@ -102,16 +128,18 @@ test("gate 关闭：enabledEngines/routeEngines 层面整族浏览器档失效�
   assert.equal(cfg.browserTierEnabled, false);
 });
 
-test("gate 关闭：provider.search 自动链与 allowFallback 回退链均无浏览器档", async () => {
+test("gate 关闭：provider.search 自动链与 allowFallback 回退链均无浏览器档", async (t) => {
   const h = harness({ config: { browserTierEnabled: false, provider: "auto" } });
+  t.after(() => h.restore());
   const r = await h.provider.search({ query: "深度求索 harness 测试", maxResults: 1 });
   assert.deepEqual(browserIn(r), [], "auto 链混入了浏览器档");
   const r2 = await h.provider.search({ query: "deepseek harness", maxResults: 1, engine: "bing", allowFallback: true });
   assert.deepEqual(browserIn(r2), [], "回退链混入了浏览器档");
 });
 
-test("gate 关闭：点名 baidu_browser 报明确错误（带 state，不静默换引擎）", async () => {
+test("gate 关闭：点名 baidu_browser 报明确错误（带 state，不静默换引擎）", async (t) => {
   const h = harness({ config: { browserTierEnabled: false } });
+  t.after(() => h.restore());
   await assert.rejects(
     () => h.provider.search({ query: "test", engine: "baidu_browser" }),
     (err) => {
@@ -122,11 +150,15 @@ test("gate 关闭：点名 baidu_browser 报明确错误（带 state，不静默
   );
 });
 
-test("trip 判据：九次递增全败才写回 false（固定 1.5s 猜测已删除）", async () => {
+test("trip 判据：九次递增全败才写回 false（固定 1.5s 猜测已删除）", async (t) => {
   const h = harness({ config: { browserTierEnabled: true, provider: "auto" } });
-  // 首判同步跑完 → 只留下 8 个后续档位（100/250/500/1000/2000/3000/4000/5000 的间隔）
-  assert.equal(h.timers.length, 1, "首判后应只排一个待触发的档位");
+  t.after(() => h.restore());
+  // 首判同步跑完 → 只留下 1 个后续档位（100/250/500/1000/2000/3000/4000/5000 的间隔）
+  assert.equal(h.pending().length, 1, "首判后应只排一个待触发的档位");
   assert.equal(h.tierWrites(), 0, "首判未就绪就 trip 属于误判（rc.4 禁止）");
+  // 回归：ctx 上没有 setTimeout（真机只有 inject:['timer'] 才有），判定链必须走全局定时器。
+  assert.ok(!("setTimeout" in h.ctx), "桩 ctx 不得提供 setTimeout —— 否则又抹平真机差异");
+  assert.ok(!h.warns.some((w) => w.includes("browser-dep watch failed")), "判定链挂载即抛错: " + h.warns.join(" | "));
   const delays = h.drive();
   assert.deepEqual(delays, [100, 150, 250, 500, 1000, 1000, 1000, 1000], "递增档位间隔应为 0→100→250→500→1000→2000→3000→4000→5000");
   assert.equal(h.tierWrites(), 1, "trip 落盘应恰好一次");
@@ -136,8 +168,19 @@ test("trip 判据：九次递增全败才写回 false（固定 1.5s 猜测已删
   assert.equal(h.tierWrites(), 1, "重复触发不得二次写盘");
 });
 
-test("依赖恢复后不自动复活：配置 false + 服务就绪 → 无 mutate、链仍无浏览器档（R2）", async () => {
+test("dispose：未走完的递增档位被清掉，不再后台 trip", async (t) => {
+  const h = harness({ config: { browserTierEnabled: true, provider: "auto" } });
+  t.after(() => h.restore());
+  assert.equal(h.pending().length, 1);
+  h.dispose();
+  assert.equal(h.pending().length, 0, "dispose 后不得残留 pending 定时器");
+  h.drive();
+  assert.equal(h.tierWrites(), 0, "dispose 后旧档位不得继续跑并写盘");
+});
+
+test("依赖恢复后不自动复活：配置 false + 服务就绪 → 无 mutate、链仍无浏览器档（R2）", async (t) => {
   const h = harness({ service: readyService, config: { browserTierEnabled: false, provider: "auto" } });
+  t.after(() => h.restore());
   h.drive();
   assert.equal(h.tierWrites(), 0, "false 状态下 trip 分支不得写 browserTierEnabled");
   assert.ok(!h.warns.some((w) => w.includes("auto-disabled")), "已是 false 不应再报 auto-disabled");
@@ -145,9 +188,10 @@ test("依赖恢复后不自动复活：配置 false + 服务就绪 → 无 mutat
   assert.deepEqual(browserIn(r), [], "历史 trip 落盘后浏览器档不得复活进链");
 });
 
-test("服务就绪 + 开关开：首判即收敛，不排轮询、不 trip，门控放行", async () => {
+test("服务就绪 + 开关开：首判即收敛，不排轮询、不 trip，门控放行", async (t) => {
   const h = harness({ service: readyService, config: { browserTierEnabled: true, provider: "baidu_browser" } });
-  assert.equal(h.timers.length, 0, "首判 ready 就不该再挂任何定时器");
+  t.after(() => h.restore());
+  assert.equal(h.pending().length, 0, "首判 ready 就不该再挂任何定时器");
   h.drive();
   assert.equal(h.tierWrites(), 0, "ready 状态不得 trip");
   let gateErr = null;

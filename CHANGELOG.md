@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.24.1 (2026-12-02)
+**真机回归：`cannot get property "timer" without inject` —— 判定链不再借用 `ctx.setTimeout`。**
+
+起因：0.24.0 部署后重启宿主，`apply` 尾部抛
+`cannot get property "timer" without inject`，整段判定链被 try/catch 吞成一行 warn，
+九档递增重试一次都没跑，判定件停在首判。
+
+根因：`ctx.setTimeout` 是 Cordis 的**注入型能力**（`inject: ['timer']`），而本插件的
+`inject` 只有 `['web']`；在根 ctx 上访问该属性即抛错。测试桩当年给了假的
+`ctx.setTimeout`，把「桩比真机宽松」这层差异整段抹平了。
+
+修复与防线：
+1. **判定链改用全局 `setTimeout`**（`gateTimers` 集合 + dispose 统一 `clearTimeout`），
+   不再向宿主索取 `timer` 服务；dispose 后不再有后台档位跑来 trip。
+2. **测试桩改成「真机形态」**：`browser-gate.test.mjs` / `browser-dep-watch.test.mjs` 的
+   ctx 不再提供 `setTimeout`，改为 spy 全局定时器驱动；新增两条守护——
+   「桩 ctx 不得有 setTimeout」与「挂载日志不得出现 browser-dep watch failed」，
+   外加 dispose 清理用例。任何一天再把 `ctx.setTimeout` 写回来，测试即刻红。
+3. 全量门禁：`node --test test/*.mjs` → **354 / 354**；`tsc host` + `tsc client` 干净；
+   `tsdown` 构建通过。
+
 ## 0.24.0-rc.4 (2026-12-02)
 **判定从「猜时序」改成「读证据」：`browser-free` 激活判定只看运行时服务面，并把这次 boot 的结论落盘；固定 1.5s 猜测删除。**
 `.agents/plans/union-search-browser-free-tags` Phase 4c（spec v2 §4.1–4.3）：

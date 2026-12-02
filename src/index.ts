@@ -1011,6 +1011,23 @@ function apply(ctx, config) {
     writeBrowserDepReport(probe, { attemptMs });
   };
 
+  // 判定链的定时器必须用**全局 setTimeout**，不能用 `ctx.setTimeout`：
+  // Cordis 的 `ctx.setTimeout` 是注入型能力（inject: ['timer']），而本插件 apply 的
+  // inject 只有 ['web']，真机访问会抛
+  //   `cannot get property "timer" without inject`
+  // ——0.24.0-rc.2 部署后重启即命中（apply 尾部整段 try/catch 吞成一行 warn，判定链
+  // 一次都没跑，判定件停在首判）。测试桩当年给了假 ctx.setTimeout，把这层差异抹平了。
+  // 这里只借一条 5s 内的一次性链，句柄收进 set 由 dispose 统一 clear，不泄漏。
+  const gateTimers = new Set<ReturnType<typeof setTimeout>>();
+  const scheduleGateAttempt = (fn: () => void, delayMs: number) => {
+    const handle = setTimeout(() => {
+      gateTimers.delete(handle);
+      fn();
+    }, delayMs);
+    gateTimers.add(handle);
+    return handle;
+  };
+
   const gateReadyThenTrip = () => {
     let index = 1;
     const step = (prevTotal: number) => {
@@ -1023,7 +1040,7 @@ function apply(ctx, config) {
         return;
       }
       index += 1;
-      ctx.setTimeout(() => {
+      scheduleGateAttempt(() => {
         if (browserTierTripped || watchdogReady) return;
         const probe = probeBrowserDep(ctx, { force: true });
         onProbe(probe, total);
@@ -3043,6 +3060,8 @@ function apply(ctx, config) {
     gateWatchdogDispose = watchBrowserDep(ctx, (probe) => onProbe(probe, 0));
     if (typeof ctx.effect === "function") {
       ctx.effect(() => () => {
+        for (const handle of gateTimers) clearTimeout(handle);
+        gateTimers.clear();
         try { if (typeof gateWatchdogDispose === "function") gateWatchdogDispose(); } catch {}
       }, "union-search: browser-dep watch");
     }
