@@ -11,13 +11,15 @@ import { computeBatchToggle } from "../engines/batch-engines";
 // G2（0.24.3）：即改即存 + 乐观锁核心（纯逻辑，无 React/DOM；同一份源码也被 tools/auto-save.mjs 单测消费）
 import { createAutoSave, SYNC_PHASE_KEYS } from "./auto-save";
 // 0.24.6：回退优先级列表的展示分区（禁用的引擎沉底，↑↓ 只在本组内换位）
-import { partitionFallbackOrder, moveInPriorityOrder } from "./priority-order";
+import { partitionFallbackOrder, moveInPriorityOrder, reorderPriorityOrder } from "./priority-order";
 
 export const BRIDGE_PREFIX = "/api/dsh-union-search-settings";
 // rc.1: the settings namespace is the profile composition entry id (the
 // `web-search-free` row declared by cordis.patch.yml), not the legacy
 // `free-search` settings.yaml section name. Keep in sync with UNION_SEARCH_NS in lib/index.js.
 export const NS = "web-search-free";
+// 0.24.7：拖到「跨启用/禁用分区」时的落点哨兵（丢同一对象引用 → React 连续 dragover 不重复重渲染）
+const PRIORITY_DROP_BLOCKED = { blocked: true };
 export const I18N = {
   zh: {
     description: "Union Search —— 免 API key 免费引擎（Bing / DuckDuckGo / AnySearch / SearXNG / Exa / Tavily / Keenable / Firecrawl / Parallel）+ 多种专业付费搜索 API（Perplexity / DeepSeek 官方 / Kimi / 智谱 / 博查 / 秘塔 / 豆包 / You.com / OpenAI / Gemini / Claude / Grok 等）",
@@ -80,6 +82,9 @@ export const I18N = {
     classInvalidResponse: "解析失败/0 结果 (invalid-response)",
     classUnknown: "其他未知 (unknown)",
     priorityDisabled: "已禁用",
+    // 0.24.7：优先级拖动两条文案（拖动提示 / 跨区拒绝提示），与 en 成对
+    priorityDragHint: "拖动任意一行可调整顺序（聚焦某行后 Alt+↑/↓ 亦可）",
+    priorityDragBlocked: "不能跨「启用 / 禁用」拖动：未启用的引擎固定沉底",
     platformSearch: "平台搜索（platform_search 工具）",
     platformHint: "为 agent 的 platform_search 工具启用平台。禁用的平台会被跳过。",
     cacheTtl: "结果缓存时长（分钟）",
@@ -289,6 +294,8 @@ export const I18N = {
     classInvalidResponse: "Parse failure / 0 results (invalid-response)",
     classUnknown: "Other unknown (unknown)",
     priorityDisabled: "disabled",
+    priorityDragHint: "Drag any row to reorder (or focus a row and press Alt+↑/↓)",
+    priorityDragBlocked: "Cannot drag across the enabled / disabled boundary: disabled engines stay at the bottom",
     platformSearch: "Platform search (platform_search tool)",
     platformHint: "Enable platforms for the agent's platform_search tool. Disabled platforms are skipped.",
     cacheTtl: "Result cache TTL (minutes)",
@@ -446,7 +453,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.6";
+export const PLUGIN_VERSION = "0.24.7-rc.1";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -1100,6 +1107,12 @@ export function UnionSearchCard(props) {
   const [browserDep, setBrowserDep] = react.useState<any>(null);
   const [depBusy, setDepBusy] = react.useState(false);
   const [fallbackOrder, setFallbackOrder] = react.useState(DEFAULT_FALLBACK_ORDER);
+  // 0.24.7：优先级拖动 —— priorityDrag = 正在拖的行 id（.dshfs-priDrag 半透明），
+  // priorityDrop = 落点线状态 { id, before } 或跨区拒绝 { blocked: true }。
+  // 业务值（engineId）放 ref，避免 Web 端 dataTransfer 跨 iframe 丢值。
+  const [priorityDrag, setPriorityDrag] = react.useState(null);
+  const [priorityDrop, setPriorityDrop] = react.useState(null);
+  const priorityDragRef = react.useRef(null);
   const [fallbackOn, setFallbackOn] = react.useState(FAILURE_CLASSES.map((cls) => cls.id));
   const [safeSearch, setSafeSearch] = react.useState("off");
   const [bingMarket, setBingMarket] = react.useState("zh-CN");
@@ -1836,6 +1849,72 @@ export function UnionSearchCard(props) {
     setFailed(false);
     setSaveError("");
   };
+  // 0.24.7：拖动落盘与 Alt+↑/↓ 走同一条写口 —— 复用 fallbackOrder + auto-save 字段队列，
+  // 且顺序真的变了才置脏（拖到自己 / 相邻同位置不产生多余写请求）。
+  const applyPriorityOrder = (next) => {
+    const current = partitionFallbackOrder(normalizeFallbackOrder(fallbackOrder), disabledEngines);
+    const view = Array.isArray(next) ? next : current;
+    if (view.join(",") === current.join(",")) return false;
+    setFallbackOrder(view.slice());
+    setDirty(true);
+    setFailed(false);
+    setSaveError("");
+    return true;
+  };
+  // 同组才允许落点：跨「启用 / 禁用」分区一律拒绝（0.24.6 沉底不变量）
+  const samePriorityGroup = (a, b) => disabledEngines.includes(a) === disabledEngines.includes(b);
+  const endPriorityDrag = () => {
+    priorityDragRef.current = null;
+    setPriorityDrag(null);
+    setPriorityDrop(null);
+  };
+  const dragEngineStart = (engineId) => (e) => {
+    priorityDragRef.current = engineId;
+    setPriorityDrag(engineId);
+    setPriorityDrop(null);
+    try {
+      // 业务值走 ref；dataTransfer 只做兜底（Web 端跨 iframe 会丢）
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", engineId);
+    } catch (_) {}
+  };
+  const dragEngineOver = (engineId) => (e) => {
+    const dragId = priorityDragRef.current;
+    if (!dragId || dragId === engineId || !samePriorityGroup(dragId, engineId)) {
+      // 不 preventDefault → 浏览器给禁止光标；提示条切成「不能跨区拖动」
+      if (priorityDrop !== PRIORITY_DROP_BLOCKED) setPriorityDrop(PRIORITY_DROP_BLOCKED);
+      return;
+    }
+    e.preventDefault();
+    try { e.dataTransfer.dropEffect = "move"; } catch (_) {}
+    const rect = e.currentTarget.getBoundingClientRect();
+    const before = e.clientY < rect.top + rect.height / 2;
+    if (!priorityDrop || priorityDrop === PRIORITY_DROP_BLOCKED || priorityDrop.id !== engineId || priorityDrop.before !== before) {
+      setPriorityDrop({ id: engineId, before });
+    }
+  };
+  const dragEngineLeave = (e) => {
+    if (priorityDrop === PRIORITY_DROP_BLOCKED) return;
+    if (priorityDrop) setPriorityDrop(null);
+  };
+  const dragEngineDrop = (engineId) => (e) => {
+    const dragId = priorityDragRef.current || (e.dataTransfer && e.dataTransfer.getData("text/plain")) || "";
+    if (!dragId || dragId === engineId || !samePriorityGroup(dragId, engineId)) return;
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const before = e.clientY < rect.top + rect.height / 2;
+    endPriorityDrag();
+    applyPriorityOrder(
+      reorderPriorityOrder(normalizeFallbackOrder(fallbackOrder), dragId, engineId, disabledEngines, before)
+    );
+  };
+  const priorityKeyDown = (engineId) => (e) => {
+    if (!e.altKey) return;
+    const delta = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    if (!delta) return;
+    e.preventDefault();
+    applyPriorityOrder(moveInPriorityOrder(normalizeFallbackOrder(fallbackOrder), engineId, delta, disabledEngines));
+  };
   const badgeClass =
     currentEngine.badge === "AUTO"
       ? "dshfs-badge dshfs-badgeAuto"
@@ -2163,8 +2242,22 @@ react_jsx_runtime.jsx("div", {
                       const engine = ENGINES.find((item) => item.id === engineId);
                       if (!engine) return null;
                       const isDisabled = disabledEngines.includes(engineId);
+                      // 0.24.7：拖起半透明 / 落点线（「线」而非整行高亮，不与 ↑↓ hover 抢视觉）
+                      const dropHere = priorityDrop && priorityDrop !== PRIORITY_DROP_BLOCKED && priorityDrop.id === engineId ? priorityDrop : null;
+                      let rowClass = "dshfs-priorityRow" + (isDisabled ? " dshfs-priorityRowDisabled" : "");
+                      if (priorityDrag === engineId) rowClass += " dshfs-priDrag";
+                      if (dropHere) rowClass += dropHere.before ? " dshfs-priDropBefore" : " dshfs-priDropAfter";
                       return react_jsx_runtime.jsx("div", {
-                        className: "dshfs-priorityRow" + (isDisabled ? " dshfs-priorityRowDisabled" : ""),
+                        className: rowClass,
+                        draggable: ready && !saving,
+                        tabIndex: 0,
+                        title: t.priorityDragHint,
+                        onDragStart: dragEngineStart(engineId),
+                        onDragOver: dragEngineOver(engineId),
+                        onDragLeave: dragEngineLeave,
+                        onDrop: dragEngineDrop(engineId),
+                        onDragEnd: endPriorityDrag,
+                        onKeyDown: priorityKeyDown(engineId),
                         children: [
                           react_jsx_runtime.jsx("span", { className: "dshfs-priorityIndex", children: String(index + 1) }),
                           react_jsx_runtime.jsx("span", {
@@ -2197,6 +2290,11 @@ react_jsx_runtime.jsx("div", {
                         ],
                       }, engineId);
                     }),
+                  }),
+                  // 0.24.7：拖动提示条 —— 跨分区悬停时切成拒绝原因，用户立刻看出「这里放不了」
+                  react_jsx_runtime.jsx("p", {
+                    className: "dshfs-hint",
+                    children: priorityDrop === PRIORITY_DROP_BLOCKED ? t.priorityDragBlocked : t.priorityDragHint,
                   }),
                   react_jsx_runtime.jsx("div", {
                     children: react_jsx_runtime.jsx("button", {

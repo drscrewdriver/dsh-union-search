@@ -1,3 +1,20 @@
+## 0.24.7-rc.1 (2026-12-02)
+**回退优先级列表支持拖动排序（任意距离），跨「启用/禁用」分区仍拒绝。** 纯 client 层，协议/存储结构不变。
+
+- 任意一行可拖到同组内任意位置（大段上/下移）：`dragstart` 记 id 到组件 ref（`dataTransfer`
+  只做 text/plain 兜底，Web 端跨 iframe 会丢），`dragover` 按鼠标在中线上下给
+  `.dshfs-priDropBefore` / `.dshfs-priDropAfter` 落点线，`drop` 走 `reorderPriorityOrder`。
+- **跨分区不给落点**：只用 `preventDefault` 放行同组行，跨组悬停时浏览器给禁止光标、提示条切成
+  「不能跨「启用 / 禁用」拖动」——静默夹边会被当成 bug，也会顶掉 0.24.6 的沉底不变量。
+- 键盘等价：行 `tabIndex=0`，聚焦后 **Alt+↑/↓** 走同一条写口；↑↓ 按钮原样保留。
+- **只有一条保存路径**：拖动 / Alt+↑↓ / ↑↓ 全部经 `applyPriorityOrder` 落到 `fallbackOrder` +
+  既有 auto-save 字段队列（乐观锁通道），顺序没真变化就不置脏（拖到自己 / 相邻同位不产生写请求）。
+- 纯函数 `reorderPriorityOrder(order, engineId, targetId, disabled, before)` 落在
+  `src/client/priority-order.ts`，同步 `tools/priority-order.mjs` 给单测；门禁
+  `test/priority-drag.test.mjs`（12 例：大段上下移 / 跨区拒绝 / 拖自己 / before-after 落点 /
+  落盘=展示=已分区 / Alt 等价 / 接线锚 + CSS 与 zh-en 文案成对）。
+- CSS：`.dshfs-priDrag`（拖起半透明）、落点线用 inset box-shadow（深色模式换色），不与 ↑↓ hover 抢视觉。
+
 ## 0.24.6 (2026-12-02)
 **正式版 = 0.24.6-rc.1 同一构建**（仅版本号 rc→正式，无源码改动）。回退优先级列表里未启用的引擎沉底。
 
