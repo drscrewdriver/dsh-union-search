@@ -151,7 +151,7 @@ const css = [
   ".dshfs-updateIcon{flex:none;display:block}",
   ".dshfs-version{color:#6e6e73;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}",
   "@media (prefers-color-scheme: dark){.dshfs-version{color:#a1a1a6}}",
-".dshfs-sec{border:1px solid rgba(0,0,0,.09);border-radius:10px;margin:8px 0;overflow:hidden}.dshfs-secHead{align-items:center;background:rgba(0,0,0,.03);border:0;cursor:pointer;display:flex;font:inherit;gap:8px;padding:9px 12px;text-align:left;width:100%}.dshfs-secTitle{font-weight:600}.dshfs-secBadge{font-size:11px;opacity:.65}.dshfs-secBody{padding:4px 12px 10px}",
+".dshfs-sec{border:1px solid rgba(0,0,0,.09);border-radius:10px;margin:0;overflow:hidden}.dshfs-sec+.dshfs-sec{margin-top:-6px}.dshfs-secHead{align-items:center;background:rgba(0,0,0,.03);border:0;cursor:pointer;display:flex;font:inherit;gap:8px;padding:9px 14px;text-align:left;width:100%}.dshfs-secTitle{font-weight:600}.dshfs-secBadge{font-size:11px;opacity:.65}.dshfs-secBody{padding:4px 14px 10px}.dshfs-starFoot{margin-top:-6px;padding-left:14px}",
 "@media (prefers-color-scheme: dark){.dshfs-sec{border-color:rgba(255,255,255,.12)}.dshfs-secHead{background:rgba(255,255,255,.05)}}",
 ].join("");
 const tagId = "dsh-union-search/card.css";

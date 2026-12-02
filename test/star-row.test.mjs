@@ -189,5 +189,7 @@ test("接线回归锚：client bundle 含 star 结构 + 挂载守卫（G3）", (
     assert.ok(bundle.includes(anchor), "bundle 缺 " + anchor);
   }
   const ui = fs.readFileSync(path.join(here, "..", "src", "client", "ui.ts"), "utf8");
-  assert.match(ui, /n\.querySelector\("\.dsh-star-foot, \.dsh-star-foot-collapsed, \.dsh-star-row"\)/, "挂载守卫应按 star 节点判，不按 firstChild");
+  // 0.24.5：star 行挪到卡片最底（.dshfs-body 末尾），守卫改按 body 里「有没有 star 节点」判
+  assert.match(ui, /body\.querySelector\("\.dsh-star-foot, \.dsh-star-foot-collapsed, \.dsh-star-row"\)/, "挂载守卫应按 star 节点判，不按 firstChild");
+  assert.match(ui, /n\.closest\("\.dshfs-body"\)/, "star 行必须挂到卡片 body 末尾（抽屉外）");
 });

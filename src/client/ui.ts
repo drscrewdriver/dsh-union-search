@@ -444,7 +444,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.4";
+export const PLUGIN_VERSION = "0.24.5-rc.1";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -1936,6 +1936,22 @@ export function UnionSearchCard(props) {
                     onClose: () => setGuideOpen(false),
                   })
                 : null,
+// 卡尾 star 槽（单源 _tools/star-row）：本体挂在 .dshfs-body 末尾（抽屉外、卡片最底部），
+// 这个 div 只是挂载触发器——放在抽屉外，抽屉收起也还在；重渲染按「有没有 star 节点」守。
+react_jsx_runtime.jsx("div", {
+  key: "star-slot",
+  style: { display: "none" },
+  ref: (n: HTMLElement | null) => {
+    if (!n) return;
+    const doc = n.ownerDocument ?? document;
+    const body = n.closest(".dshfs-body");
+    if (!body || body.querySelector(".dsh-star-foot, .dsh-star-foot-collapsed, .dsh-star-row")) return;
+    const foot = doc.createElement("div");
+    foot.className = "dshfs-starFoot";
+    foot.appendChild(mountStarRow(doc));
+    body.appendChild(foot);
+  },
+}),
 react_jsx_runtime.jsx(Section, { id: "engines", title: t.sec_engines, defaultOpen: true, children: [
               // 0.24.0-rc.2（task_4.5）：browser-free 依赖块——四态徽标 + 动作指引 + 重新检测 + 总开关
               //（非 ready 锁定）；摆在 provider 选择器上方（spec §5）。
@@ -3443,17 +3459,6 @@ react_jsx_runtime.jsx(Section, { id: "update", title: t.sec_update, defaultOpen:
                     ],
                   }, "test-all-results")
                 : null,
-              // star 快车道行（单源 _tools/star-row，改副本无效）：卡尾纯 DOM 挂载，重渲染随 body 重建
-              react_jsx_runtime.jsx("div", {
-                key: "star-row",
-                style: { width: "100%" },
-                // G3：守卫改按「有没有 star 节点」判，不再按 firstChild —— React 重渲染清空自挂子树后要能补挂
-                ref: (n: HTMLElement | null) => {
-                  if (!n) return;
-                  if (n.querySelector(".dsh-star-foot, .dsh-star-foot-collapsed, .dsh-star-row")) return;
-                  n.appendChild(mountStarRow());
-                },
-              }),
               ],
             })
          ] }),
