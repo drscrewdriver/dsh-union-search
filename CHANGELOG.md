@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.24.2-rc.1 (2026-12-02)
+**G1 · timer 不再复发：门禁 + 加载链去耦 + 装机三向核验（判据升级为「桥可达」）。**
+
+### 为什么是这一代
+现场链（findings §二·补）：profile 钉版回退 → rc.2 的 `apply` 尾部 `ctx.setTimeout` 抛
+`cannot get property "timer" without inject` → Cordis 撤销插件上下文 → apply 期注册的
+`ctx.inject(["webServer","settings"])` 桥路由一并消失 → 设置卡「桥接未暴露」、star 行不渲染、
+dep 探测拿到纯文本 `not found`。**timer 不是旁支噪声，它就是桥消失的扳机**；
+而「修了还反复」是因为修好的构建根本没被加载（宿按 profile 钉版对账回退）。
+
+### 本轮改动
+- **注入型定时器门禁** `test/no-injected-timer.test.mjs`：剥注释与字符串后扫
+  `src/**/*.ts`、`lib/index.js`、`lib/client.js` 的 `ctx.setTimeout|setInterval|setImmediate`，
+  白名单为空。**破坏自证**：往 apply 头部加回一行 → src 与产物两条用例双红；移除 → 双绿。
+- **桥可达门禁** `test/apply-bridge.test.mjs`：桩 ctx 与真机同形（**没有** `ctx.setTimeout`），
+  钉 `apply()` 不抛、`webServer.register` 收到全部 18 条桥路由、describe 回 revision、
+  `expectedRevision` 透传、冲突按 `error.name` / `error.code` 两分支判定、普通错误不吞成冲突。
+  破坏自证：在 apply 头直接调 `ctx.setTimeout(...)` → 本文件 7 条用例全红。
+- **去掉 `@deepseek-ai/dsh-settings` 静态 import**：冲突判定改 `isSettingsConflict(error)`
+  （name/code 两分支）。静态 import 是加载期硬依赖，依赖树一变 host 半就在 import 期整体
+  失败，apply 连跑的机会都没有——这是「桥 404」的第二条独立成因。
+- **`bin/verify-install.mjs`**：三行核验 `pin / repo+sha / installed+sha` + 结论行；
+  不一致时非 0 退出并打印可复制的修复命令（改 pin → 关宿主 → `pnpm install --prefer-offline`）。
+- **`bin/deploy-lib.mjs` 加钉版闸**：pin != 仓库版本时**在复制之前** FAIL，
+  不再把「复制成功」当「部署生效」（findings §一 · L3）。
+- **版本同源门禁** `test/version-sync.test.mjs`：卡头 `PLUGIN_VERSION` 停在 0.24.0-rc.4 的
+  漂移被当场钉死，四处版本统一等于 `package.json`。
+
+### 门禁
+`tsc host` / `tsc client` 干净；`node --test test/*.mjs` → **378 / 378**；
+`tsdown` 构建通过；`pnpm pack` 冒烟通过。
+
 ## 0.24.1 (2026-12-02)
 **批量启用/禁用即时落盘 + 真机回归：`cannot get property "timer" without inject`。**
 
@@ -728,8 +760,6 @@ htmlBytes: 1,104,421 | first: deepseek.com/harness
 - 现输出：`browser fetch failed: no-browser: no live browser endpoint
   (state files unprobed) — start the agent browser first (url: ...)`
 - 测试沿用既有 262 条全绿（该分支已被覆盖）。
-
-# Changelog
 
 ## 0.22.0-rc.3 (2026-11-30)
 
