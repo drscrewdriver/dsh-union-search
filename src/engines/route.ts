@@ -1,7 +1,7 @@
 // 引擎注册/智能路由/失败感知回退与同计费去重（rc.6 逐字搬移）
 // AUTO-EXTRACT rc.6：正文自 src/index.js 逐字搬移，除加 export 外未改动。
 
-export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser"];
+export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser", "google_browser"];
 // 段 4 · rc.2（0.22.0）：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器
 // 访问搜索引擎再结构化（见 engines/browser/serp.ts）。与 req.engine="baidu"（keyed 官方 API）
 // 并存不冲突：id 不同、免 key、走浏览器。
@@ -10,7 +10,9 @@ export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", 
 // （人工过一次验证码后 10/10 真链）。三个外网档都是**有头 + 代理**。
 // 注意它同时也是 EXPLICIT_ONLY：注册进 ALL_ENGINES 只代表「可被点名」，
 // 自动回退链由 EXPLICIT_ONLY 拦住（无头必撞 SmartCaptcha，弹窗比失败更糟）。
-export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser"];
+export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser",
+  // 0.24.10：Google（udm=14）。显式点名才跑，见 serp.ts 的 BROWSER_EXPLICIT_ONLY。
+  "google_browser"];
 export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(engine);
 export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES];
 // 段 1 · rc.6 元数据：百度百科/图片（HTTP 侧实测空壳/403/antiFlag）标为仅浏览器档可救，段 4 承接。
@@ -33,7 +35,9 @@ export const requiresBrowser = (engine) => REQUIRES_BROWSER_ENGINES.includes(eng
 // 模型内置搜索（按次计费）：只在你显式选中该引擎时使用；自动回退链与 auto 路由都不会兜底到它们。
 // 段 4 rc.2 追加：so360_browser / sogou_browser 同样显式专用——自动调用只会制造失败
 // （搜狗 4/4 验证码、360 已有免 key HTTP 通路，浏览器通道属冗余），理由见 serp.ts BROWSER_EXPLICIT_ONLY。
-export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser"];
+export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser",
+  // 0.24.10：与 serp.ts 的 BROWSER_EXPLICIT_ONLY 必须逐字一致（审计 §4 守）。
+  "google_browser"];
 // ---- Failure-aware fallback (issue #36) ----
 // Not every failure means the same thing. quota/auth are terminal for the process (the
 // engine cannot succeed again without user action), so they take a session-long cooldown;

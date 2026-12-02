@@ -71,6 +71,7 @@ export const ENGINE_TAGS: Record<string, EngineTags> = {
   mojeek_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.23.0-rc.8 真机 10/10（人工过一次验证码）" },
   ecosia_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.23.0-rc.9 真机 10/10（人工过一次验证码）" },
   brave_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "mid", evidence: "0.23.0-rc.11 主结果为 /go/v1 跟踪壳，仅 cluster 卡带真 href" },
+  google_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.24.10 udm=14 Web 档；无头命中 reCAPTCHA 明确报 bot-wall，显式点名才跑" },
 };
 
 /** 取标签；未知 id 返回全 no-browser/unknown 安全壳（不抛，UI 侧直接画）。 */

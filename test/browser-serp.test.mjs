@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES } from "../lib/index.js";
+import { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES } from "../lib/index.js";
 
 // ── 真机 fixture：百度 SERP（20 容器里取 6 个代表各 tpl）─────────────────
 const BAIDU_HTML = `<html><body>
@@ -493,4 +493,64 @@ test("brave：解析失败的行被丢弃（不降级成壳），其余照常返
   assert.equal(res.value.sources.length, 2, "1 条失败被丢弃，剩 2 条真链");
   assert.ok(res.value.notes.some((x) => /解析失败已丢弃/.test(x)), "失败要记 note");
   assert.ok(res.value.notes.some((x) => /no-redirect/.test(x)), "最后错误要带出来");
+});
+
+// ── 0.24.10（browser-google-cookie-split / task_B.5）：Google udm=14 ─────────
+// ⚠️ 这里的 HTML 是**按 udm=14 已知结构手写**的最小样本，不是真机采集：
+//   本机直连 google.com 超时、profile 里也没有可用代理（2026-12-03 实测），
+//   所以「选择器在真页面上命中率如何」这条尚未校准，记在 findings 的 R-1 里。
+//   已校准的是**契约**：URL 拼接、显式点名、bot-wall 判定、选择器形状。
+const GOOGLE_HTML = `<html><body><div id="rso">
+  <div class="MjjYud"><div><a href="https://www.deepseek.com/harness/"><h3>DeepSeek Harness</h3></a>
+    <div class="VwiC3b">Harness now, out of the box.</div></div></div>
+  <div class="MjjYud"><div><a href="https://github.com/deepseek-ai/harness"><h3>deepseek-ai/harness - GitHub</h3></a>
+    <div class="VwiC3b">Open-source agent runtime.</div></div></div>
+  <div class="MjjYud"><div><a href="https://zhuanlan.zhihu.com/p/2109051261307860970"><h3>DeepSeek Harness 是什么</h3></a>
+    <div data-sncf>知乎专栏</div></div></div>
+</div></body></html>`;
+
+test("google_browser：注册为浏览器档且只允许显式点名", async () => {
+  assert.equal(BROWSER_PROVIDER_IDS.google_browser, "google");
+  assert.ok(BROWSER_EXPLICIT_ONLY.includes("google_browser"), "必须显式点名才跑");
+  assert.ok(!BROWSER_FALLBACK_ENGINES.includes("google_browser"), "不得进自动回退链");
+  assert.ok(listSerpEngines().some((e) => e.id === "google"), "listSerpEngines 应能看到 google");
+});
+
+test("google_browser：URL 走 udm=14（Web 档）且带页码偏移", async () => {
+  const calls = [];
+  const svc = { fetchRenderedHtml: async (req) => { calls.push(req);
+    return { ok: true, finalUrl: req.url, statusCode: 200, html: GOOGLE_HTML, truncated: false, humanCheck: { detected: false, kind: null } }; } };
+  const res = await browserSearch(svc, { engine: "google", query: "deepseek harness" });
+  assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
+  assert.match(calls[0].url, /google\.com\/search\?q=deepseek%20harness&udm=14/, "URL: " + calls[0].url);
+  assert.equal(calls[0].headers.referer, "https://www.google.com/");
+  const v = res.value;
+  assert.equal(v.sources.length, 3, "三张 MjjYud 卡都应被抽出");
+  for (const s of v.sources) {
+    assert.match(s.url, /^https?:\/\//, "必须是绝对真链: " + s.url);
+    assert.ok(!/(^|\.)google\.com$/.test(new URL(s.url).hostname), "引擎自身域名不得当结果: " + s.url);
+  }
+});
+
+test("google_browser：/sorry/ 落点判 bot-wall（不是 empty-serp）", async () => {
+  const svc = { fetchRenderedHtml: async (req) => ({
+    ok: true, finalUrl: "https://www.google.com/sorry/index?continue=xxx", statusCode: 200,
+    html: "<html><body>our systems have detected unusual traffic</body></html>", truncated: false,
+    humanCheck: { detected: false, kind: null },
+  }) };
+  const res = await browserSearch(svc, { engine: "google", query: "x" });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "bot-wall", "落点 /sorry/ 必须报 bot-wall");
+  assert.match(res.message, /captcha/i);
+});
+
+test("google_browser：consent 落点同样判 bot-wall", async () => {
+  const svc = { fetchRenderedHtml: async (req) => ({
+    ok: true, finalUrl: "https://consent.google.com/ml?continue=xxx", statusCode: 200,
+    html: "<html><body><form id=\"consent\"></form></body></html>", truncated: false,
+    humanCheck: { detected: false, kind: null },
+  }) };
+  const res = await browserSearch(svc, { engine: "google", query: "x" });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "bot-wall", "同意书页必须报 bot-wall，不能报 empty-serp");
 });

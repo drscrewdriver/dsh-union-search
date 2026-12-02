@@ -179,7 +179,9 @@ export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "s
  * 典型的幽灵 id：谁按这张表写 UI 都会渲染出一个点了就报 unknown-engine 的开关。
  * brave 的真实状态写在 serp.ts 的 UNSUPPORTED_SERP_ENGINES（/go/v1 跟踪壳，真链不在 DOM）。
  */
-export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser"];
+export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser",
+  // 0.24.10：Google（udm=14）属外网档，窗口形态先沿用档位默认；按引擎的形态开关在 0.24.11 落地。
+  "google_browser"];
 
 /**
  * 浏览器实例的窗口形态（与 dsh-browser-cdp ≥1.22.0 的 `QuickSearchWindowMode` 同义）。
@@ -194,6 +196,8 @@ export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
   ecosia_browser: "proxy",
   mojeek_browser: "proxy",
   yandex_browser: "proxy",
+  // 0.24.10：Google 是外网引擎——直连必然被墙，默认跟外网档一起走代理。
+  google_browser: "proxy",
 };
 /**
  * 解析某引擎的浏览器出口：{slotKey, proxy, headless}。

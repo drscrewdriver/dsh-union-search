@@ -1,3 +1,22 @@
+## 0.24.10-rc.1 (2026-12-03)
+**新增 `google_browser`（Google，udm=14 Web 档）。** 这是本插件第一个「上网必须走代理 + 自带验证码墙判据」的浏览器引擎。
+
+- **udm=14 而不是普通 /search**：Web-only 结果页 DOM 更小、JS 依赖更少，无头下 reCAPTCHA 命中率最低；
+  代价是拿不到图片/视频/知识面板卡（搜索场景只用 web 结果）。URL 带 `num=10` 与 `start=` 翻页偏移。
+- **显式点名才跑**：进 `BROWSER_PROVIDER_IDS` / `ALL_ENGINES` / `FREE_ENGINES` / `BROWSER_TIER_ENGINES`，
+  但同时进 `BROWSER_EXPLICIT_ONLY` 与 `EXPLICIT_ONLY_ENGINES`，**不进** `BROWSER_FALLBACK_ENGINES`——
+  自动回退链里跑外网浏览器等于「用户什么都没点就开窗」。
+- **验证码墙单独判**：`detectGoogleWall` 认三种形态（落点 `/sorry/`、落点 `consent.google.com`、
+  DOM 里的 `g-recaptcha`/unusual traffic），命中报 `bot-wall` 而不是 `empty-serp`。
+  这一步很重要：报成空数组会把「被 Google 拦了」误诊成「选择器失效」。
+- **外网档位**：进 `OFFSHORE_BROWSER_ENGINES` 与 `DEFAULT_BROWSER_EGRESS`（默认走代理），
+  窗口形态先沿用档位默认（外网 = headed）；按引擎的形态开关在 0.24.11 落地。
+- 面板：引擎列表加 Google · 浏览器档条目（含「默认无头、需要人眼过验证码时切有头」的说明）；
+  代理表把它列进「默认 proxy」那一组。
+- 门禁：browser-serp 增 4 例（注册/显式点名、udm=14 URL 与三卡抽取、/sorry/ → bot-wall、
+  consent → bot-wall）；browser-provider / browser-tier-audit / browser-egress / engine-tags 的
+  档位与矩阵期望值 7 → 8。⚠️ 选择器尚未在真机校准（本机直连 Google 超时、profile 无可用代理）。
+
 ## 0.24.9-rc.1 (2026-12-02)
 **浏览器档的窗口形态跟随 dsh-browser-cdp 1.22.0 的三态：`headless` 从布尔扩成 `auto | headless | headed`（可选，缺省 `auto`），布尔写法继续兼容。**
 

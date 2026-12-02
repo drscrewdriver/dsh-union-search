@@ -72,10 +72,10 @@ test("硬闸优先：国内浏览器档即使显式写 proxy 也落 direct", () 
   assert.deepEqual(NEVER_PROXY_BROWSER_ENGINES, ["baidu_browser", "so360_browser", "sogou_browser"]);
 });
 
-test("默认表：四个外网浏览器档配了 browserProxy 就走 proxy 槽", () => {
+test("默认表：五个外网浏览器档配了 browserProxy 就走 proxy 槽", () => {
   const cfg = { browserProxy: " http://127.0.0.1:7890 " }; // 故意留空格：解析层负责 trim
   // rc.10 曾把 brave_browser 当幽灵 id 移出；rc.11 它是真引擎了（resolveUrl 通路），重新进表。
-  assert.deepEqual(OFFSHORE_BROWSER_ENGINES, ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser"]);
+  assert.deepEqual(OFFSHORE_BROWSER_ENGINES, ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser"]);
   for (const id of OFFSHORE_BROWSER_ENGINES) {
     assert.equal(DEFAULT_BROWSER_EGRESS[id], "proxy", id + " 默认应为 proxy");
     // 外网档 = **有头**（rc.13 的档位决策）：无头下 yandex 直接超时，没有可升级的信号

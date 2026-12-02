@@ -274,7 +274,44 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
       "在同一个有头窗口里打开 search.brave.com 完成一次真实搜索，再重试即可（之后该 profile 正常）",
     note: "真链需逐条跟随 /go/v1（浏览器端解密；实测 5 条共约 20 s，因为每条都要加载落地页），默认只展开前 5 条；cite 面包屑不等于真链",
   },
+  // 0.24.10（browser-google-cookie-split / task_B.1）：Google。
+  //   · 走 udm=14（Web-only 结果页）：DOM 比全量页小得多、JS 依赖少，无头下的 reCAPTCHA 命中率最低。
+  //     代价是拿不到图片/视频/知识面板卡——搜索场景本来也只用 web 结果。
+  //   · 不用 /search 全量页：那页在无头 + 冷 profile 下几乎必弹同意书或 reCAPTCHA，
+  //     「一次都跑不通的引擎」比「没有这个引擎」更糟（会拖慢整条回退链）。
+  //   · 显式点名才跑（BROWSER_EXPLICIT_ONLY）：自动链里跑外网浏览器 = 用户什么都没点就开窗。
+  google: {
+    id: "google",
+    label: "Google",
+    buildUrl: (q, page) =>
+      `https://www.google.com/search?q=${encodeURIComponent(q)}&udm=14&hl=en&num=10${page > 1 ? `&start=${(page - 1) * 10}` : ""}`,
+    spec: {
+      // udm=14 的结果卡容器：#rso 下的 div.MjjYud（新版）；老版落 #search 下的同类容器。
+      row: "#rso div.MjjYud, #search div.MjjYud",
+      url: { from: "child", sel: "a[href^='http']", attr: "href" },
+      title: "h3",
+      snippet: ".VwiC3b, [data-sncf]",
+      baseUrl: "https://www.google.com/",
+    },
+    note: "udm=14 Web 档；命中 reCAPTCHA/同意书会明确报 bot-wall，不静默返回空数组",
+  },
 };
+
+/**
+ * Google 的验证码/同意书判据（0.24.10 / task_B.3）。
+ *
+ * 为什么不只靠通用 humanCheck：Google 的两种拦截形态与国内引擎完全不同——
+ *   · `/sorry/index`：reCAPTCHA 拦截页（落点 URL 本身就变了）；
+ *   · `consent.google.com`：EU/首次访问的同意书，DOM 正常但没有任何结果卡。
+ * 两者若落进「选择器 0 命中」分支，会被报成 empty-serp，排查方向直接跑偏。
+ */
+function detectGoogleWall(finalUrl: string, html: string): string {
+  const landed = String(finalUrl ?? "");
+  if (/\/sorry\//i.test(landed)) return "google-recaptcha";
+  if (/consent\.google\.com/i.test(landed)) return "google-consent";
+  if (/id="captcha-form"|g-recaptcha|unusual traffic/i.test(html)) return "google-recaptcha";
+  return "";
+}
 
 /**
  * ⚠️ 已知**不支持**的引擎（写在代码里而不是文档里，避免下次重新踩）：
@@ -506,8 +543,9 @@ export async function browserSearch(
   const hc = rendered.humanCheck;
   const landed = String(finalUrl ?? "");
   const wall = hc && typeof hc.detected === "boolean"
-    ? (hc.detected ? (hc.kind ?? "generic") : "")
-    : detectDomesticBotWall(finalUrl, html);
+    ? (hc.detected ? (hc.kind ?? "generic") : (engineId === "google" ? detectGoogleWall(finalUrl, html) : ""))
+    // humanCheck 缺席（老 transport）时也要能认出 Google 的两种拦截形态，不只是国内关键词。
+    : (engineId === "google" ? detectGoogleWall(finalUrl, html) : "") || detectDomesticBotWall(finalUrl, html);
   if (wall) {
     return {
       ok: false,
@@ -744,6 +782,8 @@ export const BROWSER_PROVIDER_IDS: Record<string, string> = {
   ecosia_browser: "ecosia",
   // 0.23.0-rc.11：Brave —— href 是 /go/v1#<密文>，真链靠 resolveUrl 逐条跟随（实测 4/4 解析成功）。
   brave_browser: "brave",
+  // 0.24.10：Google —— udm=14 Web 档，显式点名才跑（见 BROWSER_EXPLICIT_ONLY）。
+  google_browser: "google",
 };
 
 export const isBrowserProvider = (engine: string): boolean =>
@@ -762,7 +802,9 @@ export const isBrowserProvider = (engine: string): boolean =>
  *     自动调用只会多花一次真浏览器加载（秒级）。
  * 两者仍可显式点名（`engine: "sogou_browser"`）——人工过完验证码后就想直连时有用。
  */
-export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser"];
+export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser",
+  // 0.24.10：Google 同样只显式点名——自动回退链里跑外网浏览器等于「用户什么都没点就开窗」。
+  "google_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];

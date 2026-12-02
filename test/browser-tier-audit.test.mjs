@@ -20,9 +20,9 @@ const TIER = [...BROWSER_TIER_ENGINES];
 const DOMESTIC = TIER.filter((e) => !OFFSHORE_BROWSER_ENGINES.includes(e));
 const OFFSHORE_TIER = TIER.filter((e) => OFFSHORE_BROWSER_ENGINES.includes(e));
 
-test("审计 §1：浏览器档 6 家全部注册进 ALL_ENGINES / FREE_ENGINES", () => {
-  assert.equal(TIER.length, 7, "档位表应恰好 7 家（3 国内 + 4 外网）");
-  assert.equal(OFFSHORE_TIER.length, 4, "外网档应恰好 4 家：yandex / mojeek / ecosia / brave");
+test("审计 §1：浏览器档 8 家全部注册进 ALL_ENGINES / FREE_ENGINES", () => {
+  assert.equal(TIER.length, 8, "档位表应恰好 8 家（3 国内 + 5 外网）");
+  assert.equal(OFFSHORE_TIER.length, 5, "外网档应恰好 5 家：yandex / mojeek / ecosia / brave / google");
   for (const id of TIER) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 不在 ALL_ENGINES：点名时会 "unknown engine"`);
     assert.ok(FREE_ENGINES.includes(id), `${id} 不在 FREE_ENGINES：会被当成计费引擎`);
@@ -154,7 +154,7 @@ test("审计 §10：代理值校验 —— 带凭据/没端口/怪协议一律�
   }
 });
 
-test("审计 §11：6 家逐一走 searchBrowserProvider，出口真的落到 transport 请求体里", async () => {
+test("审计 §11：8 家逐一走 searchBrowserProvider，出口真的落到 transport 请求体里", async () => {
   // 这是 Phase 2「透传」的端到端证据：不在 resolveBrowserEgress 上打转，
   // 而是看 transport（browser-fetch 服务）**实际收到**的 quickSearchOptions。
   const seen = [];
