@@ -992,7 +992,14 @@ dsh-tui 不加载插件的 client 半边（面板/卡片/设置页），也调�
 ```bash
 node node_modules/dsh-union-search/bin/probe-browser-dep.mjs        # 退出码 0 = ready
 node node_modules/dsh-union-search/bin/probe-browser-dep.mjs --json # 机器可读
+# 装机三向核验（G1 起）：profile 钉版 / 仓库版本+sha / 装机版本+sha，任一不符即非 0 退出
+node bin/verify-install.mjs          # 期望三行 PASS；FAIL 会打印可直接复制的修复命令
 ```
+
+> `verify-install` 的存在理由：0.24.0 的现场故障里，「代码已修好」和「宿主加载的构建」是两件事
+> —— profile 钉版对账把构建回退成旧版，日志一切正常。三向核验把这件事变成一条命令，
+> 与 `test/version-sync.test.mjs`（源码四处同源）互补：一个管「发出去的版本一致」，
+> 一个管「装到机器上的是那份」。
 
 它只读三份落盘件，不联网、不读 `~/.dsh/logs`：
 
