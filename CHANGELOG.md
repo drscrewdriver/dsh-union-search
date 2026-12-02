@@ -1,3 +1,26 @@
+## 0.24.8-rc.1 (2026-12-02)
+**代理跟随 dsh-browser-cdp + 原生支持 socks/socks5 代理。** HTTP 抓取层不再只管本插件自己的 `httpsProxy`。
+
+- **只读跟随**：`src/proxy-follow.ts` 用宿主 `settings.describe({redactSecrets:true})` 按**字段形状**
+  （`proxyGroup` 数组 + `proxyMode` 字符串）认出 dsh-browser-cdp 的命名空间，**零写入**、不碰
+  `cordis.patch.yml`；命名空间名字只作 tie-break（换包名不会静默失效）。
+- **协议识别**：`http/https/socks/sock/socks5/socksh/socks5h` 全部收敛（socks=socks5；
+  socks5h 与 socks5 同实现——域名交给代理解析）。带 `user:pass@` 的写法解析并**遮蔽**
+  （`maskProxyUrl` → `user:***@host:port`，面板/日志/错误串逐字断言）。
+- **socks5 真隧道**：`httpsViaSocks` 交给 undici 的 `Socks5ProxyAgent`（自建 socket 塞 connect
+  选项对**明文 http 目标不生效**，实测握手成功后请求永远挂起）；顶层 "fetch failed" 会挖 `cause`
+  拼成 `socks5 (host:port): 原因`，不让 socks 错误伪装成「目标站挂了」。
+- **按序回退**：`withProxyFallback` 按 cdp `proxyGroup` 的顺序逐条尝试，**只有连接类失败才换**；
+  HTTP 响应一到（含 4xx/5xx）就停。连续失败 3 次的条目本轮跳过（进程内，不落盘）；全失败回直连再试一次。
+- **三态可见**：shared（跟随 cdp）/ local（cdp 读不到，用本插件后备值）/ none（直连），面板逐项写明原因；
+  新增只读桥路由 `GET /api/dsh-union-search-settings/proxy-follow`（沿用既有闸门与 POST 方法闸）。
+- **浏览器档**：`resolveBrowserEgress` 优先取 cdp 首条候选（剥掉 userinfo——Chromium 不吃），
+  本插件 `browserProxy` 退为后备；**不写** cdp 的 `proxyMode`。
+- **硬闸不动**：`NEVER_PROXY_ENGINES`（baidu/so360 系）任何情况下直连。
+- 门禁：`test/proxy-follow.test.mjs`（19 例：协议家族/凭据遮蔽/形状选 ns/三态降级/候选顺序/回退环）+
+  `test/egress-fallback.test.mjs`（7 例：本地最小 SOCKS5 服务端 + 真 HTTP 目标，含用户名密码认证、
+  拒绝原因码、第 1 条死第 2 条活的端到端）；桥路由计数 18 → 19。
+
 ## 0.24.7 (2026-12-02)
 **正式版 = 0.24.7-rc.1 同一构建**（仅版本号 rc→正式，无源码改动）。回退优先级列表支持拖动排序。
 

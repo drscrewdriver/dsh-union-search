@@ -17,7 +17,19 @@ const ZH: Record<string, string> = {
     sec_proxy: "代理与浏览器",
     proxyIntroHint: "两层出口是分开的：**HTTP 层**给本进程内的 fetch（改完立即生效）；**浏览器层**给 Chrome 进程的 --proxy-server（只在浏览器**冷启动**时生效）。合并成一格会让「改了为什么没生效」变成常客。",
     proxyHttpLabel: "HTTP 层代理（fetch 出口，热生效）",
-    proxyHttpHint: "host:port 或 http://host:port；留空 = 直连。只对下表里标「代理」的引擎生效。",
+    proxyHttpHint: "支持 http:// https:// socks:// socks5://（socks 即 socks5，域名由代理解析）；可带 user:pass@。留空 = 直连。只对下表里标「代理」的引擎生效。",
+    followTitle: "代理跟随（只读）",
+    followShared: "已跟随 dsh-browser-cdp",
+    followLocal: "未跟随到 dsh-browser-cdp，暂用本插件的后备代理",
+    followNone: "两侧都未配代理，直连",
+    followActive: "当前生效：第 1 条",
+    followCount: "条候选（顺序即优先级）",
+    followAuthNote: "带凭据的 socks5 只在本插件 HTTP 层有效；浏览器档会给剥离凭据的 host:port。",
+    followRefresh: "重新读取",
+    followReadOnly: "这里的列表是只读的；改代理请到 dsh-browser-cdp 面板。",
+    followLegacyActive: "cdp 未读到代理，当前使用下方后备值",
+    followLegacyIdle: "已由 dsh-browser-cdp 接管，后备值暂不生效（仍可编辑，读不到 cdp 时自动启用）",
+    followEmpty: "还没有读到跟随状态",
     proxyHttpPh: "例如 127.0.0.1:30987",
     proxyBrowserLabel: "浏览器层代理（--proxy-server，冷启动生效）",
     proxyBrowserHint: "host:port 或 http://host:port；留空 = 直连。**不支持带账号密码**（会明文进进程命令行，含 @ 的值会被拒绝并回落到直连）。改完要等该槽的浏览器重启才生效。",
@@ -75,7 +87,19 @@ const EN: Record<string, string> = {
     sec_proxy: "Proxy & browser",
     proxyIntroHint: "Two egress layers, deliberately separate: the **HTTP layer** feeds this process's fetch (hot, applies immediately); the **browser layer** becomes the Chrome process's --proxy-server (only applies on a **cold start** of that browser). Merging them into one field is how \"I changed it, why did nothing happen?\" becomes routine.",
     proxyHttpLabel: "HTTP-layer proxy (fetch egress, hot)",
-    proxyHttpHint: "host:port or http://host:port; empty = direct. Only engines marked \"proxy\" in the table below are affected.",
+    proxyHttpHint: "Accepts http:// https:// socks:// socks5:// (socks = socks5, DNS resolved by the proxy); user:pass@ allowed. Empty = direct. Only engines marked \"proxy\" in the table below are affected.",
+    followTitle: "Proxy follow (read-only)",
+    followShared: "Following dsh-browser-cdp",
+    followLocal: "dsh-browser-cdp not followed — using this plugin's fallback proxy",
+    followNone: "Neither side has a proxy — direct",
+    followActive: "In effect: candidate 1",
+    followCount: "candidates (order = priority)",
+    followAuthNote: "Authenticated socks5 works in this plugin's HTTP layer only; the browser tier gets host:port with credentials stripped.",
+    followRefresh: "Re-read",
+    followReadOnly: "This list is read-only; change proxies in the dsh-browser-cdp panel.",
+    followLegacyActive: "No proxy read from cdp — the fallback below is in use",
+    followLegacyIdle: "Owned by dsh-browser-cdp; the fallback is inactive (still editable, used automatically when cdp has none)",
+    followEmpty: "Follow state not read yet",
     proxyHttpPh: "e.g. 127.0.0.1:30987",
     proxyBrowserLabel: "Browser-layer proxy (--proxy-server, cold start)",
     proxyBrowserHint: "host:port or http://host:port; empty = direct. **Credentials are not supported** (they would land in the process command line in clear text; values containing @ are rejected and fall back to direct). Takes effect after that slot's browser restarts.",
@@ -243,6 +267,19 @@ export interface ProxyPanelProps {
   poolMessage?: string
   onPoolRefresh?: () => void
   onPoolHeaded?: (slotKey: string) => void
+  /** 0.24.8：来自 GET /proxy-follow 的只读跟随视图；null/undefined = 还没取到。 */
+  follow?: FollowView | null
+  onFollowRefresh?: () => void
+}
+
+/** 只读跟随视图（与 host 侧 proxy-follow 的返回同形）。 */
+export interface FollowView {
+  source: "shared" | "local" | "none"
+  proxies: { index: number; scheme: string; host: string; port: number; display: string; hasAuth?: boolean }[]
+  proxyMode?: string
+  partner?: { ns: string; revision: number } | null
+  note?: string
+  legacy?: { https?: string; browser?: string }
 }
 
 const BTN_STYLE = { font: "inherit", fontSize: "12px", cursor: "pointer", border: "1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.35))", background: "none", color: "inherit", borderRadius: "8px", padding: "2px 8px", flex: "0 0 auto" }
@@ -289,6 +326,44 @@ function probeBlock(p: ProxyPanelProps): any {
     direct.length > 0 ? h("p", { className: "dshfs-hint" }, t.probeDirectList + "：" + direct.join(", ")) : null,
     viaProxy.length > 0 ? h("p", { className: "dshfs-hint" }, t.probeProxyList + "：" + viaProxy.join(", ")) : null,
     h("p", { className: "dshfs-hint" }, t.probeHint))
+}
+
+/**
+ * 代理跟随区块（0.24.8 · task_F.2 的展示面）。
+ *
+ * 三态必须逐项写明**为什么**：shared（跟着 cdp）/ local（cdp 读不到，用后备值）/ none（直连）。
+ * 只显示一个「当前代理」会让「我明明在 cdp 配了代理，search 却没走」永远查不出来。
+ */
+function followBlock(p: ProxyPanelProps): any {
+  const t = p.t
+  const follow = p.follow
+  const source = follow && typeof follow.source === "string" ? follow.source : ""
+  const stateLine = !follow
+    ? t.followEmpty
+    : source === "shared"
+      ? t.followShared + (follow.proxies.length > 0 ? " · " + follow.proxies.length + " " + t.followCount : "")
+      : source === "local"
+        ? t.followLocal
+        : t.followNone
+  const rows = follow && Array.isArray(follow.proxies)
+    ? follow.proxies.map((entry) => h("div", { style: ROW_STYLE, key: "follow-" + entry.index },
+        h("span", { style: { ...NAME_STYLE, flex: "0 0 auto" } }, String(entry.index + 1) + "."),
+        h("span", { style: NOTE_STYLE }, entry.scheme),
+        h("span", { style: { ...NOTE_STYLE, flex: "1 1 auto" } }, entry.display),
+        entry.hasAuth ? h("span", { style: NOTE_STYLE }, "auth") : null,
+        entry.index === 0 ? h("span", { style: NOTE_STYLE }, t.followActive) : null))
+    : []
+  return h("div", { className: "dshfs-field", key: "follow" },
+    h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" } },
+      h("div", { className: "dshfs-label" }, t.followTitle),
+      h("button", { type: "button", style: BTN_STYLE, onClick: () => p.onFollowRefresh?.() }, t.followRefresh)),
+    h("p", { className: "dshfs-hint" }, stateLine),
+    follow && Array.isArray(follow.proxies) && follow.proxies.length > 0
+      ? h("div", { key: "list" }, rows)
+      : null,
+    follow && follow.note ? h("p", { className: "dshfs-hint", key: "note" }, follow.note) : null,
+    h("p", { className: "dshfs-hint" }, t.followReadOnly),
+    h("p", { className: "dshfs-hint" }, t.followAuthNote))
 }
 
 function poolBlock(p: ProxyPanelProps): any {
@@ -380,10 +455,14 @@ export function proxySectionChildren(p: ProxyPanelProps): any[] {
   }))
   return [
     h("p", { className: "dshfs-hint", key: "intro" }, t.proxyIntroHint),
+    followBlock(p),
     h("div", { className: "dshfs-field", key: "http-input" },
-      h("div", { className: "dshfs-label" }, t.proxyHttpLabel),
+      h("div", { className: "dshfs-label" }, p.follow && p.follow.source === "local" ? t.proxyHttpLabel + " · " + t.followLegacyActive : t.proxyHttpLabel),
       textInput({ value: p.httpsProxy, placeholder: t.proxyHttpPh, disabled, onChange: p.onChangeHttpsProxy }),
-      h("p", { className: "dshfs-hint" }, t.proxyHttpHint)),
+      h("p", { className: "dshfs-hint" }, t.proxyHttpHint),
+      p.follow && p.follow.source === "shared"
+        ? h("p", { className: "dshfs-hint", key: "legacy-idle" }, t.followLegacyIdle)
+        : null),
     h("div", { className: "dshfs-field", key: "browser-input" },
       h("div", { className: "dshfs-label" }, t.proxyBrowserLabel),
       textInput({ value: p.browserProxy, placeholder: t.proxyBrowserPh, disabled, onChange: p.onChangeBrowserProxy }),

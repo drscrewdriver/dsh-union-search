@@ -6,6 +6,10 @@ import net from "node:net";
 import zlib from "node:zlib";
 import { httpsViaProxy, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, ALL_ENGINES, REQUIRES_BROWSER_ENGINES, requiresBrowser, PLATFORM_DEFAULT_EGRESS, resolvePlatformEgress } from "../lib/index.js";
 
+// 0.24.8：parseProxy/resolveEgress 的返回值多了协议与候选列表（socks5 支持必需），
+// 这两条 rc.2 老用例只关心 host/port，因此在这里投影回去，断言语义保持不变。
+const pick = (p) => (p ? { host: p.host, port: p.port } : p);
+
 // 本地目标：/ok 长文、/gzip gz 压缩、/missing 404、/redirect 302→/ok
 function startTarget() {
   const long = "<html><body>" + "深度求索 DeepSeek 内容。".repeat(60) + "</body></html>";
@@ -132,9 +136,10 @@ test("rc.1 httpsViaProxy: 代理拒绝(502) → 转发式下回 502 非2xx（不
 
 // ── rc.2：出口解析与逐引擎决策（纯函数，无需联网） ──
 test("rc.2 parseProxy: host:port / 带协议前缀 / 带 user@ 都能解", () => {
-  assert.deepEqual(parseProxy("127.0.0.1:7890"), { host: "127.0.0.1", port: 7890 });
-  assert.deepEqual(parseProxy("http://127.0.0.1:7890"), { host: "127.0.0.1", port: 7890 });
-  assert.deepEqual(parseProxy("user:pass@proxy.lan:8080"), { host: "proxy.lan", port: 8080 });
+  assert.deepEqual(pick(parseProxy("127.0.0.1:7890")), { host: "127.0.0.1", port: 7890 });
+  assert.deepEqual(pick(parseProxy("http://127.0.0.1:7890")), { host: "127.0.0.1", port: 7890 });
+  assert.deepEqual(pick(parseProxy("user:pass@proxy.lan:8080")), { host: "proxy.lan", port: 8080 });
+  assert.deepEqual(pick(parseProxy("socks5://127.0.0.1:1080")), { host: "127.0.0.1", port: 1080 }, "0.24.8 起 socks5 也要能解");
 });
 
 test("rc.2 parseProxy: 空/非法/越界端口 → null", () => {
@@ -146,7 +151,9 @@ test("rc.2 parseProxy: 空/非法/越界端口 → null", () => {
 
 test("rc.2 resolveEgress: 表标 proxy + httpsProxy 有效 → 隧道；否则直连", () => {
   const cfg = { httpsProxy: "127.0.0.1:7890", engineEgress: { ddg: "proxy", bing: "direct" } };
-  assert.deepEqual(resolveEgress(cfg, "ddg"), { proxy: { host: "127.0.0.1", port: 7890 } });
+  const egressDdg = resolveEgress(cfg, "ddg");
+  assert.deepEqual(pick(egressDdg.proxy), { host: "127.0.0.1", port: 7890 }, "首条仍是 proxy");
+  assert.equal(egressDdg.proxies.length, 1, "0.24.8 起同时给出有序候选");
   assert.equal(resolveEgress(cfg, "bing"), undefined, "direct 不隧道");
   assert.equal(resolveEgress(cfg, "notable"), undefined, "不在表里不隧道");
   assert.equal(resolveEgress({ httpsProxy: "", engineEgress: { ddg: "proxy" } }, "ddg"), undefined, "未配代理不隧道");
@@ -185,8 +192,8 @@ test("rc.3 proxyEgressVerdict: 都不达 → none；空入参不炸", () => {
 test("rc.4 DEFAULT_EGRESS: 配了 httpsProxy 且未显式设 engineEgress 时，ddg 默认走隧道", () => {
   assert.equal(DEFAULT_EGRESS.ddg, "proxy");
   const cfg = { httpsProxy: "127.0.0.1:7890" };
-  assert.deepEqual(resolveEgress(cfg, "ddg"), { proxy: { host: "127.0.0.1", port: 7890 } });
-  assert.deepEqual(resolveEgress(cfg, "ddg-lite"), { proxy: { host: "127.0.0.1", port: 7890 } });
+  assert.deepEqual(pick(resolveEgress(cfg, "ddg").proxy), { host: "127.0.0.1", port: 7890 });
+  assert.deepEqual(pick(resolveEgress(cfg, "ddg-lite").proxy), { host: "127.0.0.1", port: 7890 });
   assert.equal(resolveEgress(cfg, "bing"), undefined, "bing 默认 direct");
 });
 

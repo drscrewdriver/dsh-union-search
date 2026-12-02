@@ -453,7 +453,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.7";
+export const PLUGIN_VERSION = "0.24.8-rc.1";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -607,6 +607,16 @@ export async function bridgeProxyProbe(payload) {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload ?? {}),
+  });
+  return response.json();
+}
+
+// 代理跟随（0.24.8）：只读视图——cdp 的 proxyGroup 与降级原因。
+export async function bridgeProxyFollow() {
+  const response = await fetch(`${BRIDGE_PREFIX}/proxy-follow`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
   });
   return response.json();
 }
@@ -1167,6 +1177,7 @@ export function UnionSearchCard(props) {
   const [poolMsg, setPoolMsg] = react.useState("");
   // 探测结果（rc.15）：`null` = 没探测过；`{ error }` = 探测本身失败（与「两边都不通」不同）。
   const [probe, setProbe] = react.useState(null);
+  const [follow, setFollow] = react.useState(null);
   const [probeBusy, setProbeBusy] = react.useState(false);
   const [searxngLang, setSearxngLang] = react.useState("auto");
   // SearXNG 实例三态(public/local/custom)+ 本地地址 + 自定义列表文本 + 探测结果
@@ -1198,6 +1209,16 @@ export function UnionSearchCard(props) {
   const [checkingUpdate, setCheckingUpdate] = react.useState(false);
   const [upgrading, setUpgrading] = react.useState(false);
   const [updateInfo, setUpdateInfo] = react.useState(null);
+
+  // 代理跟随刷新（0.24.8）：纯只读，失败只把状态置空（面板显示「还没读到」），不影响保存流程。
+  const refreshFollow = react.useCallback(async () => {
+    try {
+      const r = await bridgeProxyFollow();
+      setFollow(r && r.ok && r.value ? r.value : null);
+    } catch {
+      setFollow(null);
+    }
+  }, []);
 
   // 实例池刷新：与保存/加载解耦（池是运行态，不是配置），失败也要能画出原因。
   const refreshPool = react.useCallback(async () => {
@@ -1439,8 +1460,9 @@ export function UnionSearchCard(props) {
   react.useEffect(() => {
     load();
     refreshPool();
+    void refreshFollow();
     void refreshDep(false);
-  }, [load, refreshPool]);
+  }, [load, refreshPool, refreshFollow]);
 
   // 依赖探测刷新（force=免缓存重探，write=顺带把这次判定落盘）；失败不阻塞面板，只把块置 unknown
   async function refreshDep(force) {
@@ -2396,6 +2418,8 @@ react_jsx_runtime.jsx(Section, { id: "proxy", title: (t as any).sec_proxy, defau
                 pool,
                 poolBusySlot: poolBusy,
                 poolMessage: poolMsg,
+                follow,
+                onFollowRefresh: () => { void refreshFollow(); },
                 onPoolRefresh: () => { void refreshPool(); },
                 onPoolHeaded: (slotKey) => { void escalateSlot(slotKey); },
               }) }),

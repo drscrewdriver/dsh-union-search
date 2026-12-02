@@ -55,6 +55,7 @@ browserUpgradeNeeded
 classifyFailure
 classifyPin
 cleanSnippet
+computeBatchToggle
 computeTakeoverState
 cutSafe
 decodeEntities
@@ -71,6 +72,7 @@ extractSo360Web
 filterEnginesByTags
 firstTouchGuidance
 formatKeenableRelative
+getActiveFollow
 guardRelevance
 hasCustomFallbackOrder
 hostInAllowlist
@@ -78,6 +80,7 @@ htmlToMarkdownGfm
 httpsFetchText
 httpsLikeFetch
 httpsViaProxy
+httpsViaSocks
 inject
 isBrowserProvider
 isPrivateHost
@@ -86,6 +89,7 @@ isSelfHostUrl
 isUsableResultUrl
 listSerpEngines
 looksRelevant
+maskProxyUrl
 matchCookieEntry
 name
 normalizeDisabledEngines
@@ -95,14 +99,18 @@ normalizeSearxngLang
 parseCookieMap
 parseFieldSpecs
 parseProxy
+parseProxyEndpoint
 parseTimeRange
+pickProxyNamespace
 probeBrowserDep
 providerTextFrom
 proxyEgressVerdict
 queryOverlapTokens
 readDepVersion
+readFollowState
 readPatchDisabledFlag
 requiresBrowser
+resetProxyHealth
 resolveBrowserEgress
 resolveDeepSeekToolsEndpoint
 resolveEgress
@@ -160,6 +168,7 @@ searchZhihuSite
 searxngFailureHint
 searxngLanguage
 selectForPresentation
+setActiveFollow
 smartTruncate
 splitByPresentation
 stripBoundaryTags
@@ -167,6 +176,6 @@ tagCounts
 tagsForEngine
 verifyInstalledVersion
 watchBrowserDep
+withProxyFallback
 wrapUntrustedBlock
 writeProbeReport
-computeBatchToggle

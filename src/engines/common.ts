@@ -1,6 +1,7 @@
 // 引擎共用面（0.17.0-rc.4 自 index.js 逐字搬移）：端点常量 + 语言档案 + ALPN HTML 抓取链
 // AUTO-EXTRACT rc.4：正文自 src/index.js 逐字搬移，除加 export/尾部 setter 外未改动。
-import { httpsFetchText, httpsViaProxy } from "../util/http";
+import { httpsFetchText, httpsViaProxy, withProxyFallback, type ProxyTarget } from "../util/http";
+import { parseProxyEndpoint, getActiveFollow } from "../proxy-follow";
 
 export const DDG_HTML_URL = "https://html.duckduckgo.com/html/";
 export const DDG_LITE_URL = "https://lite.duckduckgo.com/lite/";
@@ -112,16 +113,19 @@ export function detectDomesticBotWall(finalUrl?: string, html?: string): string 
   return null;
 }
 
-// 段 2 rc.2：解析 `host:port` 代理地址（可含 http:// 前缀与 user@ 段），非法/空 → null。
-export function parseProxy(raw?: string): { host: string; port: number } | null {
-  let s = String(raw ?? "").trim();
-  if (!s) return null;
-  s = s.replace(/^[\w.-]+:\/\//i, "").replace(/^[^@/]+@/, ""); // 去协议前缀与 user[:pass]@
-  const m = /^([^:/\s]+):(\d{1,5})$/.exec(s.replace(/\/.*$/, ""));
-  if (!m) return null;
-  const port = Number(m[2]);
-  if (!Number.isFinite(port) || port < 1 || port > 65535) return null;
-  return { host: m[1], port };
+// 段 2 rc.2：解析 `host:port` 代理地址（可含 proto:// 前缀、user@ 段与 socks 协议），非法/空 → null。
+// 0.24.8：解析本体搬进 proxy-follow.ts（要和「跟随 cdp」共用同一套协议识别），这里保留旧签名
+// 给既有调用方（parseProxy 的返回只带 host/port，协议信息由 resolveEgress 另给）。
+export function parseProxy(raw?: string): ProxyTarget | null {
+  const entry = parseProxyEndpoint(raw);
+  if (!entry) return null;
+  return {
+    host: entry.host,
+    port: entry.port,
+    ...(entry.scheme === "http" ? {} : { scheme: entry.scheme }),
+    ...(entry.username === undefined ? {} : { username: entry.username }),
+    ...(entry.password === undefined ? {} : { password: entry.password }),
+  };
 }
 
 // 国内引擎硬闸：即便 engineEgress 被误标 proxy 也不走代理（防百度经代理 ECONNRESET 回归）。
@@ -129,16 +133,33 @@ export const NEVER_PROXY_ENGINES = ["baidu", "so360", "so360-baike", "so360-imag
 // 段 2 rc.4：出口默认表（保守值，用户 engineEgress 显式项优先）：直连不通、代理可用的免费引擎默认走 proxy。
 // google/startpage 非 HTTP 档引擎（需浏览器，归段 4）；searxng 走自身实例路径，不列入。
 export const DEFAULT_EGRESS = { ddg: "proxy", "ddg-lite": "proxy" };
-// 依 engineEgress（显式）→ DEFAULT_EGRESS（兜底）+ httpsProxy 决定某引擎出口：返回 {proxy} 走隧道，undefined 走直连。
-export function resolveEgress(cfg: any, engine: string): { proxy?: { host: string; port: number } } | undefined {
+// 依 engineEgress（显式）→ DEFAULT_EGRESS（兜底）+ 代理候选决定某引擎出口。
+// 0.24.8：不再只看 httpsProxy——候选由 proxy-follow 的跟随状态给出（cdp 优先、本插件兜底）。
+// 返回 {proxy}（单条，兼容旧调用方）与 {proxies}（有序候选，供回退环用）；undefined = 直连。
+export function resolveEgress(
+  cfg: any,
+  engine: string,
+  follow?: { proxies: { raw?: string }[] } | null,
+): { proxy?: ProxyTarget; proxies?: ProxyTarget[] } | undefined {
   const table = cfg?.engineEgress;
   const explicit = table && typeof table === "object" && engine in table ? String(table[engine]) : undefined;
   // 与浏览器层同一条归一化规则（0.23.0-rc.10）：用户手填 " Proxy " / "PROXY" 也算 proxy。
   const mode = String(explicit ?? DEFAULT_EGRESS[engine] ?? "direct").trim().toLowerCase();
   if (mode !== "proxy") return undefined;
   if (NEVER_PROXY_ENGINES.includes(engine)) return undefined;
-  const proxy = parseProxy(cfg?.httpsProxy);
-  return proxy ? { proxy } : undefined;
+  const live = follow ?? getActiveFollow();
+  const candidates: ProxyTarget[] = [];
+  for (const item of Array.isArray(live?.proxies) ? live!.proxies : []) {
+    const parsed = parseProxy(item?.raw);
+    if (parsed) candidates.push(parsed);
+  }
+  if (candidates.length === 0) {
+    // 跟随状态缺席（老调用方/单测）时退回旧口径：读本插件 httpsProxy。
+    const legacy = parseProxy(cfg?.httpsProxy);
+    if (legacy) candidates.push(legacy);
+  }
+  if (candidates.length === 0) return undefined;
+  return { proxy: candidates[0], proxies: candidates };
 }
 
 // ---- 段 5 · rc.2（egress Phase 2 / task_2.2）：浏览器层出口 ----
@@ -193,7 +214,13 @@ export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: strin
   if (NEVER_PROXY_BROWSER_ENGINES.includes(id)) return finish("direct", "");
   const mode = picked.mode ?? String(DEFAULT_BROWSER_EGRESS[id] ?? "direct");
   if (mode !== "proxy") return finish("direct", "");
-  const raw = typeof cfg?.browserProxy === "string" ? cfg.browserProxy.trim() : "";
+  // 0.24.8：浏览器档优先跟随 cdp 的候选（取第一条合法项），本插件 browserProxy 退为后备。
+  // 只剥 userinfo——Chromium 的 --proxy-server 不吃凭据，带 @ 的值会被整条扔掉（见 checkBrowserProxy）。
+  const followed = getActiveFollow();
+  const followedRaw = followed && followed.proxies.length > 0 ? followed.proxies[0].raw : "";
+  const raw = followedRaw !== ""
+    ? followedRaw.replace(/^([\w+.-]+:\/\/)?[^@/]*@/, "$1")
+    : typeof cfg?.browserProxy === "string" ? cfg.browserProxy.trim() : "";
   if (raw === "") return finish("direct", "");
   const checked = checkBrowserProxy(raw);
   // 拒绝时**不静默直连了事**：带 note，让面板/doctor 能解释「为什么配了还是直连」。
@@ -267,7 +294,7 @@ export function proxyEgressVerdict(probes: { url: string; directOk: boolean; pro
   return { state, direct, proxy };
 }
 
-export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: { host: string; port: number } }) {
+export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] }) {
   // 单次请求超时 12s，避免挂起被当成 Connection error（0.11.5 起走 ALPN https 基元）
   let result;
   try {
@@ -277,10 +304,25 @@ export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: { h
     signal?.addEventListener("abort", onAbort);
     try {
       const headers = { "user-agent": USER_AGENT, "accept-language": acceptLang ?? ACCEPT_LANG };
-      // 段 2 rc.2：egress.proxy 存在则走 CONNECT 隧道（与直连同返回契约），否则维持 ALPN 直连。
-      result = egress?.proxy
-        ? await httpsViaProxy(url, egress.proxy, { headers, signal: ctrl.signal, timeoutMs: 14000 })
-        : await httpsFetchText(url, { headers, signal: ctrl.signal, timeoutMs: 14000 });
+      // 段 2 rc.2 / 0.24.8：候选存在则按序尝试（连接类失败换下一条），全失败回直连；否则维持 ALPN 直连。
+      const candidates = Array.isArray(egress?.proxies) && egress.proxies.length > 0
+        ? egress.proxies
+        : egress?.proxy ? [egress.proxy] : [];
+      if (candidates.length > 0) {
+        try {
+          result = await withProxyFallback(candidates, (proxy) =>
+            httpsViaProxy(url, proxy, { headers, signal: ctrl.signal, timeoutMs: 14000 }));
+        } catch (proxyError) {
+          // 代理全挂 ≠ 目标不可达：直连再试一次，成功能救回结果；仍失败则报代理链错误（更有诊断价值）。
+          try {
+            result = await httpsFetchText(url, { headers, signal: ctrl.signal, timeoutMs: 14000 });
+          } catch {
+            throw proxyError;
+          }
+        }
+      } else {
+        result = await httpsFetchText(url, { headers, signal: ctrl.signal, timeoutMs: 14000 });
+      }
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
@@ -306,7 +348,7 @@ export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: { h
 }
 
 // 带重试的抓取：网络错误/空结果时重试，间隔 1.5s，最多 3 次
-export async function fetchHtmlWithRetry(url, signal, acceptLang?, egress?: { proxy?: { host: string; port: number } }) {
+export async function fetchHtmlWithRetry(url, signal, acceptLang?, egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] }) {
   let lastError;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {

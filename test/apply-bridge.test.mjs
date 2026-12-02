@@ -29,7 +29,7 @@ const { apply } = await import("../lib/index.js");
 
 const NS = "web-search-free";
 // 桥路由条数：与 src/index.ts makeBridgeRoutes 的 return 数组逐条对齐（漂移即红）。
-const ROUTE_COUNT = 18;
+const ROUTE_COUNT = 19;
 
 function runApply({ mutate } = {}) {
   const routes = [];

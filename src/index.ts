@@ -16,7 +16,8 @@ import { gfm } from "@joplin/turndown-plugin-gfm";
 import * as cheerio from "cheerio";
 import { TIME_RANGES, DAYS_BY_RANGE, KEENABLE_REL, SEARXNG_TIME, isoDaysAgo, parseTimeRange, approximateTimeRange } from "./util/time";
 import { decodeEntities, cutSafe, fromCodePointSafe, cleanSnippet, UNTRUSTED_BOUNDARY_OPEN, UNTRUSTED_BOUNDARY_CLOSE, stripBoundaryTags, wrapUntrustedBlock, stripTags, extractDdgUrl } from "./util/text";
-import { alpnHttpsAgent, httpsLikeFetch, httpsFetchText, httpsViaProxy, decodeResponseBody, hostInAllowlist } from "./util/http";
+import { alpnHttpsAgent, httpsLikeFetch, httpsFetchText, httpsViaProxy, httpsViaSocks, withProxyFallback, resetProxyHealth, decodeResponseBody, hostInAllowlist } from "./util/http";
+import { readFollowState, refreshFollowState, maskProxyUrl, parseProxyEndpoint, pickProxyNamespace, setActiveFollow, getActiveFollow } from "./proxy-follow";
 import { queryOverlapTokens, looksRelevant, guardRelevance } from "./util/relevance";
 import { DDG_HTML_URL, DDG_LITE_URL, BING_URL, TAVILY_URL, FIRECRAWL_URL, PARALLEL_URL, PARALLEL_MCP_URL, KEENABLE_URL, KEENABLE_MCP_URL, SERPBASE_URL, SERPLY_URL, YOUCOM_URL, DOUBAO_SEARCH_URL, ZHIHU_MCP_URL, ZHIPU_SEARCH_URL, BOCHA_SEARCH_URL, METASO_SEARCH_URL, XAI_RESPONSES_URL, GROK_DEFAULT_MODEL, USER_AGENT, ACCEPT_LANG, LANG_PROFILES, MARKET_TO_LANG, uniqueSources, fetchHtml, fetchHtmlWithRetry } from "./engines/common";
 import { searchDdgHtml, searchDdgLite } from "./engines/free/ddg";
@@ -345,6 +346,31 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
         },
       };
     },
+    // 0.24.8（task_F.2）：只读的「代理跟随」视图。本插件**不写** cdp 任何字段，这里也没有 POST 对应体。
+    async proxyFollow() {
+      const cfg = currentCfg && typeof currentCfg === "function" ? currentCfg() : {};
+      const descriptors = typeof settings.describe === "function" ? settings.describe({ redactSecrets: true }) : null;
+      const state = readFollowState(cfg, descriptors);
+      return {
+        ok: true,
+        value: {
+          source: state.source,
+          proxies: state.proxies.map((entry, index) => ({
+            index,
+            scheme: entry.scheme,
+            host: entry.host,
+            port: entry.port,
+            // 遮蔽后回显：面板/日志只允许出现 user:***@host:port。
+            display: maskProxyUrl(entry.raw),
+            hasAuth: entry.username !== undefined,
+          })),
+          proxyMode: state.proxyMode,
+          partner: state.partner,
+          note: state.note,
+          legacy: { https: maskProxyUrl(state.legacy.https), browser: maskProxyUrl(state.legacy.browser) },
+        },
+      };
+    },
     async mutate(request) {
       const body = request;
       if (body === null || typeof body !== "object" || typeof body.ns !== "string" || !Array.isArray(body.ops)) {
@@ -609,6 +635,14 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
     },
     {
       kind: "exact",
+      path: `${BRIDGE_PREFIX}/proxy-follow`,
+      handler: async (req, res) => {
+        if (!gate(req, res)) return;
+        writeJson(res, 200, await handlers.proxyFollow());
+      },
+    },
+    {
+      kind: "exact",
       path: `${BRIDGE_PREFIX}/mutate`,
       handler: async (req, res) => {
         if (!gate(req, res)) return;
@@ -845,6 +879,18 @@ function apply(ctx, config) {
   // compat-legacy:老宿主线(≤0.1.5)由 installSection 的 setSource 换绑配置源,
   // rc.1+ 则恒为 loader 传入的 volatile config——所以 current 必须可变。
   let current = () => resolveConfig(config);
+
+  // 0.24.8：给「代理跟随」用的宿主 settings 只读视图。取的是**全部**命名空间的描述符，
+  // 由 proxy-follow 按字段形状挑出 dsh-browser-cdp；拿不到服务时返回 null（跟随状态退回 local）。
+  const settingsForFollow = () => {
+    const svc = readService(ctx, "settings") ?? (() => { try { return ctx.get("settings"); } catch { return null; } })();
+    if (!svc || typeof svc.describe !== "function") return null;
+    try {
+      return svc.describe({ redactSecrets: true });
+    } catch {
+      return null;
+    }
+  };
 
   // ── dsh-tui 终端面：`/ws` ───────────────────────────────────────
   // TUI 不加载设置卡/引擎面板 → 引擎开关与回退优先级在终端里不可见。
@@ -1153,6 +1199,13 @@ function apply(ctx, config) {
         throw new Error("query is required");
       }
       const cfg = current();
+      // 0.24.8：每次搜索前刷新一次代理跟随状态（cdp proxyGroup 优先，本插件 httpsProxy 兜底）。
+      // 放在这里而不是模块加载期：cdp 的代理可能刚被用户改过，describe 是活值。
+      try {
+        refreshFollowState(cfg, settingsForFollow());
+      } catch {
+        /* describe 不可用（宿主没提供 settings 服务）：保留上一份状态，抓取层自行降级 */
+      }
       // 0.24.0-rc.2（task_4.3）：门控 = 总开关开 ∧ trip 未落 ∧ 依赖探测就绪（双保险）；
       // 冷启动窗口（服务总线晚于首轮请求）宁可快速失败带明确指引，也不让浏览器档撞
       // browser-unavailable 再静默回退（findings R3）；设置页「重新检测」后 30s 内可恢复。
@@ -3259,4 +3312,14 @@ export {
   providerTextFrom,
   hostInAllowlist,
   browserUpgradeNeeded,
+  // 0.24.8：代理跟随的纯函数面（测试与面板都要用；不改变既有导出的语义）
+  parseProxyEndpoint,
+  maskProxyUrl,
+  readFollowState,
+  pickProxyNamespace,
+  setActiveFollow,
+  getActiveFollow,
+  withProxyFallback,
+  resetProxyHealth,
+  httpsViaSocks,
 };
