@@ -1516,9 +1516,25 @@ function apply(ctx, config) {
   let admissionProbed = false;
   let warnedLoopbackFallback = false;
 
-  ctx.inject(["webServer", "settings"], (sctx) => {
+  // 0.2.2-rc.5 适配：本桥原先声明 inject(["webServer","settings"])。打包桌面宿主上
+  // 同一 inject 里多声明一个服务时，回调可能因依赖到达顺序**静默不触发**（与
+  // dsh-context-compression-improved 记录的同型陷阱一致：多要一个服务 → 路由根本不
+  // 注册 → 宿主 404），导致设置桥在真机全量 404。这里只依赖 webServer 挂载，settings
+  // 改经 readService 延迟取用（请求到达时才读，那时 settings 早已 provide）。
+  ctx.inject(["webServer"], (sctx) => {
     sctx.effect(() => {
-      // [0.10.17] settings guaranteed available here, initial takeover fires in inject
+      // settings 延迟面：describe/mutate/writable 在每次请求时经 readService 现取，
+      // 与挂载解耦；拿不到服务时 describe 回空、mutate 显式 reject，绝不静默崩溃。
+      const settingsFace = {
+        describe: (opts) => { const s = readService(ctx, "settings"); return s ? s.describe(opts) : []; },
+        mutate: (ns, ops, rev) => {
+          const s = readService(ctx, "settings");
+          if (!s) return Promise.reject(new Error("union-search: settings service unavailable"));
+          return s.mutate(ns, ops, rev);
+        },
+        get writable() { const s = readService(ctx, "settings"); return s ? s.writable : true; },
+      };
+      // [0.10.17] takeover fires in inject (still guarded below for hosts without webServer)
       try { applySearchTakeover(); } catch (e) {
         sctx.logger.warn("union-search: takeover in inject failed (non-fatal): " + (e && e.message || e));
       }
@@ -1549,7 +1565,7 @@ function apply(ctx, config) {
         onLoopbackFallback: warnLoopbackFallback,
       });
       const disposers = makeBridgeRoutes(
-        sctx.settings,
+        settingsFace,
         (request) => provider.search(request, undefined),
         (engine, query, timeRange) => {
           if (effectiveDisabledEngines(current()).includes(engine)) {

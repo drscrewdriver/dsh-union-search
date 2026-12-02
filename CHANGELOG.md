@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.24.0-rc.3 (2026-12-02)
+**修复：设置桥在打包桌面宿主 0.2.2-rc.5 上全量 404（`describe` / `browser-dep` / `takeover-status` 等所有桥路由未挂载）。**
+`.agents/plans/union-search-browser-free-tags` Phase 5 装机冒烟暴露：
+1. **根因** 设置桥的注册体包在 `ctx.inject(["webServer", "settings"])` 里；打包宿主上同一
+   inject 多声明一个服务时回调可能因依赖到达顺序**静默不触发**（同 `dsh-context-compression-improved`
+   已记录的同型陷阱：多要一个服务 → 路由根本不注册 → 落宿主 404）。此问题先于本计划的标签/门控
+   改动存在，命中所有桥路由（含未改动的 `describe` / `takeover-status`），非本计划回归。
+2. **修法** 桥挂载只依赖 `ctx.inject(["webServer"])`；`settings` 改经 `readService(ctx,"settings")`
+   在每次请求时延迟取用（`describe` 缺服务回空数组、`mutate` 缺服务显式 reject，绝不静默崩溃），
+   与挂载解耦。宿主半接线以外的逻辑/门控/UI 均未改（符合 Phase 6「不改架构」精神：仅收窄 inject 依赖）。
+3. **回归门禁** `tsdown` → **333 / 333** → `tsc host` + `tsc client` 干净，host exports 167 不变。
+
 ## 0.24.0-rc.2 (2026-12-02)
 **⚠️ 浏览器档总开关行为变化（本计划唯一改配置落盘面的一条）：新增 `browserTierEnabled`（默认 true），apply 末尾一次性 trip；依赖恢复后不自动复活，必须手动重开。**
 `.agents/plans/union-search-browser-free-tags` Phase 4：
