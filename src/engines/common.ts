@@ -35,6 +35,17 @@ export const TINYFISH_URL = "https://api.search.tinyfish.ai";
 export const JINA_URL = "https://s.jina.ai/";
 export const WECHAT_URL = "https://wx.sogou.com/weixin";
 export const TOUTIAO_URL = "https://so.toutiao.com/search";
+// 0.40.0：外源对齐（free-search-mcp engines-serp 的同名免 key 通道）。全部免 key，不带凭据。
+export const YAHOO_URL = "https://search.yahoo.com/search";
+export const YAHOOJP_URL = "https://search.yahoo.co.jp/search";
+export const SEZNAM_URL = "https://search.seznam.cz/";
+export const NAVER_URL = "https://search.naver.com/search.naver";
+export const DAUM_URL = "https://search.daum.net/search";
+export const BILIBILI_URL = "https://api.bilibili.com/x/web-interface/search/all/v2";
+export const GOOGLENEWS_URL = "https://news.google.com/rss/search";
+export const MWMBL_URL = "https://api.mwmbl.org/api/v1/search/";
+// 0.40.0 · 垂直档：搜狗视频（v.sogou.com/v，原始 HTML 即含 short-video-item 卡，/vc/np 链接小写 base32 可解真链）
+export const SOGOU_VIDEO_URL = "https://v.sogou.com/v";
 // 360 网页（段 1 · rc.1 国内直连）
 export const SO360_WEB_URL = "https://www.so.com/s";
 export const SO360_BAIKE_URL = "https://baike.so.com/search/";
@@ -145,10 +156,16 @@ export function parseProxy(raw?: string): ProxyTarget | null {
 // 国内引擎硬闸：即便 engineEgress 被误标 proxy 也不走代理（防百度经代理 ECONNRESET 回归）。
 export const NEVER_PROXY_ENGINES = ["baidu", "so360", "so360-baike", "so360-image", "so360-news",
   // 0.31.0/0.36.0/0.37.0：国产档一律直连（走代理反而更慢且易触发风控）
-  "yuanbao", "wechat", "toutiao"];
+  "yuanbao", "wechat", "toutiao",
+  // 0.40.0 · Phase 3b：csdn / so_51cto 是 cn 站，直连即可（代理反而触发风控）
+  "csdn", "so_51cto"];
 // 段 2 rc.4：出口默认表（保守值，用户 engineEgress 显式项优先）：直连不通、代理可用的免费引擎默认走 proxy。
 // google/startpage 非 HTTP 档引擎（需浏览器，归段 4）；searxng 走自身实例路径，不列入。
-export const DEFAULT_EGRESS = { ddg: "proxy", "ddg-lite": "proxy" };
+export const DEFAULT_EGRESS = { ddg: "proxy", "ddg-lite": "proxy",
+  // 0.40.0：外源对齐的外网档——有代理就默认走代理（国内直连这些站是硬超时，不是慢）
+  yahoo: "proxy", yahoojp: "proxy", daum: "proxy", seznam: "proxy", naver: "proxy", googlenews: "proxy",
+  // 0.40.0 · Phase 3b：维基 wiki 档直连被境（本机 000），有代理默认走代理（同 platform 族 wikipedia=proxy）
+  wikipedia: "proxy" };
 // 依 engineEgress（显式）→ DEFAULT_EGRESS（兜底）+ 代理候选决定某引擎出口。
 // 0.24.8：不再只看 httpsProxy——候选由 proxy-follow 的跟随状态给出（cdp 优先、本插件兜底）。
 // 返回 {proxy}（单条，兼容旧调用方）与 {proxies}（有序候选，供回退环用）；undefined = 直连。
@@ -456,7 +473,17 @@ export function proxyEgressVerdict(probes: { url: string; directOk: boolean; pro
   return { state, direct, proxy };
 }
 
-export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] }) {
+// 0.40.0：底层抓取（原样返回 status/正文，**不跑风控启发式**）。
+// 给「页面正文本来就会提到 captcha」的引擎用——Naver SERP 带 `h-captcha` 刷新链接，
+// 走 fetchHtml 的 DOMESTIC_BOT_WALL_BODY 会被误判成国内风控墙（实测 1 处命中即抛）。
+// extraHeaders 用于需要 Cookie/Referer 的免 key JSON 通道（Bilibili）。
+export async function fetchRaw(
+  url,
+  signal,
+  acceptLang?,
+  egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] },
+  extraHeaders?: Record<string, string>,
+) {
   // 单次请求超时 12s，避免挂起被当成 Connection error（0.11.5 起走 ALPN https 基元）
   let result;
   try {
@@ -465,7 +492,7 @@ export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: Pro
     const onAbort = () => ctrl.abort();
     signal?.addEventListener("abort", onAbort);
     try {
-      const headers = { "user-agent": USER_AGENT, "accept-language": acceptLang ?? ACCEPT_LANG };
+      const headers = { "user-agent": USER_AGENT, "accept-language": acceptLang ?? ACCEPT_LANG, ...(extraHeaders ?? {}) };
       // 段 2 rc.2 / 0.24.8：候选存在则按序尝试（连接类失败换下一条），全失败回直连；否则维持 ALPN 直连。
       const candidates = Array.isArray(egress?.proxies) && egress.proxies.length > 0
         ? egress.proxies
@@ -497,24 +524,54 @@ export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: Pro
   if (!ok) {
     throw new Error(`HTTP ${status} from ${url.split("?")[0]}`);
   }
+  return { status, html, finalUrl };
+}
+
+export async function fetchHtml(url, signal, acceptLang?, egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] }, engine?: string) {
+  const { status, html, finalUrl } = await fetchRaw(url, signal, acceptLang, egress);
   // 段 1 rc.5：国内引擎（百度/搜狗）风控墙——按跟随重定向后的落点域名判，命中即抛 bot-wall。
   const wall = detectDomesticBotWall(finalUrl ?? url, html);
   if (wall) {
     throw new Error(`${wall === "generic" ? "Domestic engine" : wall} is blocked by an anti-bot wall (captcha) - needs browser tier`);
   }
-  // DuckDuckGo 反爬验证页检测（HTTP 202 或验证关键字）
-  if (status === 202 || /anomaly|captcha|unusual traffic|robot check/i.test(html.slice(0, 4000))) {
+  // DuckDuckGo 反爬验证页检测（HTTP 202 或验证关键字）。
+  // 0.40.0 · task_3.7b：该启发式**只对 ddg/ddg-lite 生效**——正文里出现 captcha/anomaly
+  // 字样是 DDG 挑战页的特征，但 CSDN/Naver 这类带 WAF 埋点的站点必然假阳性，
+  // 对它们应在各自引擎档用 fetchRaw（不跑风控启发式）或专用墙判定，不能在这一层误杀。
+  if ((engine === "ddg" || engine === "ddg-lite") && (status === 202 || /anomaly|captcha|unusual traffic|robot check/i.test(html.slice(0, 4000)))) {
     throw new Error("DuckDuckGo is rate-limited right now (anti-bot challenge, usually temporary) - Bing works");
   }
   return html;
 }
 
-// 带重试的抓取：网络错误/空结果时重试，间隔 1.5s，最多 3 次
-export async function fetchHtmlWithRetry(url, signal, acceptLang?, egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] }) {
+// 0.40.0：fetchRaw 的重试壳（语义同 fetchHtmlWithRetry：网络错误/空响应重试，最多 3 次）。
+export async function fetchRawWithRetry(
+  url,
+  signal,
+  acceptLang?,
+  egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] },
+  extraHeaders?: Record<string, string>,
+) {
   let lastError;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const html = await fetchHtml(url, signal, acceptLang, egress);
+      const res = await fetchRaw(url, signal, acceptLang, egress, extraHeaders);
+      if (res.html.length > 500) return res.html;
+      lastError = new Error(`empty response (${res.html.length} bytes)`);
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw lastError ?? new Error("fetch failed");
+}
+
+// 带重试的抓取：网络错误/空结果时重试，间隔 1.5s，最多 3 次
+export async function fetchHtmlWithRetry(url, signal, acceptLang?, egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] }, engine?: string) {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const html = await fetchHtml(url, signal, acceptLang, egress, engine);
       if (html.length > 500) return html;
       lastError = new Error(`empty response (${html.length} bytes)`);
     } catch (error) {

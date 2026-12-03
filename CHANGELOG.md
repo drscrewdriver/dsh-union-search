@@ -1,3 +1,17 @@
+## 0.40.0 — 槽模型与垂直档矩阵（kind→slot 改名 · 8 外源 SERP 档 · 4 wiki/dev HTTP 档 · sogou-video 真链 · 浏览器槽矩阵骨架）
+
+计划：`.agents/plans/union-search-verticals`（Phase 0–6，spec/checklist/tasks/findings 四件套）。本版按 **R7 证据门禁**（spec §6）实现：仅 E1 格可写选择器并接线主线；E2 格只写 `buildUrl` 骨架、标 `pending-evidence` 不入主线；E3 格只登记 `blocked` 文案、不发请求。
+
+- **槽（slot）模型（Phase 2）**：引擎标签第四轴 `kind` → `slot`，八值闭集 `web,news,baike,wiki,image,video,shorts,dev`（缺省 `web`，轴末位）；`tags.ts` 导出 `Slot`/`SLOT_ORDER`/`SLOT_DEFAULT`/`SLOT_LABELS`/`slotOf`/`filterEnginesBySlot`/`slotCounts`，host+client 共用；`client/ui.ts` 双语 `tagAxisTitle.slot` + `tag_slot_*` 八值。新增 `test/slots.test.mjs`（闭集/缺省/每槽计数/wiki≠baike）。
+- **8 个外源免 key SERP 档（Phase 1）**：`yahoo`/`yahoojp`/`seznam`/`naver`/`daum`/`bilibili`/`googlenews`/`mwmbl`（对齐 free-search-mcp engines-serp），各带抽取器 + 离线 fixture；`test/more-serp.test.mjs` 注册与抽取双断言。
+- **sogou-video 真链 HTTP 档（Phase 3a）**：`/vc/np` 小写 RFC4648 base32 解出真链（本机探针 20/20 全解），降级方案（站内 URL）不再需要；DDG 反爬启发式收敛到 `engine ∈ {ddg, ddg-lite}`（`fetchHtml` 第 5 参），`csdn` 经 `fetchRawWithRetry` 天然不触发风控。
+- **4 个 wiki/dev 槽 HTTP 档（Phase 3b）**：`wikipedia`（复用 `platform.ts`，wiki 槽，默认 proxy）、`stackoverflow`（dev 槽，uniqueSources 去重）、`csdn`（`so.csdn.net/api/v3/search` JSON，剥 `ops_request_misc`/`utm_*`/`request_id`/`spm` 追踪参）、`so_51cto`（dev 槽，反爬壳 `blocked`，只登记不发请求）。七点接线逐字一致（route/common+proxy-panel/tags/index 两处 dispatch/ui/exports-baseline/test）；`minRows` 基线 news5/baike3/wiki3/image8/video8/dev5。
+- **浏览器槽矩阵骨架（Phase 4）**：`serp.ts` 导出 `SERP_SLOTS`/`SlotSerpSpec`/`SLOT_SERP`（四家 × 十二格声明式矩阵）/`buildSlotUrl`/`listSlotSerp`/`slotSerpMayHaveSelectors`；无 E1 格**不注册进 `ALL_ENGINES`**（避免幽灵引擎），blocked 格只给 `status`/`evidence`/`blockedReason`/`wallMarkers`，E2 格给 `buildUrl` 不给选择器；`test/browser-slot-matrix.test.mjs` 六断言（闭集/门禁非 E1 无选择器/矩阵完备/covered-by-http/buildSlotUrl/谷歌 udm 不串档）。
+- **摸底探针（Phase 5）**：新增 `bin/probe-verticals.mjs`（读 `lib/index.js`，真实网络跑 HTTP 垂直档 + 遍历 `SLOT_SERP` 元数据，出 ok/degraded/blocked 三态 Markdown），报告落 `docs/verticals-probe.md`；探针走 `pnpm run probe:verticals`，**不进离线 `pnpm test` 门禁**（依赖外网）。实测：so360 全线 + csdn 稳定出真链；global 档（wikipedia/googlenews）在本机无代理下 blocked 属环境性，非代码缺陷。
+- **计数与门禁**：`ALL_ENGINES` 65 → 69，`FREE_ENGINES` 32，`BROWSER_TIER_ENGINES` 9；`exports-baseline.txt` 随 Phase 1–5 逐名同步；`engine-tags` §1/§6=69、§8 slot 闭集含 dev/wiki；`proxy.test` `PROXY_ENGINES` 加 `wikipedia`；`proxy-panel-audit` 客户端 `EGRESS_HTTP_DEFAULT_PROXY`/`EGRESS_HTTP_HARD_GATE` 与 host 表逐字对齐。
+
+> 版本三处同源（`package.json` / `provider-update.ts` / `client/ui.ts` / `star-row-copy.ts`）由 `test/version-sync.test.mjs` 钉死为 0.40.0。
+
 ## 0.39.0 — 浏览器档硬化收口（google_hk / 落点 / 兜底 / 语言 / 文案 / AI 摘要 / 出口分层）
 
 计划：`.agents/plans/browser-search-hardening`（Phase A–H，rc.0 → rc.5 阶梯收口）。

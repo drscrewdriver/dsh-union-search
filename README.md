@@ -482,6 +482,31 @@ This plugin combines multiple free search engines with many professional paid se
 
 If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdriver/dsh-union-search) would mean a lot — it's the biggest motivation for the developer to keep maintaining it. Thank you!
 
+### 垂直槽模型（slot）与引擎清单（0.40.0）
+
+自 0.40.0 起，引擎标签第四轴由 `kind` 改名为 `slot`（垂直槽），八值闭集：`web` / `news` / `baike`（站内百科）/ `wiki`（外网维基）/ `image` / `video` / `shorts`（短视频）/ `dev`（程序员站点），缺省 `web`。设置页每张引擎卡按槽打标签，可按槽筛选。
+
+**引擎注册表规模**（`pnpm run build` 后由 `engine-tags.test.mjs` 钉死）：
+
+| 口径 | 数量 | 说明 |
+|---|---|---|
+| `ALL_ENGINES` | **69** | 全部引擎 id（含 HTTP 档 + 浏览器 web 档 + 垂直档） |
+| `FREE_ENGINES` | 32 | 免 key 通道 |
+| `BROWSER_TIER_ENGINES` | 9 | 走真实浏览器的 web 档 |
+
+**HTTP 垂直槽档**（真实抓取，已接线主线）：
+
+| 引擎 id | 槽 | 通道 | 证据 |
+|---|---|---|---|
+| `so360-news` / `so360-baike` / `so360-image` | news / baike / image | 360 直连 | E1 |
+| `googlenews` | news | 谷歌新闻 RSS | E1 |
+| `bilibili` / `sogou-video` | video | 公开接口 / `/vc/np` base32 解真链 | E1 |
+| `wikipedia` | wiki | 维基 REST（默认走代理出口） | E1 |
+| `stackoverflow` / `csdn` | dev | Stack Exchange API / CSDN JSON（剥追踪参） | E1 |
+| `so_51cto` | dev | 反爬壳 → 只登记不发请求 | E3 `blocked` |
+
+**浏览器槽矩阵**（`SLOT_SERP`，声明式，不入 `ALL_ENGINES`）：按 R7 证据门禁——无 E1 的格只写骨架与 `blocked`/`pending` 文案、**不写选择器、不注册引擎**（避免幽灵引擎）。当前 blocked：百度 news/video、搜狗 news/baike/image、360 video；pending（E2，仅 `buildUrl`）：百度 baike/image、谷歌 image/video/shorts；covered-by-http：搜狗 video（已由 `sogou-video` HTTP 档承接）。摸底快照见 `docs/verticals-probe.md`（`pnpm run probe:verticals` 生成）。
+
 ### Supported Engines
 
 | id | Engine | Cost | Description |

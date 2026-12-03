@@ -3,7 +3,13 @@
 
 export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser", "google_browser", "google_hk_browser",
   // 0.25.0/0.36.0/0.37.0/0.38.0：免 key 新增（degoog 需自建实例、wechat/toutiao 默认关、agy 需本机 CLI）
-  "degoog", "wechat", "toutiao", "agy"];
+  "degoog", "wechat", "toutiao", "agy",
+  // 0.40.0：外源对齐（free-search-mcp engines-serp）——8 个免 key 通道，全部不带凭据
+  "yahoo", "yahoojp", "seznam", "naver", "daum", "bilibili", "googlenews", "mwmbl",
+  // 0.40.0：垂直档（槽模型）——搜狗视频 HTTP 直连，/vc/np 小写 base32 解真链
+  "sogou-video",
+  // 0.40.0 · Phase 3b：wiki/dev 槽 HTTP 档（wikipedia 走代理、stackoverflow/csdn 直连、so_51cto 仅登记 blocked）
+  "wikipedia", "stackoverflow", "csdn", "so_51cto"];
 // 段 4 · rc.2（0.22.0）：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器
 // 访问搜索引擎再结构化（见 engines/browser/serp.ts）。与 req.engine="baidu"（keyed 官方 API）
 // 并存不冲突：id 不同、免 key、走浏览器。
@@ -20,7 +26,13 @@ export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(eng
 export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES,
   // 0.25.0-0.38.0 阶梯：14 个新引擎（顺序 = 发布顺序，便于对照 tag）
   "degoog", "brave_api", "serper", "outcrawl", "google", "yandex_api", "yuanbao",
-  "specstream", "tapline", "tinyfish", "jina", "wechat", "toutiao", "agy"];
+  "specstream", "tapline", "tinyfish", "jina", "wechat", "toutiao", "agy",
+  // 0.40.0：外源对齐 8 档（顺序 = 外源 engines-serp 目录序）
+  "yahoo", "yahoojp", "seznam", "naver", "daum", "bilibili", "googlenews", "mwmbl",
+  // 0.40.0：垂直档——搜狗视频
+  "sogou-video",
+  // 0.40.0 · Phase 3b：wiki/dev 槽 HTTP 档
+  "wikipedia", "stackoverflow", "csdn", "so_51cto"];
 // 段 1 · rc.6 元数据：百度百科/图片（HTTP 侧实测空壳/403/antiFlag）标为仅浏览器档可救，段 4 承接。
 // ⚠️ 名字骗人：这张表**实为 egress 分组**，不是「必须用浏览器」。
 //   · 它的 id 是 **HTTP 档 id**（baike/bimage/brave/ecosia/mojeek/yandex），不是 <id>_browser；
@@ -46,7 +58,14 @@ export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so3
   "google_browser", "google_hk_browser",
   // 0.25.0-0.38.0：显式专用 7 档——yandex_api 缺 folderId 必失败、yuanbao/specstream/tapline 按量付费、
   // agy 只在装了 CLI 的机器上有意义、wechat/toutiao 是抓取类 HTML SERP（进自动链等于每搜都撞验证码，默认关）
-  "yandex_api", "yuanbao", "specstream", "tapline", "agy", "wechat", "toutiao"];
+  "yandex_api", "yuanbao", "specstream", "tapline", "agy", "wechat", "toutiao",
+  // 0.40.0：外源对齐 6 档——本机/国内直连不可达（或小语种区），进自动链等于每次多一次硬超时；
+  // bilibili / mwmbl 是 JSON API（国内可达），不在此列。
+  "yahoo", "yahoojp", "seznam", "naver", "daum", "googlenews",
+  // 0.40.0：垂直档——视频档不进自动 web 回退链（会污染普通搜索结果），仅显式点名
+  "sogou-video",
+  // 0.40.0 · Phase 3b：wiki/dev 槽增强档不进自动链（站内维基/程序员站污染通用结果），仅显式点名
+  "wikipedia", "stackoverflow", "csdn", "so_51cto"];
 // ---- Failure-aware fallback (issue #36) ----
 // Not every failure means the same thing. quota/auth are terminal for the process (the
 // engine cannot succeed again without user action), so they take a session-long cooldown;
@@ -118,7 +137,9 @@ export const FAILURE_CLASS_LABELS = {
 // 支持 time_range 过滤的引擎（zhihu_global：global_search 的 filter 支持 publish_time>=unix秒，已实测；zhihu_site 未验证，不加）
 export const TIME_ENGINES = ["tavily", "exa", "keenable", "firecrawl", "parallel", "searxng", "ddg", "ddg-lite", "baidu", "doubao", "zhihu_global", "zhipu", "bocha",
   // 0.25.0-0.38.0：时间过滤档（outcrawl/specstream/jina/wechat/toutiao/agy 无时间参数，不进本表）
-  "degoog", "brave_api", "serper", "google", "yandex_api", "yuanbao", "tapline", "tinyfish"];
+  "degoog", "brave_api", "serper", "google", "yandex_api", "yuanbao", "tapline", "tinyfish",
+  // 0.40.0：外源对齐档里有时间参数的四家（seznam/daum/bilibili/mwmbl 无时间参数）
+  "yahoo", "yahoojp", "naver", "googlenews"];
 
 // 虚拟搜索模式：不是单个引擎，而是 provider.search 内部的路由/并发策略
 export const SEARCH_MODES = ["auto", "multi"];

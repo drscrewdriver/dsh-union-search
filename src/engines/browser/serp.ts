@@ -1119,3 +1119,87 @@ export async function searchBrowserProvider(
   };
 }
 //#endregion
+
+//#region Phase 4（0.40.0）· 浏览器垂直槽矩阵 SLOT_SERP（骨架 + blocked，受 spec §6 证据门禁约束）
+//
+// 这一区是「四家 × 槽」的**浏览器档**声明表，不是一批可跑的引擎。
+// R7 / spec §6 门禁：某格若无 E1 证据，本 Phase **只许写骨架 + blocked 文案，禁写选择器**
+// （rowSel/titleSel/linkSel 一律留空）。因此本表刻意不与 ALL_ENGINES / BROWSER_TIER_ENGINES
+// 联动注册——那些槽位要么已由 HTTP 垂直档覆盖（coveredBy），要么证据不足（blocked/pending），
+// 注册成 live 引擎只会造出「点了必失败」的幽灵档（本仓反复告诫的反模式）。
+// 待 G1–G8 人工解锁拿到 E1 后，才把对应格补上选择器并接线七点。
+export const SERP_SLOTS = ["news", "baike", "wiki", "image", "video", "shorts", "dev"] as const;
+export type SerpSlot = (typeof SERP_SLOTS)[number];
+export type SlotEvidence = "E1" | "E2" | "E3";
+export type SlotStatus = "ready" | "pending-evidence" | "blocked" | "covered-by-http";
+
+export interface SlotSerpSpec {
+  provider: "baidu" | "sogou" | "so360" | "google";
+  slot: SerpSlot;
+  /** 未来 live 引擎 id（`<provider>_<slot>_browser`）；blocked 格仅占位、不注册。 */
+  engineId: string;
+  status: SlotStatus;
+  evidence: SlotEvidence;
+  /** 入口/参数已知时给出（E1/E2 可写；E3 墙后入口未知则留空）。 */
+  buildUrl?: (q: string, page: number) => string;
+  /** ⚠️ 仅 E1 可填；非 E1 一律 undefined（spec §6 硬门禁）。 */
+  rowSel?: string;
+  titleSel?: string;
+  linkSel?: string;
+  /** 该槽特有的墙特征（findings 实测），命中即 bot-wall；不是选择器，允许先写。 */
+  wallMarkers?: string[];
+  minRows?: number;
+  blockedReason?: string;
+  /** 该格已由哪个 HTTP 垂直档覆盖（避免重复建浏览器档）。 */
+  coveredBy?: string;
+}
+
+const g = (q: string, udm: string, page: number) =>
+  `https://www.google.com/search?q=${encodeURIComponent(q)}&${udm}${page > 1 ? `&start=${(page - 1) * 10}` : ""}`;
+
+/** 四家 × 槽 的浏览器档矩阵（Phase 4 主体，逐格带证据等级与结论）。 */
+export const SLOT_SERP: Record<string, Partial<Record<SerpSlot, SlotSerpSpec>>> = {
+  baidu: {
+    news: { provider: "baidu", slot: "news", engineId: "baidu_news_browser", status: "blocked", evidence: "E3", minRows: 5, wallMarkers: ["wappass.baidu.com", "verify.baidu.com", "bioc-static", "ds_svcp.html"], blockedReason: "headless 真机 news 落滑块墙（bioc-static/ds_svcp）；G1 未过人工验证码 → 只记墙特征，不写选择器（findings §1.1）" },
+    baike: { provider: "baidu", slot: "baike", engineId: "baidu_baike_browser", status: "pending-evidence", evidence: "E2", minRows: 3, buildUrl: (q) => `https://baike.baidu.com/searchword/?word=${encodeURIComponent(q)}`, blockedReason: "词条直达入口已知，但 MARK_MODULE 段落抽取器未真机 E1 复核 → 待 G2 类补探后写选择器（findings §1.2）" },
+    image: { provider: "baidu", slot: "image", engineId: "baidu_image_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => `https://image.baidu.com/search/index?tn=baiduimage&word=${encodeURIComponent(q)}${page > 1 ? `&pn=${(page - 1) * 30}` : ""}`, blockedReason: "32 卡容器已知（cos-masonry），但真链是 detail 页 objURL 双重编码，G2 未定稿 → 不写选择器（findings §1.3）" },
+    video: { provider: "baidu", slot: "video", engineId: "baidu_video_browser", status: "blocked", evidence: "E3", minRows: 8, wallMarkers: ["wappass.baidu.com", "seccaptcha", "bioc-static"], blockedReason: "headless 真机 video 落滑块墙；G1 未过 → 只记墙特征（findings §1.4）" },
+  },
+  sogou: {
+    news: { provider: "sogou", slot: "news", engineId: "sogou_news_browser", status: "blocked", evidence: "E3", minRows: 5, wallMarkers: ["/captcha/", "antip="], blockedReason: "搜狗 news 入口需过 /captcha/?antip=（G5 未做）→ blocked（findings §1.1）" },
+    baike: { provider: "sogou", slot: "baike", engineId: "sogou_baike_browser", status: "blocked", evidence: "E3", minRows: 3, blockedReason: "搜狗百科五个检索入口全 404（G3/§5.6 已验，task_0.6）→ blocked，等真人复核" },
+    image: { provider: "sogou", slot: "image", engineId: "sogou_image_browser", status: "blocked", evidence: "E3", minRows: 8, blockedReason: "搜狗图片带 Referer+Cookie 仍 forbid（G4/§5.7，task_0.7）→ blocked" },
+    video: { provider: "sogou", slot: "video", engineId: "sogou_video_browser", status: "covered-by-http", evidence: "E1", coveredBy: "sogou-video", blockedReason: "列表结构 E1 且 /vc/np 小写 base32 可解真链（G6 消解）→ 已做成 HTTP 档 sogou-video，无需浏览器档" },
+  },
+  so360: {
+    // 其余三槽（news/baike/image）已由 HTTP 档覆盖，不重复建。
+    video: { provider: "so360", slot: "video", engineId: "so360_video_browser", status: "blocked", evidence: "E3", minRows: 8, buildUrl: (q, page) => `https://www.so.com/s?q=${encodeURIComponent(q)}&src=video${page > 1 ? `&pn=${page}` : ""}`, blockedReason: "直连 res-list 7 块全官方站/下载/广告（§5.5，task_0.10）；G7 未定 tv.360kan 落点 → 入口已知但结果卡容器未知，禁写选择器" },
+  },
+  google: {
+    // news 已由 googlenews(RSS) HTTP 覆盖；wiki 由 wikipedia HTTP 覆盖。
+    image: { provider: "google", slot: "image", engineId: "google_image_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => g(q, "udm=2&hl=en", page), blockedReason: "udm=2 参数已知，但出口 IP 被判异常（/sorry），DOM 未抓（G8）→ 不写选择器；不入主线（spec 决策）" },
+    video: { provider: "google", slot: "video", engineId: "google_video_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => g(q, "udm=vids&hl=en", page), blockedReason: "udm=vids 参数已知（不复用 udm=14），DOM 未真机验证（G8）→ 不写选择器" },
+    shorts: { provider: "google", slot: "shorts", engineId: "google_shorts_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => g(q, "udm=39&hl=en", page), blockedReason: "短视频独立 tab udm=39（与 udm=vids 不同构），DOM 未抓（G8）→ 不写选择器" },
+  },
+};
+
+/** 拍平矩阵，供 probe / UI 遍历。 */
+export function listSlotSerp(): SlotSerpSpec[] {
+  return Object.values(SLOT_SERP).flatMap((bySlot) => Object.values(bySlot).filter(Boolean) as SlotSerpSpec[]);
+}
+
+/** 拼某浏览器垂直档的搜索 URL（入口未知的 blocked 格返回 null）。 */
+export function buildSlotUrl(provider: string, slot: SerpSlot, query: string, page = 1): string | null {
+  const spec = SLOT_SERP[provider]?.[slot];
+  if (!spec || typeof spec.buildUrl !== "function") return null;
+  return spec.buildUrl(query, Math.max(1, Math.floor(page) || 1));
+}
+
+/**
+ * 该格能否写选择器（spec §6 硬门禁的可执行判据）：只有 E1 返回 true。
+ * 用于 probe 与回归测试断言「非 E1 格的 rowSel/titleSel/linkSel 必须为空」。
+ */
+export function slotSerpMayHaveSelectors(spec: SlotSerpSpec): boolean {
+  return spec.evidence === "E1";
+}
+//#endregion

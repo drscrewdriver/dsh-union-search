@@ -16,7 +16,7 @@ export async function searchDdgHtml(query, maxResults, options, signal?) {
     const df = { day: "d", week: "w", month: "m", year: "y" }[approximateTimeRange(options.timeRange.days ?? 7)];
     if (df) params.set("df", df);
   }
-  const html = await fetchHtmlWithRetry(`${DDG_HTML_URL}?${params}`, signal, undefined, resolveEgress(options, "ddg"));
+  const html = await fetchHtmlWithRetry(`${DDG_HTML_URL}?${params}`, signal, undefined, resolveEgress(options, "ddg"), "ddg");
   const blocks = html.match(/<div class="result results_links[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/g) ?? [];
   const sources = [];
   for (const block of blocks) {
@@ -45,7 +45,7 @@ export async function searchDdgLite(query, maxResults, options, signal?) {
     const df = { day: "d", week: "w", month: "m", year: "y" }[approximateTimeRange(options.timeRange.days ?? 7)];
     if (df) params.set("df", df);
   }
-  const html = await fetchHtmlWithRetry(`${DDG_LITE_URL}?${params}`, signal, undefined, resolveEgress(options, "ddg-lite"));
+  const html = await fetchHtmlWithRetry(`${DDG_LITE_URL}?${params}`, signal, undefined, resolveEgress(options, "ddg-lite"), "ddg-lite");
   const linkMatches = html.match(/<a[^>]*class=['"]result-link['"][^>]*>[\s\S]*?<\/a>/g) ?? [];
   const snippetMatches = html.match(/class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/g) ?? [];
   const sources = [];

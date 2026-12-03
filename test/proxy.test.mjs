@@ -245,11 +245,13 @@ test("rc.6 resolvePlatformEgress: 未配 httpsProxy → 全部 null（不挂）�
 });
 
 // ── 0.21.0 收口：出口矩阵可复现（跨引擎/平台一次性断言） ──
-const PROXY_ENGINES = ["ddg", "ddg-lite"];
+// 0.40.0：外源对齐的外网 6 档（yahoo/yahoojp/daum/seznam/naver/googlenews）默认也走代理（国内直连=硬超时）；
+// sogou-video 属国内直连垂直档，不入本表。
+const PROXY_ENGINES = ["ddg", "ddg-lite", "yahoo", "yahoojp", "daum", "seznam", "naver", "googlenews", "wikipedia"];
 const PROXY_PLATFORMS = ["wikipedia", "v2ex", "reddit"];
 const OTHER_PLATFORMS = ["github", "hn", "npm", "stackoverflow", "bilibili", "youtube", "vimeo"];
 
-test("0.21.0 出口矩阵：开 httpsProxy 后，引擎中只有 ddg/ddg-lite 走代理，平台中只有 wiki/v2ex/reddit 走代理", () => {
+test("0.21.0 出口矩阵：开 httpsProxy 后，引擎中只有 ddg/ddg-lite + 0.40.0 外网 6 档走代理，平台中只有 wiki/v2ex/reddit 走代理", () => {
   const cfg = { httpsProxy: "127.0.0.1:7890" };
   for (const e of ALL_ENGINES) {
     const routed = resolveEgress(cfg, e) !== undefined;

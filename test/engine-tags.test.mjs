@@ -14,7 +14,7 @@ const host = await import("../lib/index.js");
 const {
   ALL_ENGINES, FREE_ENGINES, BROWSER_TIER_ENGINES,
   NEVER_PROXY_ENGINES, NEVER_PROXY_BROWSER_ENGINES,
-  TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts,
+  TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts, axisTagValue,
 } = host;
 
 // 从 src/client/ui.ts 抽 ENGINES 表的 id 列表（与 ui.ts 声明顺序一致）。
@@ -30,16 +30,20 @@ test("§1 标签覆盖：ENGINE_TAGS 恰好覆盖 ALL_ENGINES，无多无缺", (
   const keyed = Object.keys(ENGINE_TAGS);
   assert.deepEqual([...keyed].sort(), [...declared].sort());
   // 2026-12-04：+google_hk_browser → 56 条（48 HTTP 档 + 9 浏览器档？实为 47+9）。改表必须同步改这里。
-  assert.equal(keyed.length, 56, "引擎矩阵应恰好 56 条（0.38.0 阶梯 + 2026-12-04 google_hk_browser）");
+  // 2026-12-05：+8（0.40.0 外源对齐档）→ 64 条。改表必须同步改这里。
+  // 2026-12-03：+1（0.40.0 垂直档 sogou-video）→ 65 条。
+  // 2026-12-03：+4（0.40.0 Phase 3b wiki/dev 档 wikipedia/stackoverflow/csdn/so_51cto）→ 69 条。
+  assert.equal(keyed.length, 69, "引擎矩阵应恰好 69 条（0.38.0 阶梯 + google_hk_browser + 0.40.0 外源对齐 8 档 + sogou-video + Phase 3b 4 档）");
 });
 
 test("§2 枚举闭合：四轴取值全部落在闭集内，每条 evidence 非空", () => {
   for (const axis of TAG_AXES) {
     for (const [id, tags] of Object.entries(ENGINE_TAGS)) {
-      assert.ok(axis.values.includes(tags[axis.id]), `${id} 的 ${axis.id}=${tags[axis.id]} 不在闭集 ${axis.values.join("|")}`);
+      const value = axisTagValue(tags, axis.id);
+      assert.ok(value !== undefined && axis.values.includes(value), `${id} 的 ${axis.id}=${value} 不在闭集 ${axis.values.join("|")}`);
     }
   }
-  assert.deepEqual(TAG_AXES.map((a) => a.id), ["browser", "billing", "network", "captcha"], "轴顺序即 UI 顺序，不得漂移");
+  assert.deepEqual(TAG_AXES.map((a) => a.id), ["browser", "billing", "network", "captcha", "slot"], "轴顺序即 UI 顺序，不得漂移（slot 为 0.40.0 追加，排在最后）");
   for (const [id, tags] of Object.entries(ENGINE_TAGS)) {
     assert.ok(typeof tags.evidence === "string" && tags.evidence.length >= 4, `${id} 缺 evidence 判定依据`);
   }
@@ -67,8 +71,8 @@ test("§6 客户端 ENGINES（去 auto/multi）= host ALL_ENGINES", () => {
   const ids = clientIds.filter((id) => id !== "auto" && id !== "multi");
   assert.equal(new Set(ids).size, ids.length, "客户端表有重复 id");
   assert.deepEqual([...ids].sort(), [...new Set(ALL_ENGINES)].sort());
-  // 2026-12-04：+google_hk_browser → 56。这个数字必须跟着 ALL_ENGINES 走。
-  assert.equal(ids.length, 56);
+  // 2026-12-05：+8 外源对齐档 → 64；2026-12-03：+sogou-video → 65；+Phase 3b 4 档 → 69。这个数字必须跟着 ALL_ENGINES 走。
+  assert.equal(ids.length, 69);
 });
 
 test("§7 纯函数行为：tagsForEngine / filterEnginesByTags / tagCounts", () => {
@@ -93,4 +97,33 @@ test("§7 纯函数行为：tagsForEngine / filterEnginesByTags / tagCounts", ()
     const sum = axis.values.reduce((acc, v) => acc + counts[axis.id][v], 0);
     assert.equal(sum, list.length, `${axis.id} 轴计数和应为 ${list.length}`);
   }
+});
+
+// 0.40.0：第五轴 slot（结果槽）。垂直档必须显式声明，其余缺省 web。
+test("§8 slot 轴：垂直档显式声明，其余缺省 web，闭集内", () => {
+  const declared = Object.entries(ENGINE_TAGS).filter(([, t]) => t.slot !== undefined).map(([id]) => id).sort();
+  assert.deepEqual(declared, ["bilibili", "csdn", "googlenews", "so360-baike", "so360-image", "so360-news", "so_51cto", "sogou-video", "stackoverflow", "wikipedia"], "垂直档清单漂移");
+  assert.equal(axisTagValue(ENGINE_TAGS["so360-news"], "slot"), "news");
+  assert.equal(axisTagValue(ENGINE_TAGS["so360-image"], "slot"), "image");
+  assert.equal(axisTagValue(ENGINE_TAGS["so360-baike"], "slot"), "baike");
+  assert.equal(axisTagValue(ENGINE_TAGS["googlenews"], "slot"), "news");
+  assert.equal(axisTagValue(ENGINE_TAGS["bilibili"], "slot"), "video");
+  assert.equal(axisTagValue(ENGINE_TAGS["sogou-video"], "slot"), "video");
+  // 0.40.0 · Phase 3b：wiki 与 baike 不混（R4）；dev 三档独立
+  assert.equal(axisTagValue(ENGINE_TAGS["wikipedia"], "slot"), "wiki");
+  assert.equal(axisTagValue(ENGINE_TAGS["csdn"], "slot"), "dev");
+  assert.equal(axisTagValue(ENGINE_TAGS["stackoverflow"], "slot"), "dev");
+  assert.equal(axisTagValue(ENGINE_TAGS["so_51cto"], "slot"), "dev");
+  assert.equal(axisTagValue(ENGINE_TAGS["bing"], "slot"), "web", "未声明 slot = web");
+  const slotAxis = TAG_AXES.find((a) => a.id === "slot");
+  assert.deepEqual(slotAxis.values, ["web", "news", "baike", "wiki", "image", "video", "shorts", "dev"]);
+  const list = ALL_ENGINES.map((id) => ({ id }));
+  assert.deepEqual(filterEnginesByTags(list, { slot: ["news"] }).map((e) => e.id).sort(), ["googlenews", "so360-news"]);
+  assert.deepEqual(filterEnginesByTags(list, { slot: ["video"] }).map((e) => e.id).sort(), ["bilibili", "sogou-video"]);
+  assert.deepEqual(filterEnginesByTags(list, { slot: ["wiki"] }).map((e) => e.id), ["wikipedia"]);
+  assert.deepEqual(filterEnginesByTags(list, { slot: ["dev"] }).map((e) => e.id).sort(), ["csdn", "so_51cto", "stackoverflow"]);
+  // 跨轴 AND：slot=news ∧ network=cn → 只剩 so360-news
+  assert.deepEqual(filterEnginesByTags(list, { slot: ["news"], network: ["cn"] }).map((e) => e.id), ["so360-news"]);
+  // slot=dev ∧ network=cn → csdn + so_51cto（stackoverflow 是 global）
+  assert.deepEqual(filterEnginesByTags(list, { slot: ["dev"], network: ["cn"] }).map((e) => e.id).sort(), ["csdn", "so_51cto"]);
 });

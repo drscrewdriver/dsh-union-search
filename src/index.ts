@@ -48,6 +48,31 @@ import { searchTinyfish } from "./engines/keyed/tinyfish";
 import { searchJina } from "./engines/keyed/jina";
 import { searchWechat } from "./engines/free/wechat";
 import { searchToutiao } from "./engines/free/toutiao";
+// 0.40.0：外源对齐 8 档（free-search-mcp engines-serp 的免 key 通道）
+import {
+  searchYahoo,
+  searchYahooJp,
+  searchSeznam,
+  searchNaver,
+  searchDaum,
+  searchBilibiliVideo,
+  searchGoogleNews,
+  searchMwmbl,
+  extractYahoo,
+  extractYahooJp,
+  extractSeznam,
+  extractNaver,
+  extractDaum,
+  extractBilibili,
+  extractGoogleNews,
+  extractMwmbl,
+  resolveYahooUrl,
+  unixSecondsToIsoDate,
+} from "./engines/free/more-serp";
+// 0.40.0 · 垂直档：搜狗视频（HTTP 直连，/vc/np 小写 base32 解真链）
+import { searchSogouVideo, extractSogouVideo, decodeSogouBase32, resolveSogouVideoLink } from "./engines/free/sogou";
+// 0.40.0 · Phase 3b：wiki/dev 槽 HTTP 档（wikipedia/stackoverflow 复用 platform，csdn JSON，so_51cto blocked）
+import { searchWikipediaVertical, searchStackOverflowVertical, searchCsdn, searchSo51Cto, extractCsdn, cleanCsdnUrl } from "./engines/free/verticals";
 import { searchAgy, commandOnPath } from "./engines/free/agy";
 import { searchYoucom } from "./engines/keyed/youcom";
 import { searchBaidu } from "./engines/keyed/baidu";
@@ -1501,6 +1526,32 @@ function apply(ctx, config) {
             result = await searchWechat(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
           } else if (engine === "toutiao") {
             result = await searchToutiao(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "yahoo") {
+            result = await searchYahoo(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "yahoojp") {
+            result = await searchYahooJp(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "seznam") {
+            result = await searchSeznam(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "naver") {
+            result = await searchNaver(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "daum") {
+            result = await searchDaum(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "bilibili") {
+            result = await searchBilibiliVideo(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "googlenews") {
+            result = await searchGoogleNews(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "mwmbl") {
+            result = await searchMwmbl(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "sogou-video") {
+            result = await searchSogouVideo(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "wikipedia") {
+            result = await searchWikipediaVertical(request.query, request.maxResults, { ...cfg, timeRange }, effSignal, request.language ?? cfg?.language);
+          } else if (engine === "stackoverflow") {
+            result = await searchStackOverflowVertical(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "csdn") {
+            result = await searchCsdn(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "so_51cto") {
+            result = await searchSo51Cto(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
           } else if (engine === "agy") {
             // agy：无 CLI = 跳过（不失败、不进冷却）
             if (!commandOnPath(cfg.agyBin || "agy")) {
@@ -2434,6 +2485,33 @@ function apply(ctx, config) {
         case "toutiao": {
           return await searchToutiao(q, n, { ...cfg, timeRange: tr });
         }
+        // 0.40.0：外源对齐 8 档（设置页「测试引擎」同步可测）
+        case "yahoo":
+          return await searchYahoo(q, n, { ...cfg, timeRange: tr });
+        case "yahoojp":
+          return await searchYahooJp(q, n, { ...cfg, timeRange: tr });
+        case "seznam":
+          return await searchSeznam(q, n, { ...cfg, timeRange: tr });
+        case "naver":
+          return await searchNaver(q, n, { ...cfg, timeRange: tr });
+        case "daum":
+          return await searchDaum(q, n, { ...cfg, timeRange: tr });
+        case "bilibili":
+          return await searchBilibiliVideo(q, n, { ...cfg, timeRange: tr });
+        case "googlenews":
+          return await searchGoogleNews(q, n, { ...cfg, timeRange: tr });
+        case "mwmbl":
+          return await searchMwmbl(q, n, { ...cfg, timeRange: tr });
+        case "sogou-video":
+          return await searchSogouVideo(q, n, { ...cfg, timeRange: tr });
+        case "wikipedia":
+          return await searchWikipediaVertical(q, n, { ...cfg, timeRange: tr }, undefined, cfg?.language);
+        case "stackoverflow":
+          return await searchStackOverflowVertical(q, n, { ...cfg, timeRange: tr });
+        case "csdn":
+          return await searchCsdn(q, n, { ...cfg, timeRange: tr });
+        case "so_51cto":
+          return await searchSo51Cto(q, n, { ...cfg, timeRange: tr });
         case "agy": {
           if (!commandOnPath(cfg.agyBin || "agy")) return { ok: false, error: "agy CLI not installed" };
           return await searchAgy(q, n, { ...cfg, timeRange: tr });
@@ -3358,12 +3436,12 @@ export {
 } from "./engines/browser/row-extract";
 
 // 段 4（0.24.0）：浏览器 SERP 桥 —— 借 dsh-browser-cdp 登录态访问搜索引擎并结构化。
-export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, isBrowserProvider, searchBrowserProvider, yandexLang } from "./engines/browser/serp";
+export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, isBrowserProvider, searchBrowserProvider, yandexLang, SLOT_SERP, SERP_SLOTS, buildSlotUrl, listSlotSerp, slotSerpMayHaveSelectors } from "./engines/browser/serp";
 // 0.23.0-rc.10：审计用例要跨表比对，这张表必须可见（FREE_ENGINES 早已在下面的本地导出块里）。
 export { BROWSER_TIER_ENGINES } from "./engines/route";
 export { egressConflictWarnings } from "./egress-tiers";
 // 0.24.0 feature.1：引擎标签矩阵（纯数据模块 re-export，client 半直接 import 同源）
-export { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "./engines/tags";
+export { TAG_AXES, ENGINE_TAGS, SLOT_DEFAULT, SLOT_ORDER, SLOT_LABELS, axisTagValue, slotOf, tagsForEngine, filterEnginesByTags, filterEnginesBySlot, tagCounts, slotCounts } from "./engines/tags";
 // 0.24.1：批量启用/禁用的纯计算（client 半同源；导出面新增 1 项，基线同步 + CHANGELOG 记账）
 export { computeBatchToggle } from "./engines/batch-engines";
 // 0.24.0-rc.1：依赖探测面（门控/测试共用；readDepVersion/readPatchDisabledFlag 为审计钉点）
@@ -3445,6 +3523,30 @@ export {
   extractSo360Web,
   extractSo360Image,
   extractSo360News,
+  extractYahoo,
+  extractYahooJp,
+  extractSeznam,
+  extractNaver,
+  extractDaum,
+  extractBilibili,
+  extractGoogleNews,
+  extractMwmbl,
+  resolveYahooUrl,
+  unixSecondsToIsoDate,
+  extractSogouVideo,
+  decodeSogouBase32,
+  resolveSogouVideoLink,
+  searchSogouVideo,
+  // 0.40.0 · Phase 5：摸底探针需要直接调用的 HTTP 档搜索包装
+  searchBilibiliVideo,
+  searchGoogleNews,
+  // 0.40.0 · Phase 3b：wiki/dev 槽 HTTP 档
+  searchWikipediaVertical,
+  searchStackOverflowVertical,
+  searchCsdn,
+  searchSo51Cto,
+  extractCsdn,
+  cleanCsdnUrl,
   detectDomesticBotWall,
   parseProxy,
   resolveEgress,

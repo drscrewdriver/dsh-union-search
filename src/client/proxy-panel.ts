@@ -180,10 +180,16 @@ export const PROXY_COPY = { zh: ZH, en: EN }
 /** HTTP 层硬闸：国内引擎被锁死直连（与 `NEVER_PROXY_ENGINES` 一致）。 */
 export const EGRESS_HTTP_HARD_GATE: string[] = ["baidu", "so360", "so360-baike", "so360-image", "so360-news",
   // 0.31.0/0.36.0/0.37.0：国产新增档同样直连（与 host NEVER_PROXY_ENGINES 逐字一致）
-  "yuanbao", "wechat", "toutiao"]
+  "yuanbao", "wechat", "toutiao",
+  // 0.40.0 · Phase 3b：csdn / so_51cto 同 host NEVER_PROXY_ENGINES
+  "csdn", "so_51cto"]
 
 /** HTTP 层缺省走代理的引擎（与 `DEFAULT_EGRESS` 的 proxy 项一致）。 */
-export const EGRESS_HTTP_DEFAULT_PROXY: string[] = ["ddg", "ddg-lite"]
+export const EGRESS_HTTP_DEFAULT_PROXY: string[] = ["ddg", "ddg-lite",
+  // 0.40.0：外源对齐外网档（国内直连硬超时，有代理默认走代理）
+  "yahoo", "yahoojp", "daum", "seznam", "naver", "googlenews",
+  // 0.40.0 · Phase 3b：维基 wiki 档同 host DEFAULT_EGRESS proxy 键
+  "wikipedia"]
 
 /** 浏览器层硬闸（与 `NEVER_PROXY_BROWSER_ENGINES` 一致）。 */
 export const EGRESS_BROWSER_HARD_GATE: string[] = ["baidu_browser", "so360_browser", "sogou_browser"]

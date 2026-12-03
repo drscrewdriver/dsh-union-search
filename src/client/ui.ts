@@ -199,7 +199,7 @@ export const I18N = {
     batchNoop: "筛选结果已全部是目标状态，无变更",
     batchSaved: "已保存",
     batchSaveFailed: "批量写入失败，可点「保存」重试",
-    tagAxisTitle: { browser: "浏览器", billing: "计费", network: "网络", captcha: "验证强度" },
+    tagAxisTitle: { browser: "浏览器", billing: "计费", network: "网络", captcha: "验证强度", slot: "结果槽" },
     tagValue: {
       tag_browser_browser_free: "浏览器档",
       tag_browser_no_browser: "免浏览器",
@@ -212,6 +212,14 @@ export const I18N = {
       tag_captcha_low: "低",
       tag_captcha_mid: "中",
       tag_captcha_high: "高验证",
+      tag_slot_web: "网页",
+      tag_slot_news: "新闻",
+      tag_slot_baike: "百科",
+      tag_slot_wiki: "维基",
+      tag_slot_image: "图片",
+      tag_slot_video: "视频",
+      tag_slot_shorts: "短视频",
+      tag_slot_dev: "程序员",
     },
     badgeBrowserFree: "browser-free：借 dsh-browser-cdp 已登录浏览器访问 SERP",
     badgePaid: "按量付费引擎",
@@ -410,7 +418,7 @@ export const I18N = {
     batchNoop: "Matched engines are already in the target state, nothing changed",
     batchSaved: "Saved",
     batchSaveFailed: "Batch write failed - use Save to retry",
-    tagAxisTitle: { browser: "Browser", billing: "Billing", network: "Network", captcha: "Bot check" },
+    tagAxisTitle: { browser: "Browser", billing: "Billing", network: "Network", captcha: "Bot check", slot: "Result slot" },
     tagValue: {
       tag_browser_browser_free: "browser tier",
       tag_browser_no_browser: "no browser",
@@ -423,6 +431,14 @@ export const I18N = {
       tag_captcha_low: "low",
       tag_captcha_mid: "mid",
       tag_captcha_high: "high",
+      tag_slot_web: "web",
+      tag_slot_news: "news",
+      tag_slot_baike: "baike",
+      tag_slot_wiki: "wiki",
+      tag_slot_image: "image",
+      tag_slot_video: "video",
+      tag_slot_shorts: "shorts",
+      tag_slot_dev: "dev",
     },
     badgeBrowserFree: "browser-free: visits the SERP through your logged-in dsh-browser-cdp browser",
     badgePaid: "pay-per-use engine",
@@ -453,7 +469,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.39.0";
+export const PLUGIN_VERSION = "0.40.0-rc.0";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -516,6 +532,22 @@ export const ENGINES = [
   { id: "wechat", label: "微信 · 搜狗", badge: "FREE", link: "https://weixin.sogou.com", price: "免费", noteZh: "免费可用：是；无需 key；国内直连；⚠️ /link 签名链单次有效、偶发验证码；**默认关闭**，需手动启用", noteEn: "Free: yes; no key; CN direct; /link signatures are single-use and CAPTCHAs are common; **disabled by default**" },
   { id: "toutiao", label: "头条 · 搜索", badge: "FREE", link: "https://so.toutiao.com", price: "免费", noteZh: "免费可用：是；无需 key；国内直连；JSON island 抽取；**默认关闭**，需手动启用", noteEn: "Free: yes; no key; CN direct; JSON-island extraction; **disabled by default**" },
   { id: "agy", label: "agy · 反重力 CLI", badge: "CLI", link: null, price: "本地", noteZh: "免费可用：是（本机 CLI）；无 key：不需要；配 key：暂无 API key 通道；**不进自动链**，未装 CLI 时自动跳过", noteEn: "Free: yes (local CLI); no-key: yes; with-key: no API-key channel yet; not in the auto chain; skipped when the CLI is missing" },
+  // 0.40.0 · 外源对齐 8 档（free-search-mcp engines-serp）
+  { id: "yahoo", label: "Yahoo · Search", badge: "FREE", link: "https://search.yahoo.com", price: "免费", noteZh: "免费可用：是；无需 key；外网档（默认走代理）；结果链接是 /RU= 跳转壳，已解析成真链；**仅显式点名**", noteEn: "Free: yes; no key; global egress (proxy by default); /RU= redirect shells are resolved to real links; explicit selection only" },
+  { id: "yahoojp", label: "Yahoo! JAPAN", badge: "FREE", link: "https://search.yahoo.co.jp", price: "免费", noteZh: "免费可用：是；无需 key；外网档；Google 索引的日本前台；时间档 vd=d|w|m1|y；**仅显式点名**", noteEn: "Free: yes; no key; global egress; Google index via Yahoo! JAPAN; time filter vd=d|w|m1|y; explicit selection only" },
+  { id: "seznam", label: "Seznam · 捷克", badge: "FREE", link: "https://search.seznam.cz", price: "免费", noteZh: "免费可用：是；无需 key；外网档；结果在页面内嵌 JSON（renderer-state-data）；捷克语强、英语可用；**仅显式点名**", noteEn: "Free: yes; no key; global egress; hits live in the inlined renderer-state-data JSON; strong on Czech; explicit selection only" },
+  { id: "naver", label: "Naver · 韩国", badge: "FREE", link: "https://search.naver.com", price: "免费", noteZh: "免费可用：是；无需 key；外网档；韩语首选，跳过 UGC/广告位；**仅显式点名**", noteEn: "Free: yes; no key; global egress; best for Korean, skips UGC/ads; explicit selection only" },
+  { id: "daum", label: "Daum · 韩国", badge: "FREE", link: "https://search.daum.net", price: "免费", noteZh: "免费可用：是；无需 key；外网档；cubic 卡片抽取 + 经典列表兜底；**仅显式点名**", noteEn: "Free: yes; no key; global egress; cubic-card extraction with classic-list fallback; explicit selection only" },
+  { id: "bilibili", label: "哔哩哔哩 · 视频", badge: "FREE", link: "https://www.bilibili.com", price: "免费", noteZh: "免费可用：是；无需 key；国内直连；只取视频结果组（标题/简介/发布日期）；**视频档**", noteEn: "Free: yes; no key; CN direct; video group only (title/description/date); video vertical" },
+  { id: "googlenews", label: "Google News · RSS", badge: "FREE", link: "https://news.google.com", price: "免费", noteZh: "免费可用：是；无需 key；外网档；RSS，时间档拼进查询（when:）；**新闻档 · 仅显式点名**", noteEn: "Free: yes; no key; global egress; RSS, time filter via when:; news vertical, explicit selection only" },
+  { id: "mwmbl", label: "Mwmbl · 小网站索引", badge: "FREE", link: "https://mwmbl.org", price: "免费", noteZh: "免费可用：是；无需 key；开源非营利小网站索引，rps 1.0；**不进自动链**", noteEn: "Free: yes; no key; open-source non-profit small-web index, rps 1.0; not in the auto chain" },
+  // 0.40.0 · 垂直档
+  { id: "sogou-video", label: "搜狗 · 视频", badge: "FREE", link: "https://v.sogou.com", price: "免费", noteZh: "免费可用：是；无需 key；国内直连；原始 HTML 即含视频卡，/vc/np 小写 base32 解出真链；**视频档 · 仅显式点名**", noteEn: "Free: yes; no key; CN direct; raw HTML carries the video cards, /vc/np lowercase base32 decodes to real links; video vertical, explicit selection only" },
+  // 0.40.0 · Phase 3b：wiki/dev 槽
+  { id: "wikipedia", label: "维基百科 · wiki", badge: "FREE", link: "https://zh.wikipedia.org", price: "免费", noteZh: "免费可用：是；无需 key；需代理（直连被境）；list=search API，自定义 UA；**wiki 槽 · 仅显式点名**", noteEn: "Free: yes; no key; needs proxy (direct blocked); list=search API with custom UA; wiki slot, explicit selection only" },
+  { id: "stackoverflow", label: "Stack Overflow · 开发者", badge: "FREE", link: "https://stackoverflow.com", price: "免费", noteZh: "免费可用：是；无需 key；api.stackexchange 直连；配额在 body；与 platform_search 同 URL 去重；**dev 槽 · 仅显式点名**", noteEn: "Free: yes; no key; api.stackexchange direct; quota in body; deduped with platform_search by URL; dev slot, explicit selection only" },
+  { id: "csdn", label: "CSDN · 开发者", badge: "FREE", link: "https://so.csdn.net", price: "免费", noteZh: "免费可用：是；无需 key；国内直连；走 JSON API（页面是 SPA 壳）；剥追踪参；**dev 槽 · 仅显式点名**", noteEn: "Free: yes; no key; CN direct; JSON API (page is an SPA shell); tracking params stripped; dev slot, explicit selection only" },
+  { id: "so_51cto", label: "51CTO · 开发者", badge: "FREE", link: "https://so.51cto.com", price: "免费", noteZh: "仅登记（blocked）：so.51cto.com 反爬壳（_0x + EO_Bot_Ssid），不发请求；**dev 槽 · 仅显式点名**", noteEn: "Registered only (blocked): so.51cto.com anti-bot shell (_0x + EO_Bot_Ssid), no request; dev slot, explicit selection only" },
 ];
 export const ENGINE_IDS = ENGINES.filter((engine) => engine.id !== "auto" && engine.id !== "multi").map((engine) => engine.id);
 export const DEFAULT_FALLBACK_ORDER = ["exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhipu", "bocha", "metaso", "zhihu_global", "zhihu_site", "bing", "anysearch", "ddg", "ddg-lite", "searxng"];

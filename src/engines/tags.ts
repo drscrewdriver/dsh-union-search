@@ -1,31 +1,61 @@
 // 引擎标签矩阵（0.24.0 feature.1 · union-search-browser-free-tags 计划 task_1.1/1.2）
 // 纯数据 + 纯函数：零依赖、无 node 内置 import——host（src/index.ts re-export）与
 // client（src/client/ui.ts 直接 import）共用同一真源，tsdown 分别打进两个产物。
-// 四轴闭集：browser / billing / network / captcha。矩阵依据见每条 evidence 短串
+// 五轴闭集：browser / billing / network / captcha / slot（0.40.0 追加 slot）。矩阵依据见每条 evidence 短串
 // （历史真机实测与 CHANGELOG 结论，findings R1：captcha 档位是人工判定不是自动探测）。
 
+// 0.40.0 · 5th axis：结果槽（slot）——新闻 / 图片 / 百科 / wiki / 视频 / 短视频 / 程序员 这类「垂直档」
+// 与普通 web 引擎分开。设计取舍：slot 是**可选**字段——没写 = web（占绝大多数），这样 60+ 条既有矩阵不用漂移；
+// 真正需要拆的垂直档显式声明。baike（中文站内的词条百科，如 baike.so.com）与 wiki（维基类词条）刻意分列，不混。
+export type Slot = "web" | "news" | "baike" | "wiki" | "image" | "video" | "shorts" | "dev";
 export type BrowserTag = "browser-free" | "no-browser";
 export type BillingTag = "free" | "freemium" | "paid";
 export type NetworkTag = "cn" | "global";
 export type CaptchaTag = "none" | "low" | "mid" | "high";
-export type AxisId = "browser" | "billing" | "network" | "captcha";
+export type AxisId = "browser" | "billing" | "network" | "captcha" | "slot";
 
 export interface EngineTags {
   browser: BrowserTag;
   billing: BillingTag;
   network: NetworkTag;
   captcha: CaptchaTag;
+  /** 结果槽；缺省 = web（见 SLOT_DEFAULT） */
+  slot?: Slot;
   /** 判定依据短串（真机实测/CHANGELOG 条目），防止半年后无人知道档位怎么来的 */
   evidence: string;
 }
 
-/** 4 条轴，顺序即设置页筛选条 UI 顺序（spec §1）。 */
+/** slot 闭集顺序（设置页 chip 顺序）；轴顺序 browser,billing,network,captcha,slot。 */
+export const SLOT_ORDER: Slot[] = ["web", "news", "baike", "wiki", "image", "video", "shorts", "dev"];
+
+/** 各槽的短标签（供 host 侧/日志用；UI 走 client 双语包 tag_slot_*）。 */
+export const SLOT_LABELS: Record<Slot, string> = {
+  web: "web", news: "news", baike: "baike", wiki: "wiki", image: "image", video: "video", shorts: "shorts", dev: "dev",
+};
+
+/** 5 条轴，顺序即设置页筛选条 UI 顺序（spec §1；slot 在 0.40.0 追加，排最后保持既有 4 轴顺序不漂）。 */
 export const TAG_AXES: { id: AxisId; values: string[] }[] = [
   { id: "browser", values: ["browser-free", "no-browser"] },
   { id: "billing", values: ["free", "freemium", "paid"] },
   { id: "network", values: ["cn", "global"] },
   { id: "captcha", values: ["none", "low", "mid", "high"] },
+  { id: "slot", values: SLOT_ORDER },
 ];
+
+/** slot 的缺省值：矩阵里没写 slot 的引擎按 web 算（向量见 tagCounts/filterEnginesByTags）。 */
+export const SLOT_DEFAULT: Slot = "web";
+
+/** 取某条轴上的有效值；slot 走缺省 web，其余轴缺失返回 undefined（交给筛选判否）。 */
+export function axisTagValue(tags: EngineTags | undefined, axis: AxisId): string | undefined {
+  if (!tags) return undefined;
+  if (axis === "slot") return tags.slot ?? SLOT_DEFAULT;
+  return (tags as unknown as Record<string, string>)[axis];
+}
+
+/** 取某引擎的结果槽（缺省 web）；未知 id 返回 SLOT_DEFAULT。 */
+export function slotOf(id: string): Slot {
+  return ENGINE_TAGS[id]?.slot ?? SLOT_DEFAULT;
+}
 
 // 逐条矩阵（task_1.2）。browser=BrowserTag；billing：free=免key 公开可用 /
 // freemium=注册送或送额度 / paid=必须 key 按量；network=egress 语义（与
@@ -61,9 +91,9 @@ export const ENGINE_TAGS: Record<string, EngineTags> = {
   claude: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "服务端 web_search 按次计费" },
   grok: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "XAI_API_KEY token+工具计费" },
   so360: { browser: "no-browser", billing: "free", network: "cn", captcha: "none", evidence: "免 key HTTP 直连实测 10/10" },
-  "so360-baike": { browser: "no-browser", billing: "free", network: "cn", captcha: "none", evidence: "baike.so.com/doc 直链免 key" },
-  "so360-image": { browser: "no-browser", billing: "free", network: "cn", captcha: "none", evidence: "image.so.com JSON 通道免 key" },
-  "so360-news": { browser: "no-browser", billing: "free", network: "cn", captcha: "low", evidence: "news.so.com 免 key，偶发反爬" },
+  "so360-baike": { browser: "no-browser", billing: "free", network: "cn", captcha: "none", slot: "baike", evidence: "baike.so.com/doc 直链免 key" },
+  "so360-image": { browser: "no-browser", billing: "free", network: "cn", captcha: "none", slot: "image", evidence: "image.so.com JSON 通道免 key" },
+  "so360-news": { browser: "no-browser", billing: "free", network: "cn", captcha: "low", slot: "news", evidence: "news.so.com 免 key，偶发反爬" },
   baidu_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "low", evidence: "0.22.0-rc.2 真机 10/11；cookie 复用" },
   so360_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "mid", evidence: "0.22.0-rc.2 冗余通道，仅显式点名" },
   sogou_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "high", evidence: "0.22.0-rc.2 真机 4/4 图片点选验证码，人工过一次 cookie 复用 2-3 次" },
@@ -88,6 +118,22 @@ export const ENGINE_TAGS: Record<string, EngineTags> = {
   wechat: { browser: "no-browser", billing: "free", network: "cn", captcha: "high", evidence: "0.36.0：搜狗微信 SERP 免 key；/link 签名链单次有效，偶发验证码，默认关" },
   toutiao: { browser: "no-browser", billing: "free", network: "cn", captcha: "mid", evidence: "0.37.0：头条搜索免 key；JSON island 正反序双扫，默认关" },
   agy: { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "0.38.0：本地 CLI 免 key；commandOnPath 门控，无 CLI 跳过" },
+  // 0.40.0 · 外源对齐 8 档（free-search-mcp engines-serp）。evidence 区分「本机真机」与「仅移植」。
+  yahoo: { browser: "no-browser", billing: "free", network: "global", captcha: "low", evidence: "0.40.0：外源移植；本机直连 000 未验证，r.search.yahoo.com /RU= 跳转壳需解；外网档" },
+  yahoojp: { browser: "no-browser", billing: "free", network: "global", captcha: "low", evidence: "0.40.0：外源移植；本机直连 000 未验证；div.sw-Card.Algo，时间档 vd=d|w|m1|y" },
+  seznam: { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "0.40.0：本机实测 200/165KB，ftxt-organic 8 条；结果在 script#renderer-state-data 的 JSON 里" },
+  naver: { browser: "no-browser", billing: "free", network: "global", captcha: "low", evidence: "0.40.0：本机实测 200/1.1MB，fds-web-doc-root 14 条；正文含 h-captcha 须走 fetchRaw" },
+  daum: { browser: "no-browser", billing: "free", network: "global", captcha: "low", evidence: "0.40.0：外源移植；本机直连 000 未验证；c-card/c-doc-web 立方卡 + 经典列表兜底" },
+  bilibili: { browser: "no-browser", billing: "free", network: "cn", captcha: "none", slot: "video", evidence: "0.40.0：本机实测 code=0，video 组 20 条；免 cookie（合成 buvid3 非必需），mp4 直链" },
+  googlenews: { browser: "no-browser", billing: "free", network: "global", captcha: "none", slot: "news", evidence: "0.40.0：外源移植；本机 news.google.com 000 未验证；RSS 2.0，时间档走 q 的 when:" },
+  mwmbl: { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "0.40.0：本机实测 200，JSON 数组；开源小网站索引，对端 pool_role=reserve，rps 1.0" },
+  // 0.40.0 · 垂直档（槽模型）
+  "sogou-video": { browser: "no-browser", billing: "free", network: "cn", captcha: "high", slot: "video", evidence: "0.40.0：2026-12-03 本机探针 v.sogou.com/v 直连 20/20 卡，/vc/np 小写 base32 解出真链（bilibili 等）；偶发反爬需 cookie 复用" },
+   // 0.40.0 · Phase 3b：wiki/dev 槽 HTTP 档（证据等级见 spec §6）
+   wikipedia: { browser: "no-browser", billing: "free", network: "global", captcha: "none", slot: "wiki", evidence: "0.40.0 E1：同代理下 zh|en.wikipedia API 200（需自定义 UA，无 UA 429）；list=search + utf8=1，复用 platform.ts" },
+   stackoverflow: { browser: "no-browser", billing: "free", network: "global", captcha: "none", slot: "dev", evidence: "0.40.0 E1：api.stackexchange.com/2.3/search/advanced 直连 200/22KB，配额在 body(quota_remaining)；与 platform_search 同 URL 去重" },
+   csdn: { browser: "no-browser", billing: "free", network: "cn", captcha: "none", slot: "dev", evidence: "0.40.0 E1：so.csdn.net/api/v3/search JSON 直连 200（顺序 30/30）；页面 HTML 是 SPA 壳不可抽；并发 ≤2，502/444 归 transient" },
+   so_51cto: { browser: "no-browser", billing: "free", network: "cn", captcha: "high", slot: "dev", evidence: "0.40.0 E3 blocked：so.51cto.com `_0x` 混淆 + `EO_Bot_Ssid` 反爬壳，仅登记不发请求（spec §6：无 E1 禁写选择器）" },
 };
 /** 取标签；未知 id 返回全 no-browser/unknown 安全壳（不抛，UI 侧直接画）。 */
 export function tagsForEngine(id: string): EngineTags {
@@ -104,7 +150,8 @@ export function filterEnginesByTags<T extends { id: string }>(list: T[], filter:
     if (!tags) return false;
     return axes.every((axis) => {
       const values = filter[axis as AxisId]!;
-      return values.includes((tags as unknown as Record<string, string>)[axis]);
+      const value = axisTagValue(tags, axis as AxisId);
+      return value !== undefined && values.includes(value);
     });
   });
 }
@@ -120,9 +167,26 @@ export function tagCounts(list: { id: string }[]): Record<AxisId, Record<string,
     const tags = ENGINE_TAGS[item.id];
     if (!tags) continue;
     for (const axis of TAG_AXES) {
-      const value = (tags as unknown as Record<string, string>)[axis.id];
-      if (value in out[axis.id]) out[axis.id][value] += 1;
+      const value = axisTagValue(tags, axis.id);
+      if (value !== undefined && value in out[axis.id]) out[axis.id][value] += 1;
     }
+  }
+  return out;
+}
+
+/** 按结果槽筛选（轴内 OR）；slots 空/缺 = 原样返回。缺省 slot 按 web 算。 */
+export function filterEnginesBySlot<T extends { id: string }>(list: T[], slots: Slot[]): T[] {
+  if (!slots || !slots.length) return [...list];
+  return list.filter((item) => slots.includes(slotOf(item.id)));
+}
+
+/** 按结果槽统计各槽数量（含缺省 web；未登记 id 不计）。 */
+export function slotCounts(list: { id: string }[]): Record<Slot, number> {
+  const out = {} as Record<Slot, number>;
+  for (const s of SLOT_ORDER) out[s] = 0;
+  for (const item of list || []) {
+    if (!ENGINE_TAGS[item.id]) continue;
+    out[slotOf(item.id)] += 1;
   }
   return out;
 }
