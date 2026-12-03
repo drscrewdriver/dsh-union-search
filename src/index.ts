@@ -60,7 +60,7 @@ import { REL_TO_ONE, searchZhipu, searchBocha, searchMetaso } from "./engines/ke
 import { doubaoTimeRange, DOUBAO_ERROR_HINTS, searchDoubao } from "./engines/keyed/doubao";
 import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS } from "./engines/common";
 // 段 4（0.24.0）：浏览器 SERP 桥 —— 真浏览器访问搜索引擎并把 DOM 抽成结构体。
-import { browserSearch as browserSearchEngine, listSerpEngines, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, isBrowserProvider, searchBrowserProvider } from "./engines/browser/serp";
+import { browserSearch as browserSearchEngine, listSerpEngines, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, isBrowserProvider, searchBrowserProvider, setBrowserSearchLang } from "./engines/browser/serp";
 import { OUR_LEGACY_PROVIDER_IDS, classifyPin, computeTakeoverState, rollbackPinnedFields } from "./provider-takeover";
 import { PLUGIN_VERSION, NPM_REGISTRY_URL, PLUGIN_NPM_URL, PLUGIN_REPO_URL, fetchLatestVersion, verifyInstalledVersion, compareVersions, detectInstallMode } from "./provider-update";
 import { ADVANCE_FETCH_TIMEOUT_MS, ADVANCE_FETCH_MAX_CHARS_DEFAULT, ADVANCE_FETCH_MAX_CHARS_LIMIT, buildHostTwinTurndown, hostTwinTurndown, repairBrokenLinks, TRACKING_PARAM_PATTERN, absolutizeRelativeLinks, postprocessMarkdown, normalizeHeadings, smartTruncate, htmlToMarkdownGfm, parseFieldSpecs, extractBySelector, isPrivateIpCase, isPrivateHost, assertFetchTargetAllowed, CHALLENGE_PAGE_PATTERN, parseCookieMap, matchCookieEntry, advanceFetch } from "./advance";
@@ -1514,6 +1514,8 @@ function apply(ctx, config) {
             // 段 4 · rc.2：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器。
             // 服务不在位时抛错（browser-unavailable），让 classifyFailure/回退链正常接手；
             // 不要在这里静默返回空数组。
+            // 0.39.0-rc.3：yandex 的 lang= 取自本次 cfg（空 = 按 env 推断）。
+            setBrowserSearchLang(cfg?.browserSearchLang);
             result = await searchBrowserProvider(
               BROWSER_PROVIDER_IDS[engine],
               getBrowserFetch(),
@@ -2309,6 +2311,7 @@ function apply(ctx, config) {
         case "mojeek_browser":
         case "ecosia_browser":
         case "brave_browser":
+          setBrowserSearchLang(cfg?.browserSearchLang);
           return await searchBrowserProvider(BROWSER_PROVIDER_IDS[engine], getBrowserFetch(), q, n, undefined, resolveBrowserEgress(cfg, engine));
         case "exa": {
           const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
@@ -3343,7 +3346,7 @@ export {
 } from "./engines/browser/row-extract";
 
 // 段 4（0.24.0）：浏览器 SERP 桥 —— 借 dsh-browser-cdp 登录态访问搜索引擎并结构化。
-export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, isBrowserProvider, searchBrowserProvider } from "./engines/browser/serp";
+export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, isBrowserProvider, searchBrowserProvider, yandexLang } from "./engines/browser/serp";
 // 0.23.0-rc.10：审计用例要跨表比对，这张表必须可见（FREE_ENGINES 早已在下面的本地导出块里）。
 export { BROWSER_TIER_ENGINES } from "./engines/route";
 // 0.24.0 feature.1：引擎标签矩阵（纯数据模块 re-export，client 半直接 import 同源）

@@ -213,7 +213,8 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
     id: "yandex",
     label: "Yandex",
     buildUrl: (q, page) =>
-      `https://yandex.com/search/?text=${encodeURIComponent(q)}${page > 1 ? `&p=${page - 1}` : ""}`,
+      `https://yandex.com/search/?text=${encodeURIComponent(q)}&lang=${encodeURIComponent(yandexLang())}` +
+      `${page > 1 ? `&p=${page - 1}` : ""}`,
     spec: {
       row: ".serp-item",
       url: { from: "child", sel: "a.OrganicTitle-Link, a.organic__url, a", attr: "href" },
@@ -333,6 +334,44 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
   },
 };
 
+/** 搜索语言（yandex 的 `lang=`）。由 `cfg.browserSearchLang` 写入，env 优先于它。 */
+let searchLangOverride = "";
+
+/**
+ * 写入搜索语言（`cfg.browserSearchLang` 的落点）。
+ *
+ * 为什么用模块级变量而不是给 `buildUrl` 加参数：`SerpEngine.buildUrl` 的签名被
+ * 五家引擎共用，为一个 yandex-only 的字段改公共签名，等于让另外四家都背上一个
+ * 用不到的参数。这里是一次「配置 → 纯函数」的单向注入，没有第二份真相。
+ */
+export function setBrowserSearchLang(value: unknown): void {
+  searchLangOverride = String(value ?? "").trim();
+}
+
+/**
+ * 解析 yandex 的 `lang=`（0.39.0-rc.3 / task_C.1）。
+ *
+ * 为什么必须加：yandex 的 URL 此前**零语言参数**，同一句中文查询在默认出口下
+ * 返回的是俄文为主的 SERP（结果里混大量 .ru 站点）。`lang` 直接影响界面语言与
+ * 召回语言，比 `lr`（地区）更贴近「用户说的是中文」这个事实。
+ *
+ * 优先级（按「谁更接近用户此刻的语言」排）：
+ *   1. `DSH_LANG` / `DSH_LOCALE` —— 宿主注入的当前界面/对话语言，最贴近此刻
+ *   2. `cfg.browserSearchLang` —— 用户显式钉死（经 `setBrowserSearchLang` 注入）
+ *   3. `"en"` —— 兜底。不给 `"ru"`：yandex 的默认语言是俄文，兜底成 en 才是「不变差」。
+ *
+ * 归一化只取前 2–3 个字母并小写：yandex 的 `lang` 认两字母码（`zh-CN` → `zh`），
+ * 传 `zh-CN` 过去它不认，会静默退回默认。
+ */
+export function yandexLang(
+  env: Record<string, string | undefined> = typeof process === "undefined" ? {} : process.env,
+  override: string = searchLangOverride,
+): string {
+  const raw = String(env.DSH_LANG || env.DSH_LOCALE || override || "en").trim().toLowerCase();
+  const m = raw.match(/^[a-z]{2,3}/);
+  return m ? m[0] : "en";
+}
+
 /**
  * Google 的验证码/同意书判据（0.24.10 / task_B.3）。
  *
@@ -346,6 +385,28 @@ function detectGoogleWall(finalUrl: string, html: string): string {
   if (/\/sorry\//i.test(landed)) return "google-recaptcha";
   if (/consent\.google\.com/i.test(landed)) return "google-consent";
   if (/id="captcha-form"|g-recaptcha|unusual traffic/i.test(html)) return "google-recaptcha";
+  return "";
+}
+
+/**
+ * 百度安全验证判据（0.39.0-rc.2 / task_B.1）。
+ *
+ * 为什么不能只靠 humanCheck：百度是**导航到 `ds_svcp.html` 之后**才渲染滑块 UI，
+ * 而 transport 的探针在 t≈0ms 就跑——那时 DOM 里还没有任何验证特征，`detected:false`
+ * 是必然结果（实测；这也是本计划「缺口 B」的根因）。但 `finalUrl` 那一刻已经变了，
+ * 所以落点判定不依赖 DOM，能补上探针的假阴性。
+ *
+ * 三类落点（2026-12-04 实测遇到的）：
+ *   · `/ds_svcp.html`：百度滑块验证页本体
+ *   · `bioc-static.cdn.bcebos.com`：验证页的静态宿主（run3 落点）
+ *   · `wappass.baidu.com` / `verify.baidu.com`：通行证侧验证（图片点选/短信）
+ * 文本兜底留给「落点没变但页面已经换成验证 UI」的情况。
+ */
+function detectBaiduVerifyWall(finalUrl: string, html: string): string {
+  const landed = String(finalUrl ?? "");
+  if (/ds_svcp\.html|bioc-static\.cdn\.bcebos\.com/i.test(landed)) return "baidu-verify";
+  if (/wappass\.baidu\.com|verify\.baidu\.com/i.test(landed)) return "baidu-verify";
+  if (/百度安全验证|拖动滑块匹配曲线|校验失败，请再试一次/.test(html)) return "baidu-verify";
   return "";
 }
 
@@ -610,10 +671,17 @@ export async function browserSearch(
   // 退回 detectDomesticBotWall 关键词匹配。
   const hc = rendered.humanCheck;
   const landed = String(finalUrl ?? "");
+  // 全部 fallback 判据（0.39.0-rc.2 / task_B.2）。
+  // 为什么要抽成函数：旧代码在 `hc.detected === false` 时**只**给 google 跑 fallback，
+  // 其余引擎一律采信「没检测到」，于是百度滑块页（探针在 t≈0ms 跑，DOM 还没渲染）
+  // 落进 empty-serp，被报成「选择器 0 命中」——缺口 B 的假阴性就是这么来的。
+  // detected === true 时仍直接采信 `hc.kind`，优先级不变（页面内判定最准）。
+  const detectAll = () =>
+    detectGoogleWall(finalUrl, html) || detectBaiduVerifyWall(finalUrl, html) || detectDomesticBotWall(finalUrl, html);
   const wall = hc && typeof hc.detected === "boolean"
-    ? (hc.detected ? (hc.kind ?? "generic") : (engineId === "google" ? detectGoogleWall(finalUrl, html) : ""))
-    // humanCheck 缺席（老 transport）时也要能认出 Google 的两种拦截形态，不只是国内关键词。
-    : (engineId === "google" ? detectGoogleWall(finalUrl, html) : "") || detectDomesticBotWall(finalUrl, html);
+    ? (hc.detected ? (hc.kind ?? "generic") : detectAll())
+    // humanCheck 缺席（老 transport）时同样跑全部 fallback。
+    : detectAll();
   if (wall) {
     return {
       ok: false,

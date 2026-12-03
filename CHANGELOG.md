@@ -1,3 +1,44 @@
+## 0.39.0-rc.2 (2026-12-04)
+**humanCheck 假阴性兜底 + yandex 语言参数（缺口 B、C）。**
+
+> ⚠ 阶梯合并说明：计划里 B 是 rc.2、C 是 rc.3。两者落在同一片代码（`serp.ts` 的
+> 判定段与 yandex 的 `buildUrl`）和同一个测试文件里，机械拆成两个提交会让其中一个
+> 提交自身跑不过测试，**二分价值为零**。所以合并为 rc.2，后续 rc 顺延（rc.3 = D、
+> rc.4 = G、rc.5 = H，收口仍是 0.39.0）。这是对计划的显式偏离，不是漏做。
+
+### B. humanCheck 假阴性兜底
+
+**根因（不是猜测，是时序）**：百度是**导航到 `ds_svcp.html` 之后**才渲染滑块 UI，而
+transport 的探针在 t≈0ms 就跑——那一刻 DOM 里没有任何验证特征，`detected:false` 是
+必然结果。旧代码在 `detected === false` 时**只给 google** 跑 fallback，于是百度滑块页
+一路落进 `empty-serp`，被报成「选择器 0 命中」，排查方向直接跑偏。
+
+- 新增 `detectBaiduVerifyWall(finalUrl, html)`，紧邻 `detectGoogleWall`：
+  认落点 `ds_svcp.html` / `bioc-static.cdn.bcebos.com` / `wappass.baidu.com` /
+  `verify.baidu.com`，文本兜底「百度安全验证」「拖动滑块匹配曲线」「校验失败，请再试一次」。
+  落点判定不依赖 DOM，所以能补上探针的假阴性。
+- `wall` 判定抽成 `detectAll()`（google → baidu → 国内关键词）：
+  `detected === true` 时仍直接采信 `hc.kind`（页面内判定最准，优先级不变），
+  `detected === false` 与「humanCheck 缺席」都跑全部 fallback。
+- 单测 5 条：滑块页命中、正常 SERP 不误伤、裸 URL 不命中（仍是 empty-serp）、
+  google `/sorry/` 在 `detected:false` 下仍被识别、`detected:true` 时采信探针不跑 fallback。
+
+### C. yandex 语言
+
+- 新增 `yandexLang(env, override)`：优先级 `DSH_LANG` → `DSH_LOCALE` → `cfg.browserSearchLang`
+  → 兜底 `"en"`。兜底不选 `"ru"`：yandex 默认就是俄文，兜成 ru 等于没改。
+- 归一化只取前 2–3 个字母并小写（`zh-CN` → `zh`）：yandex 的 `lang` 认两字母码，
+  传 `zh-CN` 它不认、会静默退回默认。
+- yandex 的 `buildUrl` 拼 `lang=`，原有 `&p=` 分页逻辑保持不变。
+- 新配置 `browserSearchLang`（`z.string().default("").volatile()`，空 = 按 env 推断），
+  在两条 dispatch 路径（主搜索 + 设置页「测试引擎」）注入 `setBrowserSearchLang`。
+- ⚠ 导出面：`yandexLang` 进 `lib/index.js` 具名导出（纯函数，要能单测），
+  已同步 `test/fixtures/exports-baseline.txt`；按导出面门禁的约定这是「新增导出须说明」，
+  此处即说明。
+- 单测 3 条：优先级四档、归一化三种写法、URL 带 `lang=zh` 且第二页 `&p=1` 未被挤掉。
+
+门禁：`tsc` 双 tsconfig 无输出；`npm test` 全部通过（浏览器档/导出面/版本同源三套件均已复跑）。
+
 ## 0.39.0-rc.1 (2026-12-04)
 **`empty-serp` 报错带上落点（缺口 A，真 bug）。** 抽取 0 命中最常见的原因是页面被重定向
 （地区页 / 免责页 / 验证页 / 首页），但旧文案只说「the browser landed on a non-result page」，

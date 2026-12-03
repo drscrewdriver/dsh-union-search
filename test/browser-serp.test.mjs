@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES } from "../lib/index.js";
+import { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, yandexLang } from "../lib/index.js";
 
 // ── 真机 fixture：百度 SERP（20 容器里取 6 个代表各 tpl）─────────────────
 const BAIDU_HTML = `<html><body>
@@ -199,6 +199,96 @@ test("browserSearch: empty-serp 在落点与请求相同时不加落点后缀（
   // 注意：基础文案里本来就有 "the browser landed on a non-result page" 这句，
   // 所以判「有没有落点后缀」必须匹配 `(landed on ` —— 前缀括号是这个后缀的锚。
   assert.ok(!/\(landed on /.test(res.message), "落点等于请求地址时不该加后缀: " + res.message);
+});
+
+// ── 0.39.0-rc.2（task_B.1/B.2）：humanCheck 假阴性的兜底 ────────────────────
+// 根因：百度是**导航到 ds_svcp.html 之后**才渲染滑块 UI，transport 探针在 t≈0ms
+// 跑，那时 DOM 里没有验证特征 → detected:false 是必然的。旧代码在 detected:false
+// 时只给 google 跑 fallback，于是百度滑块页落进 empty-serp 被报成「选择器 0 命中」。
+const BAIDU_VERIFY_HTML = `<html><head><title>百度安全验证</title></head>
+<body><div class="svcp"><p>拖动滑块匹配曲线</p></div></body></html>`;
+
+test("百度：detected:false + 落点 ds_svcp.html 仍判 bot-wall（探针假阴性被兜底）", async () => {
+  const svc = stubSvc(BAIDU_VERIFY_HTML, {
+    finalUrl: "https://bioc-static.cdn.bcebos.com/pages/ds_svcp.html?ak=1",
+    humanCheck: { detected: false, kind: null },
+  });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "bot-wall", "必须是 bot-wall，不能是 empty-serp: " + JSON.stringify(res).slice(0, 200));
+  assert.match(res.message, /baidu-verify/);
+  assert.match(res.message, /\(landed on /, "落点要说出来: " + res.message);
+});
+
+test("百度：正常 SERP 在 detected:false 下不误判成 bot-wall", async () => {
+  const svc = stubSvc(BAIDU_HTML, { humanCheck: { detected: false, kind: null } });
+  const res = await browserSearch(svc, { engine: "baidu", query: "DeepSeek Harness" });
+  assert.equal(res.ok, true, "正常 SERP 不能被兜底判据误伤: " + JSON.stringify(res).slice(0, 200));
+});
+
+test("百度：落点是普通搜索 URL 且无验证文案时不命中兜底", async () => {
+  // 「裸 URL 不命中」：既没有 ds_svcp/wappass 落点，html 里也没有验证文案。
+  const svc = stubSvc("<html><body><p>nothing here</p></body></html>", {
+    finalUrl: "https://www.baidu.com/s?wd=deepseek",
+    humanCheck: { detected: false, kind: null },
+  });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.code, "empty-serp", "应当是 empty-serp（选择器没命中），不是 bot-wall");
+});
+
+test("google：detected:false 时 /sorry/ 落点仍被识别（优先级未变，只是兜底面更全）", async () => {
+  const svc = stubSvc("<html><body><p>sorry</p></body></html>", {
+    finalUrl: "https://www.google.com/sorry/index?continue=x",
+    humanCheck: { detected: false, kind: null },
+  });
+  const res = await browserSearch(svc, { engine: "google", query: "deepseek" });
+  assert.equal(res.code, "bot-wall");
+  assert.match(res.message, /google-recaptcha/);
+});
+
+test("detected:true 时直接采信 kind，不跑 fallback（优先级不变）", async () => {
+  // 落点与文案都不是验证页，只有探针说 detected:true + kind —— 结论必须来自探针。
+  const svc = stubSvc(BAIDU_HTML, { humanCheck: { detected: true, kind: "captcha" } });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.code, "bot-wall");
+  assert.match(res.message, /captcha/);
+});
+
+// ── 0.39.0-rc.3（task_C.1/C.2）：yandex 的语言参数 ─────────────────────────
+// 此前 yandex 的 URL **零语言参数**：同一句中文查询在默认出口下返回俄文为主的 SERP。
+// lang 直接影响界面语言与召回语言（比 lr 更贴近「用户说的是中文」这个事实）。
+test("yandexLang：优先级 DSH_LANG > DSH_LOCALE > cfg 覆盖 > 兜底 en", () => {
+  assert.equal(yandexLang({ DSH_LANG: "zh-CN", DSH_LOCALE: "ja" }, "de"), "zh", "DSH_LANG 最高");
+  assert.equal(yandexLang({ DSH_LOCALE: "ja-JP" }, "de"), "ja", "没有 DSH_LANG 时用 DSH_LOCALE");
+  assert.equal(yandexLang({}, "de-DE"), "de", "env 都没有时用 cfg 覆盖");
+  assert.equal(yandexLang({}, ""), "en", "全空兜底 en（不是 ru：yandex 默认就是俄文，兜成 ru 等于没改）");
+});
+
+test("yandexLang：归一化只保留主语言段（zh-CN → zh）", () => {
+  // yandex 的 lang 认两字母码，传 zh-CN 它不认、会静默退回默认。
+  assert.equal(yandexLang({ DSH_LANG: "zh-CN" }), "zh");
+  assert.equal(yandexLang({ DSH_LANG: "ZH_hans" }), "zh", "大小写与下划线都要归一");
+  assert.equal(yandexLang({ DSH_LANG: "pt-BR" }), "pt");
+});
+
+test("yandex：搜索 URL 带 lang=，且分页 &p= 未被破坏", async () => {
+  const prev = { L: process.env.DSH_LANG, C: process.env.DSH_LOCALE };
+  process.env.DSH_LANG = "zh-CN";
+  delete process.env.DSH_LOCALE;
+  try {
+    const svc = stubSvc("<html><body></body></html>");
+    await browserSearch(svc, { engine: "yandex", query: "深度求索", page: 1 });
+    assert.match(svc.calls[0].url, /[?&]lang=zh(&|$)/, "第一页必须带 lang=zh: " + svc.calls[0].url);
+    assert.ok(!/[?&]p=/.test(svc.calls[0].url), "第一页不该有 &p=");
+
+    const svc2 = stubSvc("<html><body></body></html>");
+    await browserSearch(svc2, { engine: "yandex", query: "深度求索", page: 2 });
+    assert.match(svc2.calls[0].url, /[?&]lang=zh(&|$)/, "第二页同样带 lang");
+    assert.match(svc2.calls[0].url, /[?&]p=1(&|$)/, "分页 &p=1 不能被语言参数挤掉: " + svc2.calls[0].url);
+  } finally {
+    if (prev.L === undefined) delete process.env.DSH_LANG; else process.env.DSH_LANG = prev.L;
+    if (prev.C === undefined) delete process.env.DSH_LOCALE; else process.env.DSH_LOCALE = prev.C;
+  }
 });
 
 // ── 服务不在位 → browser-unavailable（不是崩）──────────────────────────

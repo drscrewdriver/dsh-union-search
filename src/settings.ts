@@ -70,6 +70,8 @@ export const Config = z.object({
   // 只接受 `host:port` / `http://host:port`；含 `@`（带认证）不支持（密码会明文落配置）。
   // 空 = 直连。
   browserProxy: z.string().default("").volatile(),
+  // 0.39.0-rc.3：搜索语言（yandex 的 lang=）。空 = 按 DSH_LANG/DSH_LOCALE → "en" 推断。
+  browserSearchLang: z.string().default("").volatile(),
   // 浏览器档逐引擎出口表 `Record<engineId, "direct"|"proxy">`，缺省全 direct。
   // 国内浏览器档（baidu_browser / so360_browser / sogou_browser）受硬闸保护，
   // 即使在这里显式写 proxy 也不生效（见 engines/common.ts resolveBrowserEgress）。
