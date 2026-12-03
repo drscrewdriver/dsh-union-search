@@ -1,3 +1,17 @@
+## 0.39.0-rc.1 (2026-12-04)
+**`empty-serp` 报错带上落点（缺口 A，真 bug）。** 抽取 0 命中最常见的原因是页面被重定向
+（地区页 / 免责页 / 验证页 / 首页），但旧文案只说「the browser landed on a non-result page」，
+一个字都不给实际落点——排查于是照着「选择器改版了」一路空转。
+
+- `serp.ts` 的 `empty-serp` 分支拼上 `(landed on <finalUrl>)`，复用同函数内 `bot-wall` 分支
+  已算好的 `landed` 变量（`finalUrl ?? url`），零额外请求。
+- 只在 `landed !== "" && landed !== url` 时拼接：落点等于请求地址时不加后缀，
+  否则每条空结果都拖一串「落点=自己」的噪音。
+- 单测两条（落点不同 → 含落点；落点相同 → 不含）。第二条的断言用 `\(landed on ` 而不是
+  `landed on`——基础文案里本来就有 "the browser landed on a non-result page"，松正则会把
+  基础文案误判成后缀（第一版就踩了，跑出来红）。
+- 门禁：`tsc` 双 tsconfig 无输出；`npm test` 534/534（基线 532 + 新 2 条）。
+
 ## 0.39.0-rc.0 (2026-12-04)
 **在途改动收口：`google_hk_browser` + `warmup` 预热机制。** 这两件事 2026-12-04 已实装并用真机验过，
 但一直躺在工作区未提交（13 文件 / 6594 行 diff），版本停在 0.38.0。先收口再开新 phase，

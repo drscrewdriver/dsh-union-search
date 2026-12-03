@@ -179,6 +179,28 @@ test("browserSearch: 选择器 0 命中返回 empty-serp 并带 finalUrl", async
   assert.ok(res.value.finalUrl);
 });
 
+// ── 0.39.0-rc.1（task_A.2）：empty-serp 必须说出「落到哪了」────────────────
+// 为什么这条重要：抽取 0 命中最常见的原因不是选择器改版，而是页面被重定向
+// （地区页 / 免责页 / 首页）。旧文案只字不提落点，排查会照着「选择器变了」一路空转。
+test("browserSearch: empty-serp 在落点与请求不同时带上 (landed on <url>)", async () => {
+  const landed = "https://www.google.com/webhp?hl=zh-CN";
+  const svc = stubSvc("<html><body><p>nothing here</p></body></html>", { finalUrl: landed });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.code, "empty-serp");
+  assert.match(res.message, /\(landed on /, "缺落点后缀：排查会被引向「选择器改版」: " + res.message);
+  assert.ok(res.message.includes(landed), "落点必须是实际落点 URL: " + res.message);
+});
+
+test("browserSearch: empty-serp 在落点与请求相同时不加落点后缀（不产生噪音）", async () => {
+  // stubSvc 默认 finalUrl = 请求 URL，也就是「没被重定向、就是选择器没命中」这一支。
+  const svc = stubSvc("<html><body><p>nothing here</p></body></html>");
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.code, "empty-serp");
+  // 注意：基础文案里本来就有 "the browser landed on a non-result page" 这句，
+  // 所以判「有没有落点后缀」必须匹配 `(landed on ` —— 前缀括号是这个后缀的锚。
+  assert.ok(!/\(landed on /.test(res.message), "落点等于请求地址时不该加后缀: " + res.message);
+});
+
 // ── 服务不在位 → browser-unavailable（不是崩）──────────────────────────
 test("browserSearch: 无 browser-fetch 服务时给 browser-unavailable", async () => {
   for (const svc of [null, undefined, {}]) {

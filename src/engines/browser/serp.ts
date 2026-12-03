@@ -687,6 +687,11 @@ export async function browserSearch(
       message:
         `no result containers matched (engine "${engineId}", selector "${engine.spec.row}") - ` +
         `the SERP layout may have changed, or the browser landed on a non-result page` +
+        // 0.39.0-rc.1（task_A.1）：把落点说出来。这条和上面 bot-wall 的落点后缀是同一个道理——
+        // 抽取 0 命中**最常见**的原因不是改版，而是页面被重定向到了验证页/首页/地区页，
+        // 而 empty-serp 的旧文案只让人去怀疑选择器，排查方向被引偏。
+        // 落点与请求 URL 相同时不加后缀（否则每条空结果都拖一串「落点=自己」的噪音）。
+        (landed !== "" && landed !== url ? ` (landed on ${landed})` : "") +
         `${engine.emptyHint ? ` (hint: ${engine.emptyHint})` : ""}`,
       value: {
         engine: engineId,
