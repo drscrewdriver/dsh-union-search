@@ -35,6 +35,20 @@ import { searchPerplexity } from "./engines/keyed/perplexity";
 import { searchDeepSeekOfficial } from "./engines/keyed/deepseek-official";
 import { SERPBASE_LOCALE, searchSerpbase } from "./engines/keyed/serpbase";
 import { searchSerply } from "./engines/keyed/serply";
+import { searchDegoog, resolveDegoogInstances } from "./engines/free/degoog";
+import { searchBraveApi } from "./engines/keyed/brave-api";
+import { searchSerper } from "./engines/keyed/serper";
+import { searchOutcrawl } from "./engines/keyed/outcrawl";
+import { searchGoogleCse } from "./engines/keyed/google-cse";
+import { searchYandexApi } from "./engines/keyed/yandex-api";
+import { searchYuanbao } from "./engines/keyed/yuanbao";
+import { searchSpecstream } from "./engines/keyed/specstream";
+import { searchTapline } from "./engines/keyed/tapline";
+import { searchTinyfish } from "./engines/keyed/tinyfish";
+import { searchJina } from "./engines/keyed/jina";
+import { searchWechat } from "./engines/free/wechat";
+import { searchToutiao } from "./engines/free/toutiao";
+import { searchAgy, commandOnPath } from "./engines/free/agy";
 import { searchYoucom } from "./engines/keyed/youcom";
 import { searchBaidu } from "./engines/keyed/baidu";
 import { searchSo360, searchSo360Baike, searchSo360Image, searchSo360News, extractSo360Web, extractSo360Image, extractSo360News } from "./engines/free/so360";
@@ -1381,6 +1395,121 @@ function apply(ctx, config) {
             result = await searchSo360Image(request.query, request.maxResults, cfg, effSignal);
           } else if (engine === "so360-news") {
             result = await searchSo360News(request.query, request.maxResults, cfg, effSignal);
+          } else if (engine === "degoog") {
+            // degoog：无实例配置 = 不可用（跳过、不失败、不进冷却）
+            const instances = resolveDegoogInstances(cfg);
+            if (instances.length === 0) {
+              lastError = new Error("Degoog requires at least one instance (degoogInstances)");
+              if (engine === preferred) preferredFailure = "degoogInstances is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no instance), trying next engine`);
+              continue;
+            }
+            result = await searchDegoog(request.query, request.maxResults, { ...cfg, degoogInstances: instances, timeRange }, effSignal);
+          } else if (engine === "brave_api") {
+            const key = await resolveApiKey("BRAVE_API_KEY", "braveApiKey");
+            if (!key) {
+              lastError = new Error("brave_api requires BRAVE_API_KEY");
+              if (engine === preferred) preferredFailure = "BRAVE_API_KEY is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
+              continue;
+            }
+            result = await searchBraveApi(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "serper") {
+            const key = await resolveApiKey("SERPER_API_KEY", "serperApiKey");
+            if (!key) {
+              lastError = new Error("serper requires SERPER_API_KEY");
+              if (engine === preferred) preferredFailure = "SERPER_API_KEY is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
+              continue;
+            }
+            result = await searchSerper(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "outcrawl") {
+            const key = await resolveApiKey("OUTCRAWL_API_KEY", "outcrawlApiKey");
+            if (!key) {
+              lastError = new Error("outcrawl requires OUTCRAWL_API_KEY");
+              if (engine === preferred) preferredFailure = "OUTCRAWL_API_KEY is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
+              continue;
+            }
+            result = await searchOutcrawl(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "google") {
+            const key = await resolveApiKey("GOOGLE_CSE_API_KEY", "googleCseApiKey");
+            const extra = await resolveApiKey("GOOGLE_CSE_ID", "googleCseId");
+            if (!key || !extra) {
+              lastError = new Error("google requires GOOGLE_CSE_API_KEY + googleCseId");
+              if (engine === preferred) preferredFailure = "GOOGLE_CSE_API_KEY/GOOGLE_CSE_ID is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (missing googleCseId), trying next engine`);
+              continue;
+            }
+            result = await searchGoogleCse(request.query, request.maxResults, key, { ...cfg, googleCseId: extra, timeRange }, effSignal);
+          } else if (engine === "yandex_api") {
+            const key = await resolveApiKey("YANDEX_API_KEY", "yandexApiKey");
+            const extra = await resolveApiKey("YANDEX_FOLDER_ID", "yandexFolderId");
+            if (!key || !extra) {
+              lastError = new Error("yandex_api requires YANDEX_API_KEY + yandexFolderId");
+              if (engine === preferred) preferredFailure = "YANDEX_API_KEY/YANDEX_FOLDER_ID is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (missing yandexFolderId), trying next engine`);
+              continue;
+            }
+            result = await searchYandexApi(request.query, request.maxResults, key, { ...cfg, yandexFolderId: extra, timeRange }, effSignal);
+          } else if (engine === "yuanbao") {
+            const key = await resolveApiKey("YUANBAO_API_KEY", "yuanbaoApiKey");
+            if (!key) {
+              lastError = new Error("yuanbao requires YUANBAO_API_KEY");
+              if (engine === preferred) preferredFailure = "YUANBAO_API_KEY is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
+              continue;
+            }
+            result = await searchYuanbao(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "specstream") {
+            const key = await resolveApiKey("SPECSTREAM_API_KEY", "specstreamApiKey");
+            if (!key) {
+              lastError = new Error("specstream requires SPECSTREAM_API_KEY");
+              if (engine === preferred) preferredFailure = "SPECSTREAM_API_KEY is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
+              continue;
+            }
+            result = await searchSpecstream(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "tapline") {
+            const key = await resolveApiKey("TAPLINE_API_KEY", "taplineApiKey");
+            if (!key) {
+              lastError = new Error("tapline requires TAPLINE_API_KEY");
+              if (engine === preferred) preferredFailure = "TAPLINE_API_KEY is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
+              continue;
+            }
+            result = await searchTapline(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "tinyfish") {
+            const key = await resolveApiKey("TINYFISH_API_KEY", "tinyfishApiKey");
+            if (!key) {
+              lastError = new Error("tinyfish requires TINYFISH_API_KEY");
+              if (engine === preferred) preferredFailure = "TINYFISH_API_KEY is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
+              continue;
+            }
+            result = await searchTinyfish(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "jina") {
+            const key = await resolveApiKey("JINA_API_KEY", "jinaApiKey");
+            if (!key) {
+              lastError = new Error("jina requires JINA_API_KEY");
+              if (engine === preferred) preferredFailure = "JINA_API_KEY is not configured";
+              logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
+              continue;
+            }
+            result = await searchJina(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "wechat") {
+            result = await searchWechat(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "toutiao") {
+            result = await searchToutiao(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+          } else if (engine === "agy") {
+            // agy：无 CLI = 跳过（不失败、不进冷却）
+            if (!commandOnPath(cfg.agyBin || "agy")) {
+              lastError = new Error("agy CLI is not installed (set AGY_BIN or install it)");
+              if (engine === preferred) preferredFailure = "agy CLI is not installed";
+              logger.warn(`union-search: engine "${engine}" skipped (no CLI), trying next engine`);
+              continue;
+            }
+            result = await searchAgy(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
           } else if (isBrowserProvider(engine)) {
             // 段 4 · rc.2：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器。
             // 服务不在位时抛错（browser-unavailable），让 classifyFailure/回退链正常接手；
@@ -2227,6 +2356,72 @@ function apply(ctx, config) {
           const key = await resolveApiKey("SERPLY_API_KEY", "serplyApiKey");
           if (!key) return { ok: false, error: "SERPLY_API_KEY not configured" };
           return await searchSerply(q, n, key, cfg);
+        }
+        case "degoog": {
+          if (resolveDegoogInstances(cfg).length === 0) return { ok: false, error: "degoogInstances not configured" };
+          return await searchDegoog(q, n, { ...cfg, timeRange: tr });
+        }
+        case "brave_api": {
+          const key = await resolveApiKey("BRAVE_API_KEY", "braveApiKey");
+          if (!key) return { ok: false, error: "BRAVE_API_KEY not configured" };
+          return await searchBraveApi(q, n, key, { ...cfg, timeRange: tr });
+        }
+        case "serper": {
+          const key = await resolveApiKey("SERPER_API_KEY", "serperApiKey");
+          if (!key) return { ok: false, error: "SERPER_API_KEY not configured" };
+          return await searchSerper(q, n, key, { ...cfg, timeRange: tr });
+        }
+        case "outcrawl": {
+          const key = await resolveApiKey("OUTCRAWL_API_KEY", "outcrawlApiKey");
+          if (!key) return { ok: false, error: "OUTCRAWL_API_KEY not configured" };
+          return await searchOutcrawl(q, n, key, { ...cfg, timeRange: tr });
+        }
+        case "google": {
+          const key = await resolveApiKey("GOOGLE_CSE_API_KEY", "googleCseApiKey");
+          const extra = await resolveApiKey("GOOGLE_CSE_ID", "googleCseId");
+          if (!key || !extra) return { ok: false, error: "GOOGLE_CSE_API_KEY / googleCseId not configured" };
+          return await searchGoogleCse(q, n, key, { ...cfg, googleCseId: extra, timeRange: tr });
+        }
+        case "yandex_api": {
+          const key = await resolveApiKey("YANDEX_API_KEY", "yandexApiKey");
+          const extra = await resolveApiKey("YANDEX_FOLDER_ID", "yandexFolderId");
+          if (!key || !extra) return { ok: false, error: "YANDEX_API_KEY / yandexFolderId not configured" };
+          return await searchYandexApi(q, n, key, { ...cfg, yandexFolderId: extra, timeRange: tr });
+        }
+        case "yuanbao": {
+          const key = await resolveApiKey("YUANBAO_API_KEY", "yuanbaoApiKey");
+          if (!key) return { ok: false, error: "YUANBAO_API_KEY not configured" };
+          return await searchYuanbao(q, n, key, { ...cfg, timeRange: tr });
+        }
+        case "specstream": {
+          const key = await resolveApiKey("SPECSTREAM_API_KEY", "specstreamApiKey");
+          if (!key) return { ok: false, error: "SPECSTREAM_API_KEY not configured" };
+          return await searchSpecstream(q, n, key, { ...cfg, timeRange: tr });
+        }
+        case "tapline": {
+          const key = await resolveApiKey("TAPLINE_API_KEY", "taplineApiKey");
+          if (!key) return { ok: false, error: "TAPLINE_API_KEY not configured" };
+          return await searchTapline(q, n, key, { ...cfg, timeRange: tr });
+        }
+        case "tinyfish": {
+          const key = await resolveApiKey("TINYFISH_API_KEY", "tinyfishApiKey");
+          if (!key) return { ok: false, error: "TINYFISH_API_KEY not configured" };
+          return await searchTinyfish(q, n, key, { ...cfg, timeRange: tr });
+        }
+        case "jina": {
+          const key = await resolveApiKey("JINA_API_KEY", "jinaApiKey");
+          if (!key) return { ok: false, error: "JINA_API_KEY not configured" };
+          return await searchJina(q, n, key, { ...cfg, timeRange: tr });
+        }
+        case "wechat": {
+          return await searchWechat(q, n, { ...cfg, timeRange: tr });
+        }
+        case "toutiao": {
+          return await searchToutiao(q, n, { ...cfg, timeRange: tr });
+        }
+        case "agy": {
+          if (!commandOnPath(cfg.agyBin || "agy")) return { ok: false, error: "agy CLI not installed" };
+          return await searchAgy(q, n, { ...cfg, timeRange: tr });
         }
         case "baidu": {
           const key = await resolveApiKey("BAIDU_API_KEY", "baiduApiKey");

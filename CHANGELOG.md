@@ -1,3 +1,25 @@
+## 0.38.0 (2026-12-03)
+**14 引擎阶梯收口（0.25.0 → 0.38.0，一引擎一 minor）。** 逐个落地的引擎与门禁：
+
+- 0.25.0 `degoog`（自建实例池，仿 searxng 冷却语义；无实例=不可用）、0.26.0 `brave_api`、
+  0.27.0 `serper`、0.28.0 `outcrawl`、0.29.0 `google`（CSE，key+cx 双凭据）、
+  0.30.0 `yandex_api`、0.31.0 `yuanbao`、0.32.0 `specstream`、0.33.0 `tapline`、
+  0.34.0 `tinyfish`、0.35.0 `jina`、0.36.0 `wechat`、0.37.0 `toutiao`、0.38.0 `agy`。
+- 命名避让：Brave/Yandex 官方 API 用 `brave_api`/`yandex_api`——`brave`/`yandex` 在
+  `REQUIRES_BROWSER_ENGINES`（egress 拒发表）里，同名会被 HTTP 路径直接拒发。
+- 注册面（每档同一批）：`ALL_ENGINES` 41→55、`FREE_ENGINES`（免 key 四档）、`TIME_ENGINES`（8 档）、
+  `EXPLICIT_ONLY_ENGINES`（7 档：yandex_api/yuanbao/specstream/tapline/agy/wechat/toutiao）、
+  `NEVER_PROXY_ENGINES`（yuanbao/wechat/toutiao 国内直连硬闸）、`ENGINE_TAGS` 四轴矩阵、
+  `settings.ts` 字段、`KEY_REF_MAP`、两处 dispatch（主搜索 + `runEngineTest`）、客户端 `ENGINES` 表。
+- `DEFAULT_FALLBACK_ORDER` 只收 `degoog`（免费、无 key）；付费档留在 `ALL_ENGINES` 尾部，
+  避免自动链把按量计费引擎排到前面——这是 checklist S1 要求写明的判定，不是沉默。
+- 门禁：`pnpm typecheck` 双 tsconfig 全绿；`pnpm test` 529 例通过（基线 454 + 新增 14 档 75 例）；
+  `engine-tags` §1/§6 计数 41→55；`export-surface` 零漂移（新引擎函数不进 `src/index.ts` 导出面，
+  因此单测走「公共表 + 源码接线」双面断言，详见 `HANDOFF.md`）。
+- **发布状态**：npm `publish` 未执行（本机 `npm whoami` = ENEEDAUTH，无机上凭据），
+  git tag 阶梯 `v0.25.0-rc.1` … `v0.38.0` 已全部打好；补一次 `npm login` 后
+  `npm publish --tag rc` / `npm publish` 即可补齐发布面。
+
 ## 0.24.11-rc.1 (2026-12-03)
 **按引擎钉窗口形态（`browserWindowMode`）。** 0.24.9 只是把三态**透传**下去，用谁的值由档位一刀切；
 这一版给用户按引擎选择的落点。

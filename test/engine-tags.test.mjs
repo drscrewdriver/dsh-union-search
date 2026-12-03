@@ -29,7 +29,7 @@ test("§1 标签覆盖：ENGINE_TAGS 恰好覆盖 ALL_ENGINES，无多无缺", (
   const declared = [...new Set(ALL_ENGINES)];
   const keyed = Object.keys(ENGINE_TAGS);
   assert.deepEqual([...keyed].sort(), [...declared].sort());
-  assert.equal(keyed.length, 41, "引擎矩阵应恰好 41 条（33 HTTP 档 + 8 浏览器档）");
+  assert.equal(keyed.length, 55, "引擎矩阵应恰好 55 条（47 HTTP 档 + 8 浏览器档；0.38.0 阶梯后）");
 });
 
 test("§2 枚举闭合：四轴取值全部落在闭集内，每条 evidence 非空", () => {
@@ -66,7 +66,7 @@ test("§6 客户端 ENGINES（去 auto/multi）= host ALL_ENGINES", () => {
   const ids = clientIds.filter((id) => id !== "auto" && id !== "multi");
   assert.equal(new Set(ids).size, ids.length, "客户端表有重复 id");
   assert.deepEqual([...ids].sort(), [...new Set(ALL_ENGINES)].sort());
-  assert.equal(ids.length, 41);
+  assert.equal(ids.length, 55);
 });
 
 test("§7 纯函数行为：tagsForEngine / filterEnginesByTags / tagCounts", () => {

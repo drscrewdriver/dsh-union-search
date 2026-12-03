@@ -107,6 +107,23 @@ export const Config = z.object({
   bochaApiKey: z.string().role("secret").volatile(),
   metasoApiKey: z.string().role("secret").volatile(),
   metasoScope: z.string().volatile(),
+  // 0.25.0-0.38.0 引擎阶梯：新 key 与端点侧参数（全部 volatile，改值热生效）
+  degoogInstances: z.array(z.string()).default([]).volatile(), // degoog 自建实例池；空 = 不可用（跳过不失败）
+  braveApiKey: z.string().role("secret").volatile(),
+  serperApiKey: z.string().role("secret").volatile(),
+  outcrawlApiKey: z.string().role("secret").volatile(),
+  googleCseApiKey: z.string().role("secret").volatile(),
+  googleCseId: z.string().volatile(), // CSE 的 cx：与 key 成对，缺一即报明确错
+  yandexApiKey: z.string().role("secret").volatile(),
+  yandexFolderId: z.string().volatile(),
+  yandexSearchType: z.string().default("SEARCH_TYPE_RU").volatile(),
+  yuanbaoApiKey: z.string().role("secret").volatile(),
+  specstreamApiKey: z.string().role("secret").volatile(),
+  taplineApiKey: z.string().role("secret").volatile(),
+  tinyfishApiKey: z.string().role("secret").volatile(),
+  jinaApiKey: z.string().role("secret").volatile(),
+  agyBin: z.string().default("").volatile(), // 空 = agy；只接受裸命令名或绝对路径
+  agyModel: z.string().default("").volatile(), // 空 = gemini-3.8-flash-low
   // 模型内置搜索：key + 模型名 + Base URL（后两者留空用默认，便于走兼容网关）
   openaiApiKey: z.string().role("secret").volatile(),
   geminiApiKey: z.string().role("secret").volatile(),

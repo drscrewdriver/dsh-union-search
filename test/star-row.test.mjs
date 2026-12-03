@@ -141,7 +141,7 @@ test("挂载结构：S 档两行页脚 + 三个动作胶囊 + 样式只注入一
   const support = root.querySelectorAllByClass("dsh-star-support")[0];
   assert.equal(support.tagName, "BUTTON");
   assert.equal(support.type, "button", "按钮必须 type=button（避免变成 submit）");
-  assert.ok(root.textOf().includes("v0.24."), "缺版本号");
+  assert.match(root.textOf(), /v\d+\.\d+\.\d+/, "缺版本号");
 });
 
 test("aria-label 随语且不含 emoji（G4 · task_4.2）", () => {

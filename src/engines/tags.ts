@@ -72,8 +72,22 @@ export const ENGINE_TAGS: Record<string, EngineTags> = {
   ecosia_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.23.0-rc.9 真机 10/10（人工过一次验证码）" },
   brave_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "mid", evidence: "0.23.0-rc.11 主结果为 /go/v1 跟踪壳，仅 cluster 卡带真 href" },
   google_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.24.10 udm=14 Web 档；无头命中 reCAPTCHA 明确报 bot-wall，显式点名才跑" },
+  // 0.25.0-0.38.0 阶梯：14 个新引擎四轴档位（evidence 记发布版本与判定依据）
+  degoog: { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "0.25.0：自建实例池（需自己部署）；实例级冷却，无实例=不可用" },
+  brave_api: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "0.26.0：官方 API $5/1000 次；与 brave_browser 同名不同 id（避开 egress 拒发表）" },
+  serper: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "0.27.0：注册送额度；鉴权头 X-API-KEY（非 Bearer），tbs 时间桶" },
+  outcrawl: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "0.28.0：按量付费，POST + Bearer，无时间参数" },
+  google: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "0.29.0：CSE v1，$5/1000 次且 100 次/日免费；key+cx 双凭据必备" },
+  yandex_api: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "0.30.0：云 API 按量；Authorization: Api-Key + folderId，显式专用" },
+  yuanbao: { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "0.31.0：腾讯 WSA 按量；显式专用 + 直连硬闸" },
+  specstream: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "0.32.0：按量付费，GET + Bearer，无时间参数，显式专用" },
+  tapline: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "0.33.0：Brave 结果代理，x-api-key，freshness 与 date_from 不混用" },
+  tinyfish: { browser: "no-browser", billing: "paid", network: "global", captcha: "none", evidence: "0.34.0：按量付费；X-API-Key + after_date" },
+  jina: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "0.35.0：Reader 搜索，免费额度按 token 计；Bearer，无时间参数" },
+  wechat: { browser: "no-browser", billing: "free", network: "cn", captcha: "high", evidence: "0.36.0：搜狗微信 SERP 免 key；/link 签名链单次有效，偶发验证码，默认关" },
+  toutiao: { browser: "no-browser", billing: "free", network: "cn", captcha: "mid", evidence: "0.37.0：头条搜索免 key；JSON island 正反序双扫，默认关" },
+  agy: { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "0.38.0：本地 CLI 免 key；commandOnPath 门控，无 CLI 跳过" },
 };
-
 /** 取标签；未知 id 返回全 no-browser/unknown 安全壳（不抛，UI 侧直接画）。 */
 export function tagsForEngine(id: string): EngineTags {
   return ENGINE_TAGS[id] || { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "unknown engine id" };

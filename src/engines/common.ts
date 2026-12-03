@@ -21,6 +21,20 @@ export const ZHIHU_MCP_URL = "https://developer.zhihu.com/api/mcp/v1";
 export const ZHIPU_SEARCH_URL = "https://open.bigmodel.cn/api/paas/v4/web_search";
 export const BOCHA_SEARCH_URL = "https://api.bochaai.com/v1/web-search";
 export const METASO_SEARCH_URL = "https://metaso.cn/api/v1/search";
+// 0.25.0-0.38.0 引擎阶梯：新增端点常量（每条都带来源注释，避免半年后无人知道出处）
+export const DegoogPath = "/api/search"; // degoog 实例统一路径（https://host 与 https://host/api 都归一到它）
+export const BRAVE_API_URL = "https://api.search.brave.com/res/v1/web/search";
+export const SERPER_URL = "https://google.serper.dev/search";
+export const OUTCRAWL_URL = "https://api.outcrawl.ai/v1/search";
+export const GOOGLE_CSE_URL = "https://www.googleapis.com/customsearch/v1";
+export const YANDEX_API_URL = "https://searchapi.api.cloud.yandex.net/v2/web/search";
+export const YUANBAO_URL = "https://api.wsa.cloud.tencent.com/SearchPro";
+export const SPECSTREAM_URL = "https://api.specstream.ai/v1/web-search";
+export const TAPLINE_URL = "https://api.tapline.sh/v1/brave-search/search";
+export const TINYFISH_URL = "https://api.search.tinyfish.ai";
+export const JINA_URL = "https://s.jina.ai/";
+export const WECHAT_URL = "https://wx.sogou.com/weixin";
+export const TOUTIAO_URL = "https://so.toutiao.com/search";
 // 360 网页（段 1 · rc.1 国内直连）
 export const SO360_WEB_URL = "https://www.so.com/s";
 export const SO360_BAIKE_URL = "https://baike.so.com/search/";
@@ -129,7 +143,9 @@ export function parseProxy(raw?: string): ProxyTarget | null {
 }
 
 // 国内引擎硬闸：即便 engineEgress 被误标 proxy 也不走代理（防百度经代理 ECONNRESET 回归）。
-export const NEVER_PROXY_ENGINES = ["baidu", "so360", "so360-baike", "so360-image", "so360-news"];
+export const NEVER_PROXY_ENGINES = ["baidu", "so360", "so360-baike", "so360-image", "so360-news",
+  // 0.31.0/0.36.0/0.37.0：国产档一律直连（走代理反而更慢且易触发风控）
+  "yuanbao", "wechat", "toutiao"];
 // 段 2 rc.4：出口默认表（保守值，用户 engineEgress 显式项优先）：直连不通、代理可用的免费引擎默认走 proxy。
 // google/startpage 非 HTTP 档引擎（需浏览器，归段 4）；searxng 走自身实例路径，不列入。
 export const DEFAULT_EGRESS = { ddg: "proxy", "ddg-lite": "proxy" };

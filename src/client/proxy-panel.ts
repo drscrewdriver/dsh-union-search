@@ -174,7 +174,9 @@ export const PROXY_COPY = { zh: ZH, en: EN }
 // （表里有 brave_browser，注册表里没有）在生产 UI 上表现为「点了就报 unknown-engine」。
 
 /** HTTP 层硬闸：国内引擎被锁死直连（与 `NEVER_PROXY_ENGINES` 一致）。 */
-export const EGRESS_HTTP_HARD_GATE: string[] = ["baidu", "so360", "so360-baike", "so360-image", "so360-news"]
+export const EGRESS_HTTP_HARD_GATE: string[] = ["baidu", "so360", "so360-baike", "so360-image", "so360-news",
+  // 0.31.0/0.36.0/0.37.0：国产新增档同样直连（与 host NEVER_PROXY_ENGINES 逐字一致）
+  "yuanbao", "wechat", "toutiao"]
 
 /** HTTP 层缺省走代理的引擎（与 `DEFAULT_EGRESS` 的 proxy 项一致）。 */
 export const EGRESS_HTTP_DEFAULT_PROXY: string[] = ["ddg", "ddg-lite"]

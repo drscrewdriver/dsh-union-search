@@ -1,7 +1,9 @@
 // 引擎注册/智能路由/失败感知回退与同计费去重（rc.6 逐字搬移）
 // AUTO-EXTRACT rc.6：正文自 src/index.js 逐字搬移，除加 export 外未改动。
 
-export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser", "google_browser"];
+export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser", "google_browser",
+  // 0.25.0/0.36.0/0.37.0/0.38.0：免 key 新增（degoog 需自建实例、wechat/toutiao 默认关、agy 需本机 CLI）
+  "degoog", "wechat", "toutiao", "agy"];
 // 段 4 · rc.2（0.22.0）：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器
 // 访问搜索引擎再结构化（见 engines/browser/serp.ts）。与 req.engine="baidu"（keyed 官方 API）
 // 并存不冲突：id 不同、免 key、走浏览器。
@@ -14,7 +16,10 @@ export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_br
   // 0.24.10：Google（udm=14）。显式点名才跑，见 serp.ts 的 BROWSER_EXPLICIT_ONLY。
   "google_browser"];
 export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(engine);
-export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES];
+export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES,
+  // 0.25.0-0.38.0 阶梯：14 个新引擎（顺序 = 发布顺序，便于对照 tag）
+  "degoog", "brave_api", "serper", "outcrawl", "google", "yandex_api", "yuanbao",
+  "specstream", "tapline", "tinyfish", "jina", "wechat", "toutiao", "agy"];
 // 段 1 · rc.6 元数据：百度百科/图片（HTTP 侧实测空壳/403/antiFlag）标为仅浏览器档可救，段 4 承接。
 // ⚠️ 名字骗人：这张表**实为 egress 分组**，不是「必须用浏览器」。
 //   · 它的 id 是 **HTTP 档 id**（baike/bimage/brave/ecosia/mojeek/yandex），不是 <id>_browser；
@@ -37,7 +42,10 @@ export const requiresBrowser = (engine) => REQUIRES_BROWSER_ENGINES.includes(eng
 // （搜狗 4/4 验证码、360 已有免 key HTTP 通路，浏览器通道属冗余），理由见 serp.ts BROWSER_EXPLICIT_ONLY。
 export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser",
   // 0.24.10：与 serp.ts 的 BROWSER_EXPLICIT_ONLY 必须逐字一致（审计 §4 守）。
-  "google_browser"];
+  "google_browser",
+  // 0.25.0-0.38.0：显式专用 7 档——yandex_api 缺 folderId 必失败、yuanbao/specstream/tapline 按量付费、
+  // agy 只在装了 CLI 的机器上有意义、wechat/toutiao 是抓取类 HTML SERP（进自动链等于每搜都撞验证码，默认关）
+  "yandex_api", "yuanbao", "specstream", "tapline", "agy", "wechat", "toutiao"];
 // ---- Failure-aware fallback (issue #36) ----
 // Not every failure means the same thing. quota/auth are terminal for the process (the
 // engine cannot succeed again without user action), so they take a session-long cooldown;
@@ -107,12 +115,14 @@ export const FAILURE_CLASS_LABELS = {
   unknown: "unavailable or failed",
 };
 // 支持 time_range 过滤的引擎（zhihu_global：global_search 的 filter 支持 publish_time>=unix秒，已实测；zhihu_site 未验证，不加）
-export const TIME_ENGINES = ["tavily", "exa", "keenable", "firecrawl", "parallel", "searxng", "ddg", "ddg-lite", "baidu", "doubao", "zhihu_global", "zhipu", "bocha"];
+export const TIME_ENGINES = ["tavily", "exa", "keenable", "firecrawl", "parallel", "searxng", "ddg", "ddg-lite", "baidu", "doubao", "zhihu_global", "zhipu", "bocha",
+  // 0.25.0-0.38.0：时间过滤档（outcrawl/specstream/jina/wechat/toutiao/agy 无时间参数，不进本表）
+  "degoog", "brave_api", "serper", "google", "yandex_api", "yuanbao", "tapline", "tinyfish"];
 
 // 虚拟搜索模式：不是单个引擎，而是 provider.search 内部的路由/并发策略
 export const SEARCH_MODES = ["auto", "multi"];
 
-export const DEFAULT_FALLBACK_ORDER = ["exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhipu", "bocha", "metaso", "bing", "anysearch", "ddg", "ddg-lite", "searxng", "baidu_browser"];
+export const DEFAULT_FALLBACK_ORDER = ["exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhipu", "bocha", "metaso", "bing", "anysearch", "ddg", "ddg-lite", "searxng", "degoog", "baidu_browser"];
 
 export function normalizeDisabledEngines(value) {
   if (!Array.isArray(value)) return [];

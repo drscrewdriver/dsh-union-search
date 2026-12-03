@@ -74,6 +74,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 | `perplexity` | Perplexity | 付费 | 需 `PERPLEXITY_API_KEY` |
 | `serpbase` | SerpBase | 付费 | 需 `SERPBASE_API_KEY`（serpbase.dev，注册送 100 次免费额度） |
 | `serply` | Serply | 付费 | 需 `SERPLY_API_KEY`（serply.io，新账户 30 天内 2,500 次免费额度）；Google 网页结果，按设置页语言本地化 |
+| `degoog` | Degoog | 免费 | 自建实例池（`degoogInstances`）；无实例 = 不可用（跳过不失败）；实例级冷却，支持时间过滤 |,| `brave_api` | Brave API | 付费（freemium） | `BRAVE_API_KEY`（$5/1000 次）；`freshness` 四档；与浏览器档 `brave_browser` 并存 |,| `serper` | Serper | 付费（freemium） | `SERPER_API_KEY`（注册送额度）；鉴权头 `X-API-KEY`，`tbs` 四档 |,| `outcrawl` | Outcrawl | 付费 | `OUTCRAWL_API_KEY`；POST + Bearer，无时间参数 |,| `google` | Google CSE | 付费（100 次/日） | `GOOGLE_CSE_API_KEY` + `googleCseId`（cx）；`dateRestrict` 四档；缺 cx 报明确错 |,| `yandex_api` | Yandex API | 付费 | `YANDEX_API_KEY` + `yandexFolderId`；`Authorization: Api-Key`；**显式专用** |,| `yuanbao` | 腾讯元宝 WSA | 付费 | `YUANBAO_API_KEY`；start/end 时间窗；国内直连；**显式专用** |,| `specstream` | Specstream | 付费 | `SPECSTREAM_API_KEY`；Bearer；无时间参数；**显式专用** |,| `tapline` | Tapline | 付费 | `TAPLINE_API_KEY`；`x-api-key`；只走 `freshness`（不与 date_from 混用）；**显式专用** |,| `tinyfish` | TinyFish | 付费 | `TINYFISH_API_KEY`；`after_date`（YYYY-MM-DD） |,| `jina` | Jina Reader | 付费（freemium） | `JINA_API_KEY`；Bearer；无时间参数 |,| `wechat` | 微信（搜狗） | 免费 | 免 key HTML SERP；`/link` 签名链单次有效，解不出保留原链；**默认关/显式专用** |,| `toutiao` | 头条搜索 | 免费 | 免 key HTML SERP；JSON island 正反序双扫取 `article_url`；**默认关/显式专用** |,| `agy` | agy（反重力 CLI） | 免费（本地） | 本机 CLI 免 key；`commandOnPath` 门控（win32 认 `.exe`）；150s 超时；无 CLI 跳过；**不进 auto 链** |
 | `deepseek-tools` | DeepSeek 原生搜索 API | 付费 | 需 `DEEPSEEK_API_KEY`（与 `deepseek-official` 同一 key）；直接 `POST /v1/tools/search` **无模型参与**，同 query 实测 ~0.3s（对比 official 约 5-6s）；透传 `rerank_score`/`authority`；端点可经 `deepseekToolsBaseUrl` 改自建网关（完整 URL 或 base 都吃） |
 | `deepseek-official` | DeepSeek 官方 | 付费 | 需 `DEEPSEEK_API_KEY`；官方定价 Search **$0.75 / 千次成功请求（≈ 单次 5 厘）**（2026-10 口径；经 DSH 宿主的服务端工具调用 2026-11-01 前免费），见下方「DeepSeek 官方定价」 |
 | `you` | You.com | 付费 | 需 `YOUCOM_API_KEY`（you.com/platform/api-keys，注册即送免费额度） |
@@ -499,6 +500,7 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 | `perplexity` | Perplexity | Paid | Requires `PERPLEXITY_API_KEY` |
 | `serpbase` | SerpBase | Paid | Requires `SERPBASE_API_KEY` (serpbase.dev, 100 free queries on signup) |
 | `serply` | Serply | Paid | Requires `SERPLY_API_KEY` (serply.io, 2,500 free credits for the first 30 days); Google web results localized to the settings language |
+| `degoog` | Degoog | Free | Self-hosted instance pool (`degoogInstances`); no instance = unavailable (skip, no cooldown); per-instance cooldown; time filter |,| `brave_api` | Brave API | Paid (freemium) | `BRAVE_API_KEY` ($5/1,000 calls); `freshness` buckets; coexists with `brave_browser` |,| `serper` | Serper | Paid (freemium) | `SERPER_API_KEY` (signup credits); `X-API-KEY` auth, `tbs` buckets |,| `outcrawl` | Outcrawl | Paid | `OUTCRAWL_API_KEY`; POST + Bearer; no time filter |,| `google` | Google CSE | Paid (100/day) | `GOOGLE_CSE_API_KEY` + `googleCseId` (cx); `dateRestrict` buckets; explicit error when cx is missing |,| `yandex_api` | Yandex API | Paid | `YANDEX_API_KEY` + `yandexFolderId`; `Authorization: Api-Key`; **explicit selection only** |,| `yuanbao` | Tencent Yuanbao WSA | Paid | `YUANBAO_API_KEY`; start/end window; CN direct egress; **explicit selection only** |,| `specstream` | Specstream | Paid | `SPECSTREAM_API_KEY`; Bearer; no time filter; **explicit selection only** |,| `tapline` | Tapline | Paid | `TAPLINE_API_KEY`; `x-api-key`; `freshness` only (never mixed with date_from); **explicit selection only** |,| `tinyfish` | TinyFish | Paid | `TINYFISH_API_KEY`; `after_date` (YYYY-MM-DD) |,| `jina` | Jina Reader | Paid (freemium) | `JINA_API_KEY`; Bearer; no time filter |,| `wechat` | WeChat (Sogou) | Free | Keyless HTML SERP; `/link` signatures are single-use and fall back to the original link; **off by default / explicit only** |,| `toutiao` | Toutiao | Free | Keyless HTML SERP; JSON-island forward+reverse scan for `article_url`; **off by default / explicit only** |,| `agy` | agy (local CLI) | Free (local) | Local CLI, no key; `commandOnPath` gate (`.exe` on win32); 150s timeout; skipped when missing; **not in the auto chain** |
 | `deepseek-tools` | DeepSeek Native Search API | Paid | Requires `DEEPSEEK_API_KEY` (same key as `deepseek-official`); hits `POST /v1/tools/search` directly with **no model in the loop** — ~0.3s vs ~5-6s for official on the same query; passes through `rerank_score`/`authority`; endpoint switchable to a self-hosted gateway via `deepseekToolsBaseUrl` (full URL or base both accepted) |
 | `deepseek-official` | DeepSeek Official | Paid | Requires `DEEPSEEK_API_KEY`; official pricing: Search **$0.75 per 1,000 successful requests (≈ ¥0.005 per request)** (as of 2026-10; server-side tool calls through the DSH harness are free until 2026-11-01) — see "DeepSeek official pricing" below |
 | `you` | You.com | Paid | Requires `YOUCOM_API_KEY` (you.com/platform/api-keys, free tier on signup) |
@@ -903,7 +905,7 @@ dsh-tui 不加载插件的 client 半边（面板/卡片/设置页），也调�
 
 | 命令 | 作用 |
 |---|---|
-| `/ws engines` | 28 个引擎的 on/off 汇总（读 live config） |
+| `/ws engines` | 55 个引擎的 on/off 汇总（读 live config） |
 | `/ws priority` | 回退优先级候选列表 |
 | `/ws off <engine>` | 禁用某引擎（默认 dry，`--yes` 写设置节） |
 | `/ws on <engine>` | 重新启用（默认 dry，`--yes`） |
@@ -936,6 +938,20 @@ dsh-tui 不加载插件的 client 半边（面板/卡片/设置页），也调�
 | perplexity | no-browser | paid | global | none |
 | serpbase | no-browser | freemium | global | none |
 | serply | no-browser | freemium | global | none |
+| degoog | no-browser | free | global | none |
+| brave_api | no-browser | freemium | global | none |
+| serper | no-browser | freemium | global | none |
+| outcrawl | no-browser | paid | global | none |
+| google | no-browser | freemium | global | none |
+| yandex_api | no-browser | paid | global | none |
+| yuanbao | no-browser | paid | cn | none |
+| specstream | no-browser | paid | global | none |
+| tapline | no-browser | paid | global | none |
+| tinyfish | no-browser | paid | global | none |
+| jina | no-browser | freemium | global | none |
+| wechat | no-browser | free | cn | high |
+| toutiao | no-browser | free | cn | mid |
+| agy | no-browser | free | global | none |
 | deepseek-tools | no-browser | paid | cn | none |
 | deepseek-official | no-browser | paid | cn | none |
 | you | no-browser | freemium | global | none |

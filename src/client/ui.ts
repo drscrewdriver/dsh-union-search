@@ -453,7 +453,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.24.11";
+export const PLUGIN_VERSION = "0.38.0";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -500,6 +500,21 @@ export const ENGINES = [
   { id: "gemini", label: "Gemini · 内置搜索", badge: "API KEY", link: "https://aistudio.google.com/apikey", price: "按次", noteZh: "免费可用：否；无 key：不可用；配 key：GEMINI_API_KEY / GOOGLE_API_KEY；价格：Google Search grounding 按次计费，仅显式选用", noteEn: "Free: no; no-key: unavailable; with-key: GEMINI/GOOGLE_API_KEY; price: Google Search grounding per-call, explicit use only" },
   { id: "claude", label: "Claude · 内置搜索", badge: "API KEY", link: "https://console.anthropic.com/settings/keys", price: "按次", noteZh: "免费可用：否；无 key：不可用；配 key：ANTHROPIC_API_KEY；价格：服务端 web_search 按次计费，仅显式选用", noteEn: "Free: no; no-key: unavailable; with-key: ANTHROPIC_API_KEY; price: server-side web_search per-call, explicit use only" },
   { id: "grok", label: "Grok · X 搜索", badge: "API KEY", link: "https://console.x.ai", price: "按次", noteZh: "免费可用：否；无 key：不可用；配 key：XAI_API_KEY；价格：xAI Responses API + x_search，按 token+工具次数计费，仅显式选用（X/Twitter）", noteEn: "Free: no; no-key: unavailable; with-key: XAI_API_KEY; price: xAI Responses + x_search, token+tool billed, explicit use only (X/Twitter)" },
+  // 0.25.0-0.38.0 阶梯：14 个新引擎（客户端表必须与 host ALL_ENGINES 集合相等）
+  { id: "degoog", label: "Degoog · 自建聚合", badge: "FREE", link: "https://github.com/degoog-org/degoog", price: "自建", noteZh: "免费可用：自建实例后可用；无 key：不需要（自带实例池）；配 key：无；价格：自建服务器成本", noteEn: "Free: self-hosted; no-key: yes (instance pool); with-key: N/A; price: your own server" },
+  { id: "brave_api", label: "Brave Search · API", badge: "API KEY", link: "https://api.search.brave.com", price: "$5/千次", noteZh: "免费可用：freemium；无 key：不可用；配 key：BRAVE_API_KEY（$5/1000 次）；价格：按量", noteEn: "Free: freemium; no-key: unavailable; with-key: BRAVE_API_KEY ($5/1,000 calls); price: pay-as-you-go" },
+  { id: "serper", label: "Serper · Google", badge: "API KEY", link: "https://serper.dev", price: "送额度", noteZh: "免费可用：注册送；无 key：不可用；配 key：SERPER_API_KEY；价格：超额按量", noteEn: "Free: signup quota; no-key: unavailable; with-key: SERPER_API_KEY; price: beyond quota" },
+  { id: "outcrawl", label: "Outcrawl", badge: "API KEY", link: "https://outcrawl.ai", price: "按量", noteZh: "免费可用：否；无 key：不可用；配 key：OUTCRAWL_API_KEY；价格：按量（无时间过滤）", noteEn: "Free: no; no-key: unavailable; with-key: OUTCRAWL_API_KEY; price: pay-as-you-go (no time filter)" },
+  { id: "google", label: "Google · CSE", badge: "API KEY", link: "https://console.cloud.google.com/apis/credentials", price: "100次/日", noteZh: "免费可用：100 次/日；无 key：不可用；配 key：GOOGLE_CSE_API_KEY + googleCseId（cx）；价格：$5/1000 次", noteEn: "Free: 100/day; no-key: unavailable; with-key: GOOGLE_CSE_API_KEY + googleCseId (cx); price: $5/1,000 calls" },
+  { id: "yandex_api", label: "Yandex · Search API", badge: "API KEY", link: "https://cloud.yandex.com", price: "按量", noteZh: "免费可用：否；无 key：不可用；配 key：YANDEX_API_KEY + yandexFolderId；**仅显式点名时运行**；价格：按量", noteEn: "Free: no; no-key: unavailable; with-key: YANDEX_API_KEY + yandexFolderId; explicit selection only; price: pay-as-you-go" },
+  { id: "yuanbao", label: "腾讯元宝 · WSA", badge: "API KEY", link: "https://cloud.tencent.com/product/wsa", price: "按量", noteZh: "免费可用：否；无 key：不可用；配 key：YUANBAO_API_KEY；国内直连（不走代理）；**仅显式点名时运行**", noteEn: "Free: no; no-key: unavailable; with-key: YUANBAO_API_KEY; CN direct egress; explicit selection only" },
+  { id: "specstream", label: "Specstream", badge: "API KEY", link: "https://specstream.ai", price: "按量", noteZh: "免费可用：否；无 key：不可用；配 key：SPECSTREAM_API_KEY；**仅显式点名时运行**；无时间过滤", noteEn: "Free: no; no-key: unavailable; with-key: SPECSTREAM_API_KEY; explicit selection only; no time filter" },
+  { id: "tapline", label: "Tapline · Brave", badge: "API KEY", link: "https://tapline.sh", price: "按量", noteZh: "免费可用：否；无 key：不可用；配 key：TAPLINE_API_KEY；**仅显式点名时运行**；时间用 freshness", noteEn: "Free: no; no-key: unavailable; with-key: TAPLINE_API_KEY; explicit selection only; freshness time filter" },
+  { id: "tinyfish", label: "TinyFish", badge: "API KEY", link: "https://tinyfish.ai", price: "按量", noteZh: "免费可用：否；无 key：不可用；配 key：TINYFISH_API_KEY；时间用 after_date", noteEn: "Free: no; no-key: unavailable; with-key: TINYFISH_API_KEY; after_date time filter" },
+  { id: "jina", label: "Jina · Reader", badge: "API KEY", link: "https://jina.ai/reader", price: "freemium", noteZh: "免费可用：有免费额度；无 key：不可用；配 key：JINA_API_KEY；无时间过滤", noteEn: "Free: free tier; no-key: unavailable; with-key: JINA_API_KEY; no time filter" },
+  { id: "wechat", label: "微信 · 搜狗", badge: "FREE", link: "https://weixin.sogou.com", price: "免费", noteZh: "免费可用：是；无需 key；国内直连；⚠️ /link 签名链单次有效、偶发验证码；**默认关闭**，需手动启用", noteEn: "Free: yes; no key; CN direct; /link signatures are single-use and CAPTCHAs are common; **disabled by default**" },
+  { id: "toutiao", label: "头条 · 搜索", badge: "FREE", link: "https://so.toutiao.com", price: "免费", noteZh: "免费可用：是；无需 key；国内直连；JSON island 抽取；**默认关闭**，需手动启用", noteEn: "Free: yes; no key; CN direct; JSON-island extraction; **disabled by default**" },
+  { id: "agy", label: "agy · 反重力 CLI", badge: "CLI", link: null, price: "本地", noteZh: "免费可用：是（本机 CLI）；无 key：不需要；配 key：暂无 API key 通道；**不进自动链**，未装 CLI 时自动跳过", noteEn: "Free: yes (local CLI); no-key: yes; with-key: no API-key channel yet; not in the auto chain; skipped when the CLI is missing" },
 ];
 export const ENGINE_IDS = ENGINES.filter((engine) => engine.id !== "auto" && engine.id !== "multi").map((engine) => engine.id);
 export const DEFAULT_FALLBACK_ORDER = ["exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhipu", "bocha", "metaso", "zhihu_global", "zhihu_site", "bing", "anysearch", "ddg", "ddg-lite", "searxng"];
@@ -1151,6 +1166,16 @@ export function UnionSearchCard(props) {
   const [bochaKey, setBochaKey] = react.useState("");
   const [metasoKey, setMetasoKey] = react.useState("");
   const [grokKey, setGrokKey] = react.useState("");
+  const [braveApiKey, setBraveApiKey] = react.useState("");
+  const [serperApiKey, setSerperApiKey] = react.useState("");
+  const [outcrawlApiKey, setOutcrawlApiKey] = react.useState("");
+  const [googleCseApiKey, setGoogleCseApiKey] = react.useState("");
+  const [yandexApiKey, setYandexApiKey] = react.useState("");
+  const [yuanbaoApiKey, setYuanbaoApiKey] = react.useState("");
+  const [specstreamApiKey, setSpecstreamApiKey] = react.useState("");
+  const [taplineApiKey, setTaplineApiKey] = react.useState("");
+  const [tinyfishApiKey, setTinyfishApiKey] = react.useState("");
+  const [jinaApiKey, setJinaApiKey] = react.useState("");
   const [platforms, setPlatforms] = react.useState(["github", "v2ex", "bilibili", "reddit", "hn", "stackoverflow", "wikipedia", "npm", "youtube", "vimeo"]);
   const [cacheTtl, setCacheTtl] = react.useState(5);
   // 屏蔽系统自带搜索（blockSystemSearch）：强制接管 + 剔除出厂 deepseek-official
@@ -1422,6 +1447,16 @@ export function UnionSearchCard(props) {
               if (path === "bochaApiKey") configured.bocha = true;
               if (path === "metasoApiKey") configured.metaso = true;
               if (path === "grokApiKey") configured.grok = true;
+              if (path === "braveApiKey") configured.brave_api = true;
+              if (path === "serperApiKey") configured.serper = true;
+              if (path === "outcrawlApiKey") configured.outcrawl = true;
+              if (path === "googleCseApiKey") configured.google = true;
+              if (path === "yandexApiKey") configured.yandex_api = true;
+              if (path === "yuanbaoApiKey") configured.yuanbao = true;
+              if (path === "specstreamApiKey") configured.specstream = true;
+              if (path === "taplineApiKey") configured.tapline = true;
+              if (path === "tinyfishApiKey") configured.tinyfish = true;
+              if (path === "jinaApiKey") configured.jina = true;
             }
           }
           setKeysConfigured(configured);
@@ -1610,6 +1645,16 @@ export function UnionSearchCard(props) {
         ["bochaApiKey", bochaKey],
         ["metasoApiKey", metasoKey],
         ["grokApiKey", grokKey],
+        ["braveApiKey", braveApiKey],
+        ["serperApiKey", serperApiKey],
+        ["outcrawlApiKey", outcrawlApiKey],
+        ["googleCseApiKey", googleCseApiKey],
+        ["yandexApiKey", yandexApiKey],
+        ["yuanbaoApiKey", yuanbaoApiKey],
+        ["specstreamApiKey", specstreamApiKey],
+        ["taplineApiKey", taplineApiKey],
+        ["tinyfishApiKey", tinyfishApiKey],
+        ["jinaApiKey", jinaApiKey],
       ];
       if (keyStorage === "credentials") {
         for (const [field, value] of keyFields) {
@@ -3052,6 +3097,146 @@ react_jsx_runtime.jsx(Section, { id: "keys", title: t.sec_keys, defaultOpen: tru
                     disabled: !ready || saving,
                     onChange: (e) => {
                       setGrokKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("brave_api"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.brave_api ? "已配置 · 留空保持不变" : "填入 BRAVE_API_KEY",
+                    value: braveApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setBraveApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("serper"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.serper ? "已配置 · 留空保持不变" : "填入 SERPER_API_KEY",
+                    value: serperApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setSerperApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("outcrawl"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.outcrawl ? "已配置 · 留空保持不变" : "填入 OUTCRAWL_API_KEY",
+                    value: outcrawlApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setOutcrawlApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("google"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.google ? "已配置 · 留空保持不变" : "填入 GOOGLE_CSE_API_KEY",
+                    value: googleCseApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setGoogleCseApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("yandex_api"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.yandex_api ? "已配置 · 留空保持不变" : "填入 YANDEX_API_KEY",
+                    value: yandexApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setYandexApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("yuanbao"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.yuanbao ? "已配置 · 留空保持不变" : "填入 YUANBAO_API_KEY",
+                    value: yuanbaoApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setYuanbaoApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("specstream"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.specstream ? "已配置 · 留空保持不变" : "填入 SPECSTREAM_API_KEY",
+                    value: specstreamApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setSpecstreamApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("tapline"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.tapline ? "已配置 · 留空保持不变" : "填入 TAPLINE_API_KEY",
+                    value: taplineApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setTaplineApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("tinyfish"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.tinyfish ? "已配置 · 留空保持不变" : "填入 TINYFISH_API_KEY",
+                    value: tinyfishApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setTinyfishApiKey(e.target.value);
+                      setDirty(true);
+                      setFailed(false);
+                      setSaveError("");
+                    },
+                  }),
+                  priceTag("jina"),
+                  react_jsx_runtime.jsx("input", {
+                    className: "dshfs-input",
+                    type: "password",
+                    placeholder: keysConfigured.jina ? "已配置 · 留空保持不变" : "填入 JINA_API_KEY",
+                    value: jinaApiKey,
+                    disabled: !ready || saving,
+                    onChange: (e) => {
+                      setJinaApiKey(e.target.value);
                       setDirty(true);
                       setFailed(false);
                       setSaveError("");
