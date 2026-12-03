@@ -1,3 +1,39 @@
+## 0.39.0 — 浏览器档硬化收口（google_hk / 落点 / 兜底 / 语言 / 文案 / AI 摘要 / 出口分层）
+
+计划：`.agents/plans/browser-search-hardening`（Phase A–H，rc.0 → rc.5 阶梯收口）。
+本版只改本仓，**未碰 `dsh-browser-cdp`**。
+
+- **`google_hk_browser`（rc.0）**：HK 域显式落点，与 `google_browser` 同档（外网 / 有头 / 代理），
+  只差落点；同步进 `BROWSER_TIER_ENGINES` / `EXPLICIT_ONLY` / `EGRESS` 三处与客户端列表。
+- **`SerpEngine.warmup`（rc.0）**：引擎可以先「预热」再搜（google 走 `https://www.google.com/ncr`，
+  先拿 `SEARCH_SAMESITE` cookie 再打 `/search`，否则无头必撞 `/sorry/`）。预热失败不阻断搜索，
+  只记 note。
+- **`empty-serp` 带落点（rc.1）**：报错消息追加 `(landed on <finalUrl>)`，只在落点真的变了时拼，
+  省掉「明明有结果却报空」的瞎猜。
+- **`humanCheck` 假阴性兜底（rc.2）**：新增 `detectBaiduVerifyWall()`（`ds_svcp.html` /
+  `bioc-static` / `wappass` / `verify.baidu.com` + 三段文案），并把判定改成
+  `detected === false` 时跑**全引擎** fallback（`detectAll`）——探针说「不是墙」但页面明确是墙时，
+  以页面为准。`detected === true` 的优先级不变。
+- **yandex 语言（rc.2）**：`yandexLang()` 按 `DSH_LANG` / `DSH_LOCALE` → `browserSearchLang` → `en`
+  解析，归一化成两字母；URL 拼 `lang=` 且不挤掉 `&p=` 分页。
+- **bot-wall 文案（rc.3）**：说清「滑块得**人工**拖」和「过完**同一个 profile** 直接重试即可」。
+- **百度 AI 摘要（rc.4，默认关）**：`RowKind` 增 `"ai"`；`aiWaitMs`（默认 `0` = 完全跳过）用
+  **一次有界重渲染**近似等待（transport 没有 `waitForSelector`，且本计划禁止改 cdp），
+  硬上限 8s；AI 文本只进 `notes`（`百度 AI 摘要（未经核实）：…`）**绝不进 `sources`**。
+- **代理需求三分层（rc.5）**：`MUST_PROXY` / `MUST_DIRECT` / `PREFER_DIRECT` 三张表 +
+  `browserEgressTier()`（零行为变化）；`browserEgressVerdict()` 在派发前给
+  `proxy-required` / `proxy-forbidden` / `proxy-suggested` 三种诊断（**不再静默直连**）；
+  面板侧对「硬闸引擎被显式写成 proxy」给黄色警告（共享纯模块 `src/egress-tiers.ts`）。
+
+导出面 182 → 188 项（`MUST_*_BROWSER_ENGINES` ×3、`browserEgressTier`、`browserEgressVerdict`、
+`egressConflictWarnings`），`test/fixtures/exports-baseline.txt` 已同步。
+
+测试 **548/548**（基线 532 → 548：+2 落点、+3 百度验证、+2 yandex、+1 bot-wall 文案、
++5 百度 AI、+10 出口分层；另含计数型断言随表同步）。`tsc` host/client 双份无输出。
+
+> 备注：rc 编号与计划表差一档（计划把 G 记作 rc.5、H 记作 rc.6，实际 G=rc.4、H=rc.5），
+> 因为 rc.2 一档合并了 B+C 两个 Phase。详见 `findings-G.md` / `findings-H.md`。
+
 ## 0.39.0-rc.5 — 代理需求三分层 + 出口诊断（Phase H）
 
 计划：`.agents/plans/browser-search-hardening` Phase H（task_H.1–H.3）。
