@@ -1,3 +1,36 @@
+## 0.39.0-rc.5 — 代理需求三分层 + 出口诊断（Phase H）
+
+计划：`.agents/plans/browser-search-hardening` Phase H（task_H.1–H.3）。
+
+- **三分层写进代码（H.1，零行为变化）**：新增 `MUST_PROXY_BROWSER_ENGINES` /
+  `MUST_DIRECT_BROWSER_ENGINES` / `PREFER_DIRECT_BROWSER_ENGINES` 与纯函数
+  `browserEgressTier()`。三张表与既有表**同源**（外网档 / 国内硬闸），互斥、并集正好覆盖
+  `BROWSER_TIER_ENGINES` 全量——单测同时守「不漏」与「不出现幽灵 id」。
+  `PREFER_DIRECT` **当前是空集**：yandex 实测直连可用，但默认出口仍是 proxy，把它迁进来
+  会改变默认行为，留给 0.40（表已就位，迁移只需改一张表）。执行闸仍是
+  `resolveBrowserEgress`（硬闸 > 显式 > 默认表 > 直连），本 rc 不动它。
+- **出口诊断（H.2）**：新增 `browserEgressVerdict()`，在浏览器档派发前跑一次。
+  - `must-proxy` 且没有代理 → `proxy-required`：**不再静默直连**（DNS 被污染时「加载失败」
+    会把人引向查网络而不是查配置），回退链照常继续，提示语带引擎名与原因。
+  - `must-direct` 却被显式写成 `proxy` → `proxy-forbidden`：硬闸本来就会忽略它，但
+    「配了不生效」必须说出来，否则用户只会觉得「这引擎怎么突然不行了」。
+  - `prefer-direct` 且本次失败 → `proxy-suggested`（只是提示，不拦请求）。
+  设置页「测试引擎」同样先过这道诊断，返回原因而不是干跑一次。
+- **面板冲突告警（H.3）**：新增共享纯模块 `src/egress-tiers.ts` 的
+  `egressConflictWarnings()`（宿主与 client 共用同一份实现，避免第三份清单漂移）；
+  面板在「有生效代理候选」且「硬闸引擎被显式配成 proxy」时显示一条黄色警告。无候选、
+  或没写 proxy 时不渲染——宁可不报，也不要每次打开面板都弹一句废话。
+- 导出面 **+6**（`MUST_*_BROWSER_ENGINES` ×3、`browserEgressTier`、`browserEgressVerdict`、
+  `egressConflictWarnings`），`test/fixtures/exports-baseline.txt` 已同步（182 → 188 项，
+  增量全部是本次新增；逐名相等门禁见 `test/export-surface.test.mjs`）。
+
+单测 10 条（`test/browser-egress-tier.test.mjs`）：三表同源 / 互斥且覆盖全量 / 分类与归一化 /
+`proxy-required` / 有代理放行 / `proxy-forbidden` / 无矛盾不打扰 / `proxy-suggested` 不拦 /
+冲突告警命中 / 四种无冲突零告警。全量 **548/548 绿**。
+
+> 计划台的 rc 编号与实际发布差一档（计划把 G 记作 rc.5、H 记作 rc.6，实际 G 发在 rc.4）：
+> 原因是 rc.2 一档合并了 B+C 两个 Phase。以 CHANGELOG 与 tag 为准。
+
 ## 0.39.0-rc.4 — 百度 AI 摘要（假异步，默认关）
 
 计划：`.agents/plans/browser-search-hardening` Phase G（task_G.1–G.3）。

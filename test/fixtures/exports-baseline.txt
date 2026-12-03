@@ -24,6 +24,8 @@ GUIDANCE_SENT
 HELP_TOPICS
 KEENABLE_MCP_URL
 KEENABLE_URL
+MUST_DIRECT_BROWSER_ENGINES
+MUST_PROXY_BROWSER_ENGINES
 NEVER_PROXY_BROWSER_ENGINES
 NEVER_PROXY_ENGINES
 OFFSHORE_BROWSER_ENGINES
@@ -31,6 +33,7 @@ OUR_LEGACY_PROVIDER_IDS
 PARALLEL_URL
 PLATFORMS
 PLATFORM_DEFAULT_EGRESS
+PREFER_DIRECT_BROWSER_ENGINES
 REQUIRES_BROWSER_ENGINES
 SEARXNG_INSTANCES
 SERP_ENGINES
@@ -50,6 +53,8 @@ approximateTimeRange
 assertFetchTargetAllowed
 assertSchemasterySupportsVolatile
 browserDepReportPath
+browserEgressTier
+browserEgressVerdict
 browserSearch
 browserUpgradeNeeded
 classifyFailure
@@ -62,6 +67,7 @@ decodeEntities
 dedupeSameBilling
 detectDomesticBotWall
 detectSearxngLanguage
+egressConflictWarnings
 enabledEngines
 engineCooldowns
 extractBySelector

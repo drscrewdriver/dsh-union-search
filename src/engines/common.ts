@@ -272,6 +272,101 @@ export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: strin
   return finish("proxy", checked.value);
 }
 
+// ---- 0.39.0-rc.5（Phase H / task_H.1）：代理需求三分层 ----
+//
+// 在此之前，「哪个引擎必须代理、哪个必须直连」只隐含在三张表的成员关系里：
+// 读代码能推出来，但**推错了没有任何断言拦得住**（rc.10 的幽灵 id 就是这类事故）。
+// 这里把语义写成三张可断言的表 + 一个纯分类函数；运行期行为**不变**——
+// 真正的执行闸仍是 resolveBrowserEgress（硬闸 > 显式 > 默认表 > 直连）。
+export type BrowserEgressTier = "must-proxy" | "must-direct" | "prefer-direct" | "unclassified";
+
+/** 必须走代理：直连必然失败（DNS 污染 / IP 级封锁）。与 OFFSHORE_BROWSER_ENGINES 同源。 */
+export const MUST_PROXY_BROWSER_ENGINES: readonly string[] = [...OFFSHORE_BROWSER_ENGINES];
+/** 必须直连：走代理反而触发风控（百度滑块 / 360 / 搜狗）。与 NEVER_PROXY_BROWSER_ENGINES 同源。 */
+export const MUST_DIRECT_BROWSER_ENGINES: readonly string[] = [...NEVER_PROXY_BROWSER_ENGINES];
+/**
+ * 直连可用、代理只是备选。**当前是空集**，这是实测结论而非遗漏：
+ * yandex 实测直连可用（带 lang），但它在 DEFAULT_BROWSER_EGRESS 里被钉成 proxy；
+ * 把它迁进这一层会**改变**默认出口——那属于 0.40 的行为变更，不是 rc.6「不改行为」的范围。
+ * 保留这一层是为了让那次迁移只改一张表，而不是再写一遍分类逻辑。
+ */
+export const PREFER_DIRECT_BROWSER_ENGINES: readonly string[] = [];
+
+/** 某引擎的代理需求档位。`sets` 可注入（单测 / 未来迁移用），缺省取上面三张表。 */
+export function browserEgressTier(
+  engine: string,
+  sets: { mustProxy?: readonly string[]; mustDirect?: readonly string[]; preferDirect?: readonly string[] } = {},
+): BrowserEgressTier {
+  const id = String(engine ?? "").trim().toLowerCase();
+  if (id === "") return "unclassified";
+  const mustProxy = sets.mustProxy ?? MUST_PROXY_BROWSER_ENGINES;
+  const mustDirect = sets.mustDirect ?? MUST_DIRECT_BROWSER_ENGINES;
+  const preferDirect = sets.preferDirect ?? PREFER_DIRECT_BROWSER_ENGINES;
+  if (mustProxy.includes(id)) return "must-proxy";
+  if (mustDirect.includes(id)) return "must-direct";
+  if (preferDirect.includes(id)) return "prefer-direct";
+  return "unclassified";
+}
+
+export interface BrowserEgressVerdict {
+  ok: boolean;
+  tier: BrowserEgressTier;
+  code?: "proxy-required" | "proxy-forbidden" | "proxy-suggested";
+  message?: string;
+}
+
+/**
+ * 出口配置的「诊断结论」（0.39.0-rc.5 / task_H.2）。
+ *
+ * 与 resolveBrowserEgress 的分工：那个只负责**算出**出口、从不抱怨；这里负责
+ * 「配置与需求矛盾时说人话」。矛盾必须说出来，否则用户看到的只是「搜不出结果」：
+ *   · must-proxy 没代理 → 直连必失败，报 proxy-required（不再静默直连后干等超时）；
+ *   · must-direct 显式配了代理 → 硬闸会忽略它，报 proxy-forbidden（配了不生效最坑）；
+ *   · prefer-direct 且这次失败了 → 给 proxy-suggested 提示（只是提示，不拦）。
+ */
+export function browserEgressVerdict(
+  cfg: any,
+  engine: string,
+  resolved?: { slotKey?: string; proxy?: string } | null,
+  opts: {
+    failed?: boolean;
+    sets?: { mustProxy?: readonly string[]; mustDirect?: readonly string[]; preferDirect?: readonly string[] };
+  } = {},
+): BrowserEgressVerdict {
+  const id = String(engine ?? "").trim().toLowerCase();
+  const tier = browserEgressTier(id, opts.sets);
+  const hasProxy = !!(resolved && typeof resolved.proxy === "string" && resolved.proxy.trim() !== "");
+  if (tier === "must-proxy" && !hasProxy) {
+    // 静默直连是这里最坏的选项：DNS 被污染时页面「加载失败」，用户会去查网络而不是查配置。
+    return {
+      ok: false,
+      tier,
+      code: "proxy-required",
+      message: `engine "${id}" requires a proxy: browserProxy is empty and no dsh-browser-cdp candidate is readable; direct connection cannot work for this engine`,
+    };
+  }
+  if (tier === "must-direct") {
+    const picked = readEgressMode(cfg?.browserEgress, id);
+    if (picked.mode !== undefined && picked.mode !== "direct") {
+      return {
+        ok: false,
+        tier,
+        code: "proxy-forbidden",
+        message: `engine "${id}" must stay direct: routing it through a proxy triggers anti-bot checks; remove it from browserProxy/browserEgress (the hard gate ignores proxy mode anyway)`,
+      };
+    }
+  }
+  if (tier === "prefer-direct" && !hasProxy && opts.failed === true) {
+    return {
+      ok: true,
+      tier,
+      code: "proxy-suggested",
+      message: `engine "${id}" failed on a direct connection; configuring a proxy may help (it is optional for this engine)`,
+    };
+  }
+  return { ok: true, tier };
+}
+
 /**
  * 读某个引擎的显式出口档位（0.23.0-rc.10：键与值都归一化）。
  *

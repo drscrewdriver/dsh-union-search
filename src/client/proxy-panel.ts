@@ -11,6 +11,8 @@
  */
 
 import * as react from "react";
+// 0.39.0-rc.5（Phase H / task_H.3）：出口分层的纯逻辑在共享模块里（宿主侧与单测同一份实现）。
+import { egressConflictWarnings } from "../egress-tiers";
 
 /** 中文文案。 */
 const ZH: Record<string, string> = {
@@ -86,6 +88,7 @@ const ZH: Record<string, string> = {
     poolOpenDone: "已升级为有头（同一个 profile）",
     poolOpenFailed: "升级失败",
     poolNoProxy: "（直连）",
+    egressConflictWarn: "配置矛盾：以下引擎被硬闸锁死直连，" + "写成代理也不会生效：",
 }
 
 /** 英文文案。 */
@@ -162,6 +165,7 @@ const EN: Record<string, string> = {
     poolOpenDone: "Escalated to headed (same profile)",
     poolOpenFailed: "Escalation failed",
     poolNoProxy: "(direct)",
+    egressConflictWarn: "Config conflict: these engines are hard-gated to direct, " + "so marking them proxy has no effect:",
 }
 
 /** 面板文案入口：`ui.ts` 启动时 `Object.assign` 进 I18N.zh / I18N.en。 */
@@ -186,6 +190,8 @@ export const EGRESS_BROWSER_HARD_GATE: string[] = ["baidu_browser", "so360_brows
 
 /** 浏览器层缺省走代理的引擎（与 `DEFAULT_BROWSER_EGRESS` 的 proxy 项一致）；它们同时是外网档 = 恒有头。 */
 export const EGRESS_BROWSER_DEFAULT_PROXY: string[] = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser", "google_hk_browser"]
+
+
 
 const h = react.createElement
 
@@ -383,6 +389,18 @@ function followBlock(p: ProxyPanelProps): any {
     h("p", { className: "dshfs-hint" }, t.followAuthNote))
 }
 
+/** 抗风控硬闸与用户配置的冲突提示（无冲突时不渲染，不占屏）。 */
+function conflictBlock(p: ProxyPanelProps, t: any): any {
+  const ids = egressConflictWarnings({
+    candidates: p.follow && Array.isArray(p.follow.proxies) ? p.follow.proxies.map((entry) => entry.display) : [],
+    browserEgress: p.browserEgress,
+    mustDirect: EGRESS_BROWSER_HARD_GATE,
+  })
+  if (ids.length === 0) return null
+  return h("p", { className: "dshfs-hint", key: "egress-conflict", style: { color: "var(--dsw-alias-state-warn-primary, #b45309)" } },
+    t.egressConflictWarn + " " + ids.join(", "))
+}
+
 const WINDOW_MODES: Array<{ value: string; key: string }> = [
   { value: "", key: "windowAuto" },
   { value: "headless", key: "windowHeadless" },
@@ -507,6 +525,7 @@ export function proxySectionChildren(p: ProxyPanelProps): any[] {
   return [
     h("p", { className: "dshfs-hint", key: "intro" }, t.proxyIntroHint),
     followBlock(p),
+    conflictBlock(p, t),
     h("div", { className: "dshfs-field", key: "http-input" },
       h("div", { className: "dshfs-label" }, p.follow && p.follow.source === "local" ? t.proxyHttpLabel + " · " + t.followLegacyActive : t.proxyHttpLabel),
       textInput({ value: p.httpsProxy, placeholder: t.proxyHttpPh, disabled, onChange: p.onChangeHttpsProxy }),

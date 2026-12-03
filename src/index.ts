@@ -58,7 +58,7 @@ import { searchAliyun } from "./engines/keyed/aliyun";
 import { zhihuMcpHeaders, zhihuToSources, searchZhihuGlobal, searchZhihuSite } from "./engines/mcp";
 import { REL_TO_ONE, searchZhipu, searchBocha, searchMetaso } from "./engines/keyed/domestic";
 import { doubaoTimeRange, DOUBAO_ERROR_HINTS, searchDoubao } from "./engines/keyed/doubao";
-import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS } from "./engines/common";
+import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS, browserEgressTier, browserEgressVerdict, MUST_PROXY_BROWSER_ENGINES, MUST_DIRECT_BROWSER_ENGINES, PREFER_DIRECT_BROWSER_ENGINES } from "./engines/common";
 // 段 4（0.24.0）：浏览器 SERP 桥 —— 真浏览器访问搜索引擎并把 DOM 抽成结构体。
 import { browserSearch as browserSearchEngine, listSerpEngines, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, isBrowserProvider, searchBrowserProvider, setBrowserSearchLang } from "./engines/browser/serp";
 import { OUR_LEGACY_PROVIDER_IDS, classifyPin, computeTakeoverState, rollbackPinnedFields } from "./provider-takeover";
@@ -1516,6 +1516,15 @@ function apply(ctx, config) {
             // 不要在这里静默返回空数组。
             // 0.39.0-rc.3：yandex 的 lang= 取自本次 cfg（空 = 按 env 推断）。
             setBrowserSearchLang(cfg?.browserSearchLang);
+            // 0.39.0-rc.5 / task_H.2: diagnose egress before dispatching.
+            const browserEgress = resolveBrowserEgress(cfg, engine);
+            const egressVerdict = browserEgressVerdict(cfg, engine, browserEgress);
+            if (egressVerdict.ok === false) {
+              lastError = new Error(egressVerdict.message ?? `engine "${engine}" has a misconfigured egress`);
+              if (engine === preferred) preferredFailure = egressVerdict.message ?? "browser egress misconfigured";
+              logger.warn(`union-search: engine "${engine}" blocked - ${egressVerdict.message}`);
+              continue;
+            }
             result = await searchBrowserProvider(
               BROWSER_PROVIDER_IDS[engine],
               getBrowserFetch(),
@@ -1523,7 +1532,7 @@ function apply(ctx, config) {
               request.maxResults,
               effSignal,
               // 段 5 · rc.3：浏览器层出口（硬闸 > 显式 > 默认表 > 直连）。
-              resolveBrowserEgress(cfg, engine),
+              browserEgress,
             );
           } else if (engine === "exa") {
             // exa：有 key 走 REST，无 key 走 keyless MCP（免费）
@@ -2312,7 +2321,10 @@ function apply(ctx, config) {
         case "ecosia_browser":
         case "brave_browser":
           setBrowserSearchLang(cfg?.browserSearchLang);
-          return await searchBrowserProvider(BROWSER_PROVIDER_IDS[engine], getBrowserFetch(), q, n, undefined, resolveBrowserEgress(cfg, engine));
+          const egress = resolveBrowserEgress(cfg, engine);
+          const verdict = browserEgressVerdict(cfg, engine, egress);
+          if (verdict.ok === false) return { ok: false, error: verdict.message ?? "browser egress misconfigured" };
+          return await searchBrowserProvider(BROWSER_PROVIDER_IDS[engine], getBrowserFetch(), q, n, undefined, egress);
         case "exa": {
           const key = await resolveApiKey("EXA_API_KEY", "exaApiKey");
           if (key) return await searchExa(q, n, key, tr);
@@ -3349,6 +3361,7 @@ export {
 export { browserSearch, listSerpEngines, SERP_ENGINES, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, BROWSER_EXPLICIT_ONLY, BROWSER_FALLBACK_ENGINES, isBrowserProvider, searchBrowserProvider, yandexLang } from "./engines/browser/serp";
 // 0.23.0-rc.10：审计用例要跨表比对，这张表必须可见（FREE_ENGINES 早已在下面的本地导出块里）。
 export { BROWSER_TIER_ENGINES } from "./engines/route";
+export { egressConflictWarnings } from "./egress-tiers";
 // 0.24.0 feature.1：引擎标签矩阵（纯数据模块 re-export，client 半直接 import 同源）
 export { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "./engines/tags";
 // 0.24.1：批量启用/禁用的纯计算（client 半同源；导出面新增 1 项，基线同步 + CHANGELOG 记账）
@@ -3442,6 +3455,11 @@ export {
   NEVER_PROXY_BROWSER_ENGINES,
   OFFSHORE_BROWSER_ENGINES,
   DEFAULT_BROWSER_EGRESS,
+  browserEgressTier,
+  browserEgressVerdict,
+  MUST_PROXY_BROWSER_ENGINES,
+  MUST_DIRECT_BROWSER_ENGINES,
+  PREFER_DIRECT_BROWSER_ENGINES,
   REQUIRES_BROWSER_ENGINES,
   requiresBrowser,
   searchKimi,
