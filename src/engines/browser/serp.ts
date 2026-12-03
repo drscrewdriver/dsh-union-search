@@ -694,7 +694,12 @@ export async function browserSearch(
         // 落点与请求地址不同时必须把落点说出来：obscura 实测 run3 跳到
         // bioc-static.cdn.bcebos.com/pages/ds_svcp.html，只说 baidu.com/s?wd=…
         // 会让人以为「百度结果页被判成验证码」，其实页面早被重定向走了。
-        (landed !== "" && landed !== url ? ` (landed on ${landed})` : ""),
+        (landed !== "" && landed !== url ? ` (landed on ${landed})` : "") +
+        // 0.39.0-rc.3（task_D.1）：说清「怎么过」和「过完怎么办」。
+        // 旧文案只指了路（去哪个窗口），没说两步关键动作：滑块得**用手拖**（脚本模拟轨迹
+        // 过不去，也不该做），以及过完之后**不用重新配任何东西**——同一 profile 会复用，
+        // 直接重试即可。缺这两句时，用户过完验证码仍然不知道下一步该干什么。
+        `; if it is a slider, drag it by hand (a scripted drag does not pass); once solved the same browser profile is reused, so just retry this search`,
       value: { engine: engineId, engineLabel: engine.label, query, finalUrl, statusCode },
     };
   }

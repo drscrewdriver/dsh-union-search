@@ -201,6 +201,19 @@ test("browserSearch: empty-serp 在落点与请求相同时不加落点后缀（
   assert.ok(!/\(landed on /.test(res.message), "落点等于请求地址时不该加后缀: " + res.message);
 });
 
+// ── 0.39.0-rc.3（task_D.1）：撞墙文案要写清「怎么过、过完怎么办」────────────
+test("bot-wall 文案写明滑块需人工拖、且过完同 profile 直接重试", async () => {
+  const svc = stubSvc(BAIDU_CAPTCHA_HTML, {
+    finalUrl: "https://wappass.baidu.com/static/captcha/tuxing.html?ak=x",
+  });
+  const res = await browserSearch(svc, { engine: "baidu", query: "q" });
+  assert.equal(res.code, "bot-wall");
+  assert.match(res.message, /slider/i, "要说清是滑块: " + res.message);
+  assert.match(res.message, /by hand|manual/i, "要说清必须人工拖（脚本过不去）: " + res.message);
+  assert.match(res.message, /reused/i, "要说清同一 profile 会被复用: " + res.message);
+  assert.match(res.message, /retry/i, "要给下一步动作：重试: " + res.message);
+});
+
 // ── 0.39.0-rc.2（task_B.1/B.2）：humanCheck 假阴性的兜底 ────────────────────
 // 根因：百度是**导航到 ds_svcp.html 之后**才渲染滑块 UI，transport 探针在 t≈0ms
 // 跑，那时 DOM 里没有验证特征 → detected:false 是必然的。旧代码在 detected:false
