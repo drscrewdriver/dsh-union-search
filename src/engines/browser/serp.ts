@@ -13,6 +13,7 @@
 // 这里只做**单引擎单请求**，不做回退链/冷却/并发——那是 MVP 之后的事。
 import { detectDomesticBotWall } from "../common";
 import {
+  extractCardText,
   extractRows,
   isSelfHostUrl,
   isUsableResultUrl,
@@ -134,6 +135,31 @@ export interface SerpEngine {
    * 结果仍可能有效）；只在 notes 里记一句，让用户知道渠道没压住。
    */
   warmup?: string;
+  /**
+   * AI 摘要卡片的类名判据（0.39.0-rc.5 · Phase G）。
+   *
+   * 为什么需要单独一个字段：AI 摘要块**没有可点真链**，过不了 `spec.row` 的 URL 校验，
+   * 但它和普通网页卡共用 `.c-container` 容器。只有类名（+ `spec.classify`）能把两者分开。
+   *
+   * ⚠️ 这是**启发式**：真机样本尚未覆盖全部 AI 卡变体，选择器需要后续真机复核后收敛。
+   * 因为 `aiWaitMs` 默认 `0`、`"ai"` 也不在默认 `includeKinds` 里，猜错的代价只是
+   * 「多一条不进 sources 的 note」或「AI 卡被归到 ai/aggregate 而依旧不出现」。
+   */
+  aiClassRe?: RegExp;
+  /**
+   * 百度 AI 摘要的「有界等待」预算（ms，0.39.0-rc.5 · Phase G）。
+   *
+   * 背景：AI 摘要是**假异步**——首屏 HTML 里还没有它，几秒后才由页面 JS 插入。
+   * transport 只有 `fetchRenderedHtml` / `resolveUrl`，**没有 `waitForSelector`**（且本计划
+   * 明令不碰 dsh-browser-cdp），所以「等待」只能用**一次有界重渲染**近似：
+   * 睡 `aiWaitMs`，再整页取一次，然后只捡 AI 文本。
+   *
+   * 语义（与 plan/task_G.2 对齐）：
+   *   - `0`（默认）→ **完全跳过**，不产生任何额外请求，行为与今天逐字节一致；
+   *   - `>0` → 首屏没捡到 AI 文本时，最多再做**一次**重渲染；硬上限 `Math.min(aiWaitMs, 8000)`；
+   *     重渲染失败/超时只记 note，绝不影响已有结果。
+   */
+  aiWaitMs?: number;
 }
 
 /**
@@ -150,7 +176,20 @@ export interface SerpEngine {
  */
 const BAIDU_BAIKE_TPL = /sg_kg_entity|bk_polysemy|baikan_index|baike/i;
 
-function classifyBaidu({ attrs, url }: { attrs: Record<string, string>; url: string }): RowKind {
+/**
+ * 百度 AI 摘要卡的类名判据（0.39.0-rc.5 · Phase G）。
+ *
+ * 真机依据有限：AI 摘要块与普通结果卡共用 `.c-container`，且**没有真链**（这点已被
+ * `classifyBaidu` 的 `isSelfHostUrl` 分支独立证实——`new_baikan_index` 那类卡同样落在
+ * `nourl.ubs.baidu.com`）。所以这里只按类名做**保守**识别，宁可漏判（→ 落到 aggregate/other，
+ * 依旧不进 sources）也不误判（→ 把普通网页卡标成 ai，同样不进 sources，但会多一条 note 噪音）。
+ */
+const BAIDU_AI_CLASS = /(?:^|\s)(?:ai[-_]?(?:summary|answer|answer-card)|aianswer|deepsearch[-_]?ai|result-op\s+ai)(?:\s|$)/i;
+
+function classifyBaidu({ attrs, classes, url }: { attrs: Record<string, string>; classes: string; url: string }): RowKind {
+  // ⓪ AI 摘要（Phase G）：**最先判**——它既没有真链也不该被当成 aggregate 丢掉文本，
+  // 但文本走 notes 旁路（见 browserSearch），所以这里只需要一个准确的 kind 标记。
+  if (BAIDU_AI_CLASS.test(classes) || BAIDU_AI_CLASS.test(String(attrs.tpl ?? ""))) return "ai";
   // ① 无真链（占位域 / 站内聚合）→ aggregate，优先于任何 tpl 判定
   if (isSelfHostUrl(url)) return "aggregate";
   const tpl = String(attrs.tpl ?? "");
@@ -177,6 +216,9 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
       classify: classifyBaidu,
     },
     note: "mu 属性 10/11 覆盖（第 11 个是无 tpl 无 mu 的广告位，被自然丢弃）；零 URL 还原；实测零验证码",
+    // Phase G：AI 摘要默认**关**（0 = 不产生任何额外请求），AI 文本只进 notes 不进 sources。
+    aiClassRe: BAIDU_AI_CLASS,
+    aiWaitMs: 0,
   },
   so360: {
     id: "so360",
@@ -503,6 +545,30 @@ export type BrowserSearchResult =
 const DEFAULT_MAX = 10;
 const MAX_MAX = 50;
 
+/**
+ * 可中断的等待（Phase G 的「有界等待」用）。
+ *
+ * 为什么要可中断：`signal` 一断（宿主取消 / 上层超时），一次 8 s 的裸 `setTimeout`
+ * 会让调用方在取消后继续挂 8 s 才返回。这里把 abort 变成「立刻 resolve」，
+ * 让取消语义在等待段也成立。
+ */
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!(ms > 0)) return Promise.resolve();
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    const onAbort = () => {
+      clearTimeout(timer);
+      done();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function kindCounts(rows: RowResult[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const row of rows) out[row.kind] = (out[row.kind] ?? 0) + 1;
@@ -603,10 +669,10 @@ export async function browserSearch(
     }
   }
 
-  let rendered;
-  try {
-    rendered = await svc.fetchRenderedHtml(
-      {
+  // Phase G（0.39.0-rc.5）：主抓取请求体抽成变量，供 AI 摘要的「有界重渲染」原样复用
+  // （只覆写 timeoutMs）。抽出来是为了保证两次请求的出口/窗口形态/头**逐字段一致**——
+  // 手抄一份最容易在后续加字段时只改一处，重渲染悄悄跑在另一套出路上。
+  const mainReq: Parameters<BrowserFetchService["fetchRenderedHtml"]>[0] = {
         url,
         waitUntil: "load",
         maxBytes: 3_000_000,
@@ -621,10 +687,11 @@ export async function browserSearch(
         quickSearch: request.quickSearch !== false,
         // 0.23.0-rc.3：出口透传。只带非空项——把 proxy:'' 显式传下去会让 transport
         // 认为「出口=空串」，与「没配代理」在日志里无法区分。
-        ...(quickSearchOptions ? { quickSearchOptions } : {}),
-      },
-      signal,
-    );
+    ...(quickSearchOptions ? { quickSearchOptions } : {}),
+  };
+  let rendered;
+  try {
+    rendered = await svc.fetchRenderedHtml(mainReq, signal);
   } catch (error) {
     return {
       ok: false,
@@ -706,6 +773,48 @@ export async function browserSearch(
 
   // ② 抽取
   let all = extractRows(html, engine.spec);
+
+  // ②-b 百度 AI 摘要（0.39.0-rc.5 · Phase G）。
+  //
+  // 为什么放在抽取之后：它**不产出行**——AI 块没有可点真链，过不了 `extractRows` 的 URL
+  // 校验，任何「塞进 rows/sources」的写法都会让 LLM 拿到一条点不开的来源。文本只能走 notes。
+  //
+  // 为什么默认零行为：`aiWaitMs === 0` 时整段跳过，连一次 `extractCardText` 都不做，
+  // 保证默认配置下的请求次数/返回体与 rc.4 **逐字节一致**（AI 是七项里价值最低的，
+  // 不能因为它给默认路径加任何成本）。
+  const aiWaitRaw = Math.min(Math.max(Math.floor(Number(engine.aiWaitMs) || 0), 0), 8000);
+  if (engineId === "baidu" && engine.aiClassRe && aiWaitRaw > 0) {
+    let aiText = extractCardText(html, engine.spec.row, engine.aiClassRe);
+    if (aiText === "") {
+      // 有界等待：transport 没有 waitForSelector（且本计划不碰 dsh-browser-cdp），
+      // 所以「等 AI 出现」只能近似成「睡一会儿再整页取一次」。**只做一次**，不做轮询——
+      // 轮询会把 45 s 抓取预算吃穿，而 AI 摘要本身不是搜索结果的一部分。
+      await sleepAbortable(aiWaitRaw, signal);
+      try {
+        const again = await svc.fetchRenderedHtml(
+          { ...mainReq, timeoutMs: Math.max(aiWaitRaw + 15_000, 20_000) },
+          signal,
+        );
+        if (again && again.ok === true) {
+          const againHtml = String(again.html ?? "");
+          aiText = extractCardText(againHtml, engine.spec.row, engine.aiClassRe);
+          if (aiText === "") {
+            notes.push(`AI 摘要重渲染后仍未命中（等待 ${aiWaitRaw} ms）——该页本次没有 AI 摘要块`);
+          }
+        } else {
+          const e = (again as { error?: { code?: string; message?: string } } | null)?.error;
+          const why = e?.code ? `${e.code}: ${e.message ?? ""}` : "no-html";
+          notes.push(`AI 摘要重渲染失败（等待 ${aiWaitRaw} ms）：${why} —— 已有结果不受影响`);
+        }
+      } catch (error) {
+        notes.push(
+          `AI 摘要重渲染抛错（等待 ${aiWaitRaw} ms）：${error instanceof Error ? error.message : String(error)} —— 已有结果不受影响`,
+        );
+      }
+    }
+    // 只截断到 300 字：AI 摘要动辄上千字，整段灌进 notes 会挤占结果通道。
+    if (aiText !== "") notes.push(`百度 AI 摘要（未经核实）：${aiText}`);
+  }
 
   // ③ 跳转壳解析（0.23.0-rc.11）：brave 的 href 只是中间态，真链要让浏览器逐条跟随。
   if (engine.resolveLinks === true && all.length > 0) {

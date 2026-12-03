@@ -1,3 +1,24 @@
+## 0.39.0-rc.4 — 百度 AI 摘要（假异步，默认关）
+
+计划：`.agents/plans/browser-search-hardening` Phase G（task_G.1–G.3）。
+
+- **`RowKind` 增 `"ai"`**：百度 AI 摘要块与普通结果卡共用 `.c-container`、但没有可点真链，
+  靠类名（`ai-summary` / `aianswer` / `deepsearch-ai` 等）单独归类。`"ai"` **不进**默认
+  `includeKinds=["web"]`，所以默认行为零变化；带真链的 AI 卡（引用来源卡）会被正确标成
+  `ai` 而不是 `web`/`aggregate`。
+- **`aiWaitMs`（默认 `0` = 完全跳过）**：AI 摘要是「假异步」——首屏 HTML 里没有它，几秒后
+  才由页面 JS 插入。transport 只有 `fetchRenderedHtml`/`resolveUrl`、**没有 `waitForSelector`**
+  （本计划明令不碰 `dsh-browser-cdp`），所以「等待」用**一次有界重渲染**近似：睡 `aiWaitMs`
+  后整页再取一次，只捡 AI 文本。硬上限 `Math.min(aiWaitMs, 8000)`；失败/超时只记 note，
+  不影响已有结果；`signal` 中断时等待立刻返回。
+- **AI 文本只进 `notes`，绝不进 `sources`**：格式 `百度 AI 摘要（未经核实）：<截断 300 字>`。
+  无 AI 块时不产生任何 note（不留噪音）。
+- 主抓取请求体抽成 `mainReq` 供重渲染复用，保证两次请求的出口/窗口形态/头逐字段一致。
+
+单测 5 条（`test/browser-serp.test.mjs`）：AI 卡判 `ai` 且默认不进 sources / `aiWaitMs=0`
+零额外请求零 note / 首屏无 AI 时重渲染一次取到文本 / 重渲染仍无 AI 只记一句 / 重渲染失败
+不抛错。全量 **537/537 绿**。
+
 ## 0.39.0-rc.3 (2026-12-04)
 **撞墙文案补「怎么过、过完怎么办」（缺口 D）。**
 

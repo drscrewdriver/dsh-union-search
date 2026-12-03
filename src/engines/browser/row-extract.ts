@@ -18,7 +18,7 @@ export type RowUrlSource =
   | { from: "href"; sel: string };
 
 /** 结果卡类型。数据层全保留；呈现层可按键筛。 */
-export type RowKind = "web" | "baike" | "news" | "video" | "aggregate" | "other";
+export type RowKind = "web" | "baike" | "news" | "video" | "aggregate" | "ai" | "other";
 
 export interface RowSpec {
   /** 容器选择器。 */
@@ -291,4 +291,35 @@ export function splitByPresentation(
   opts: { includeKinds?: RowKind[]; max?: number } = {},
 ): { all: RowResult[]; visible: RowResult[] } {
   return { all: rows, visible: selectForPresentation(rows, opts) };
+}
+
+/**
+ * 取「匹配某类名的首张卡片」的正文（0.39.0-rc.5 · Phase G）。
+ *
+ * 为什么单独一个函数而不是复用 `extractRows`：AI 摘要块**没有可点真链**，
+ * 它过不了 `extractRows` 的 URL 校验（会被当噪音丢掉），但它的**文本**是唯一有价值的部分。
+ * 所以走一条只读文本、不产出 `RowResult` 的旁路，天然满足「AI 不进 sources」。
+ *
+ * @param html    渲染后的整页 HTML
+ * @param rowSel  卡片容器选择器（与 spec.row 同源）
+ * @param classRe 判定 AI 卡的类名正则（对容器 class 全串匹配）
+ * @param max     截断字数（默认 300，防止整段摘要灌进 notes）
+ */
+export function extractCardText(
+  html: string,
+  rowSel: string,
+  classRe: RegExp,
+  max = 300,
+): string {
+  if (!html || !rowSel) return "";
+  const $ = cheerio.load(html);
+  let out = "";
+  $(rowSel).each((_, el) => {
+    if (out) return;
+    const classes = String((el as { attribs?: Record<string, string> }).attribs?.class ?? "");
+    if (!classRe.test(classes)) return;
+    const text = $(el).text().replace(/\s+/g, " ").trim();
+    if (text) out = text;
+  });
+  return out.length > max ? out.slice(0, max) : out;
 }

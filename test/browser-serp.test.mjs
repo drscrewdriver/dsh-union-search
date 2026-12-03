@@ -683,3 +683,118 @@ test("google_browser：consent 落点同样判 bot-wall", async () => {
   assert.equal(res.ok, false);
   assert.equal(res.code, "bot-wall", "同意书页必须报 bot-wall，不能报 empty-serp");
 });
+
+// ── Phase G（0.39.0-rc.5）：百度 AI 摘要「假异步」────────────────────────
+// AI 块和普通卡共用 .c-container，但没有可点真链，所以它**永远不该进 sources**；
+// 唯一出路是 notes。默认（aiWaitMs=0）必须做到零额外请求、零 note。
+//
+// 注意两种 AI 卡：
+//   ① 带真链的（引用来源卡）→ 能过 extractRows 的 URL 校验，kind 必须是 "ai"；
+//   ② 不带真链的（纯摘要块）→ 在 URL 校验那一步就被丢掉（既有语义，不动），
+//      它的文本只能靠 notes 旁路取（extractCardText 不经过 URL 校验）。
+// 两件事分开断言，否则会把「URL 校验丢行」误当成「AI 识别失败」。
+const BAIDU_NO_AI_HTML = `<html><body>
+<div id="content_left">
+  <div class="result c-container" tpl="www_index" mu="https://www.deepseek.com/harness/">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=AAA">DeepSeek Harness|共探智能上限</a></h3>
+    <div class="c-abstract">Harness 现在,开箱即用</div>
+  </div>
+  <div class="result c-container" tpl="www_index" mu="https://github.com/deepseek-ai/harness">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=BBB">deepseek-ai/harness - GitHub</a></h3>
+  </div>
+</div></body></html>`;
+
+const BAIDU_AI_HTML = `<html><body>
+<div id="content_left">
+  <div class="result c-container ai-summary" tpl="ai_summary" mu="https://www.deepseek.com/harness/overview">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=AI1">DeepSeek Harness 是什么？</a></h3>
+    <div class="ai-summary-content">DeepSeek Harness 是深度求索推出的智能体运行时框架，支持插件、会话与工作区。</div>
+  </div>
+  <div class="result c-container" tpl="www_index" mu="https://www.deepseek.com/harness/">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=AAA">DeepSeek Harness|共探智能上限</a></h3>
+    <div class="c-abstract">Harness 现在,开箱即用</div>
+  </div>
+  <div class="result c-container" tpl="www_index" mu="https://github.com/deepseek-ai/harness">
+    <h3 class="t"><a href="http://www.baidu.com/link?url=BBB">deepseek-ai/harness - GitHub</a></h3>
+  </div>
+</div></body></html>`;
+
+/** 每次调用返回不同 HTML 的 stub（首屏 / 重渲染两阶段）。 */
+function seqSvc(htmls) {
+  return {
+    calls: [],
+    async fetchRenderedHtml(req) {
+      this.calls.push(req);
+      const html = htmls[Math.min(this.calls.length - 1, htmls.length - 1)];
+      if (html && html.__fail) return { ok: false, error: html.__fail };
+      return { ok: true, finalUrl: req.url, statusCode: 200, html, truncated: false };
+    },
+  };
+}
+
+/** 临时改引擎的 aiWaitMs，跑完恢复（SERP_ENGINES 是共享常量表）。 */
+async function withAiWait(ms, fn) {
+  const engine = SERP_ENGINES.baidu;
+  const prev = engine.aiWaitMs;
+  engine.aiWaitMs = ms;
+  try {
+    return await fn(engine);
+  } finally {
+    engine.aiWaitMs = prev;
+  }
+}
+
+test("Phase G：带真链的 AI 摘要卡判为 kind=ai，且默认不进 sources", async () => {
+  const res = await browserSearch(stubSvc(BAIDU_AI_HTML), {
+    engine: "baidu",
+    query: "q",
+    includeKinds: ["web", "ai"],
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.value.kindCounts.ai, 1, "AI 块必须被单独标成 ai");
+  assert.equal(res.value.kindCounts.web, 2, "普通网页卡不受影响");
+
+  // 默认 includeKinds=["web"] —— AI 不进 sources（G.1 的「不改默认行为」）。
+  const dflt = await browserSearch(stubSvc(BAIDU_AI_HTML), { engine: "baidu", query: "q" });
+  assert.equal(dflt.ok, true);
+  assert.ok(dflt.value.sources.every((s) => s.kind === "web"), "sources 里不该出现 ai 行");
+  assert.ok(!dflt.value.notes.some((n) => n.includes("AI 摘要（未经核实）")), "默认路径不产生 AI note");
+});
+
+test("Phase G：aiWaitMs=0 时完全跳过（零额外请求、零 note）", async () => {
+  const svc = seqSvc([BAIDU_AI_HTML, BAIDU_AI_HTML]);
+  const res = await withAiWait(0, () => browserSearch(svc, { engine: "baidu", query: "q" }));
+  assert.equal(res.ok, true);
+  assert.equal(svc.calls.length, 1, "默认必须只发一次请求");
+  assert.ok(!res.value.notes.some((n) => n.startsWith("百度 AI 摘要")), "默认不产 AI note");
+});
+
+test("Phase G：首屏无 AI → 有界重渲染一次取到 AI 文本（进 notes，不进 sources）", async () => {
+  const svc = seqSvc([BAIDU_NO_AI_HTML, BAIDU_AI_HTML]);
+  const res = await withAiWait(10, () => browserSearch(svc, { engine: "baidu", query: "q" }));
+  assert.equal(res.ok, true);
+  assert.equal(svc.calls.length, 2, "重渲染有且只有一次");
+  const note = res.value.notes.find((n) => n.startsWith("百度 AI 摘要（未经核实）："));
+  assert.ok(note, "AI 文本必须出现在 notes");
+  assert.match(note, /智能体运行时框架/);
+  assert.ok(note.length <= "百度 AI 摘要（未经核实）：".length + 300, "note 必须截断到 300 字内");
+  assert.ok(res.value.sources.every((s) => s.kind === "web"), "sources 长度/内容不受 AI 影响");
+  assert.equal(res.value.sources.length, 2);
+});
+
+test("Phase G：重渲染后仍无 AI → 只记一句，不影响结果", async () => {
+  const svc = seqSvc([BAIDU_NO_AI_HTML, BAIDU_NO_AI_HTML]);
+  const res = await withAiWait(10, () => browserSearch(svc, { engine: "baidu", query: "q" }));
+  assert.equal(res.ok, true);
+  assert.equal(svc.calls.length, 2);
+  assert.ok(res.value.notes.some((n) => n.includes("重渲染后仍未命中")), "必须说明等过但没命中");
+  assert.equal(res.value.sources.length, 2, "结果不受影响");
+});
+
+test("Phase G：重渲染失败 → 记失败原因，不抛错", async () => {
+  const svc = seqSvc([BAIDU_NO_AI_HTML, { __fail: { code: "timeout", message: "cdp timeout" } }]);
+  const res = await withAiWait(10, () => browserSearch(svc, { engine: "baidu", query: "q" }));
+  assert.equal(res.ok, true);
+  assert.ok(res.value.notes.some((n) => n.includes("重渲染失败") && n.includes("timeout")), "失败原因要可见");
+  assert.equal(res.value.sources.length, 2);
+});
