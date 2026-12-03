@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 // 当前插件版本（发布时与 package.json 同步）
-export const PLUGIN_VERSION = "0.35.0";
+export const PLUGIN_VERSION = "0.36.0-rc.1";
 // 检查更新的 npm registry 元数据地址（dsh-union-search 是 npmjs 上的公开包，0.10.15 起统一裸名）
 export const NPM_REGISTRY_URL = "https://registry.npmjs.org/dsh-union-search/latest";
 export const PLUGIN_NPM_URL = "https://www.npmjs.com/package/dsh-union-search";
