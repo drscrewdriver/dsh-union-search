@@ -522,8 +522,12 @@ test("google_browser：URL 走 udm=14（Web 档）且带页码偏移", async () 
     return { ok: true, finalUrl: req.url, statusCode: 200, html: GOOGLE_HTML, truncated: false, humanCheck: { detected: false, kind: null } }; } };
   const res = await browserSearch(svc, { engine: "google", query: "deepseek harness" });
   assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
-  assert.match(calls[0].url, /google\.com\/search\?q=deepseek%20harness&udm=14/, "URL: " + calls[0].url);
-  assert.equal(calls[0].headers.referer, "https://www.google.com/");
+  // 2026-12-04：google 现在先跑一趟 `/ncr` 预热（建立 No-Country-Redirect 状态），
+  // 所以 calls[0] 是预热、calls[1] 才是搜索。顺序本身也是契约，别改成只看最后一条。
+  assert.equal(calls.length, 2, "应当恰好两条请求：预热 + 搜索");
+  assert.match(calls[0].url, /^https:\/\/www\.google\.com\/ncr$/, "第 0 条必须是 /ncr 预热: " + calls[0].url);
+  assert.match(calls[1].url, /google\.com\/search\?q=deepseek%20harness&udm=14/, "URL: " + calls[1].url);
+  assert.equal(calls[1].headers.referer, "https://www.google.com/");
   const v = res.value;
   assert.equal(v.sources.length, 3, "三张 MjjYud 卡都应被抽出");
   for (const s of v.sources) {

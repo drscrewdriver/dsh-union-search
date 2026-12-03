@@ -121,6 +121,19 @@ export interface SerpEngine {
    * 标记），通用文案会把人引向「改版了」的死路。这类引擎必须自己说清怎么救。
    */
   emptyHint?: string;
+  /**
+   * 搜索前必须先访问的预热 URL（2026-12-04，google 的 `/ncr`）。
+   *
+   * 为什么是独立字段而不是拼进 `buildUrl`：Google 的 No-Country-Redirect 是**状态建立**动作，
+   * 不是 URL 参数。实测证据（有头 + socks5）：
+   *   · `.com/search?…&ncr=1`            → 落 `google.com.hk`（**参数无效**）
+   *   · 先导航 `.com/ncr` 再搜 `.com`    → 真留在 `www.google.com`（len 也更大）
+   * 所以必须在同一条 CDP 连接/同一个 tab 里先走一趟预热，再跑 `buildUrl`。
+   *
+   * 失败时的语义：预热失败**不阻断**搜索（最多是落点被重定向到 .com.hk，
+   * 结果仍可能有效）；只在 notes 里记一句，让用户知道渠道没压住。
+   */
+  warmup?: string;
 }
 
 /**
@@ -274,11 +287,13 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
       "在同一个有头窗口里打开 search.brave.com 完成一次真实搜索，再重试即可（之后该 profile 正常）",
     note: "真链需逐条跟随 /go/v1（浏览器端解密；实测 5 条共约 20 s，因为每条都要加载落地页），默认只展开前 5 条；cite 面包屑不等于真链",
   },
-  // 0.24.10（browser-google-cookie-split / task_B.1）：Google。
-  //   · 走 udm=14（Web-only 结果页）：DOM 比全量页小得多、JS 依赖少，无头下的 reCAPTCHA 命中率最低。
+  // 0.24.10（browser-google-cookie-split / task_B.1）：Google（.com 域）。
+  //   · 走 udm=14（Web-only 结果页）：DOM 比全量页小得多、JS 依赖少。
   //     代价是拿不到图片/视频/知识面板卡——搜索场景本来也只用 web 结果。
-  //   · 不用 /search 全量页：那页在无头 + 冷 profile 下几乎必弹同意书或 reCAPTCHA，
-  //     「一次都跑不通的引擎」比「没有这个引擎」更糟（会拖慢整条回退链）。
+  //   · **必须预热**：`ncr: true` 时先单独导航 `https://www.google.com/ncr`
+  //     建立 No-Country-Redirect 状态，之后的 `.com` 搜索才不会被 302 到 `.com.hk`。
+  //     2026-12-04 有头实测：不预热 → 落 `google.com.hk`；预热后 → 真留在 `www.google.com`。
+  //     ⚠️ `ncr=1` 拼在搜索 URL 上**无效**（服务端照旧重定向），必须是独立导航。
   //   · 显式点名才跑（BROWSER_EXPLICIT_ONLY）：自动链里跑外网浏览器 = 用户什么都没点就开窗。
   google: {
     id: "google",
@@ -293,7 +308,28 @@ export const SERP_ENGINES: Record<string, SerpEngine> = {
       snippet: ".VwiC3b, [data-sncf]",
       baseUrl: "https://www.google.com/",
     },
-    note: "udm=14 Web 档；命中 reCAPTCHA/同意书会明确报 bot-wall，不静默返回空数组",
+    // 预热：在跑 buildUrl 之前，先访问这个 URL 建立会话状态（同一条 CDP 连接内）。
+    warmup: "https://www.google.com/ncr",
+    note: "udm=14 Web 档 + /ncr 预热（否则被 302 到 .com.hk）；命中 reCAPTCHA/同意书会明确报 bot-wall",
+  },
+  // google_hk_browser：显式走 HK 域。
+  // 为什么单开一个引擎而不是给 google 加参数：`.com` 和 `.com.hk` 是**两个不同的落点**，
+  // 不是同一个东西的两个名字。代理出口在 HK/SG 时，`.com` 会被服务端 302 到 `.com.hk`，
+  // 所以「想要 .com 结果」和「想要 HK 本地结果」是两种明确不同的意图，必须能分别点名。
+  // 实测（2026-12-04，有头 + socks5）：`.com.hk` 直搜 20 rows，无需预热。
+  google_hk: {
+    id: "google_hk",
+    label: "Google (HK)",
+    buildUrl: (q, page) =>
+      `https://www.google.com.hk/search?q=${encodeURIComponent(q)}&udm=14&hl=en&num=10${page > 1 ? `&start=${(page - 1) * 10}` : ""}`,
+    spec: {
+      row: "#rso div.MjjYud, #search div.MjjYud",
+      url: { from: "child", sel: "a[href^='http']", attr: "href" },
+      title: "h3",
+      snippet: ".VwiC3b, [data-sncf]",
+      baseUrl: "https://www.google.com.hk/",
+    },
+    note: "HK 域落点，无需预热；与 google_browser 的区别是「明确要 HK 结果」而非「被重定向到 HK」",
   },
 };
 
@@ -478,6 +514,34 @@ export async function browserSearch(
       : undefined;
 
   const url = engine.buildUrl(query, page);
+
+  // 2026-12-04：会话状态预热（google 的 `/ncr`）。
+  // 必须在**主搜索之前**、同一个 transport 会话里跑一趟，否则服务端会把 `.com` 302 到 `.com.hk`。
+  // 失败**不阻断**：最多是渠道没压住（落点被重定向），结果仍可能有效，所以在 notes 里记一句。
+  let warmupFailure = "";
+  if (typeof engine.warmup === "string" && engine.warmup !== "") {
+    try {
+      const warm = await svc.fetchRenderedHtml(
+        {
+          url: engine.warmup,
+          waitUntil: "load",
+          maxBytes: 200_000,
+          // 预热只是「建立会话状态」，不需要等页面完全稳定；给短预算免得拖慢主请求。
+          timeoutMs: 15_000,
+          quickSearch: request.quickSearch !== false,
+          ...(quickSearchOptions ? { quickSearchOptions } : {}),
+        },
+        signal,
+      );
+      if (!warm || warm.ok !== true) {
+        const e = (warm as { error?: { code?: string; message?: string } } | null)?.error;
+        warmupFailure = e?.code ? `${e.code}: ${e.message ?? ""}` : "warmup-failed";
+      }
+    } catch (error) {
+      warmupFailure = error instanceof Error ? error.message : String(error);
+    }
+  }
+
   let rendered;
   try {
     rendered = await svc.fetchRenderedHtml(
@@ -535,6 +599,10 @@ export async function browserSearch(
   const notes: string[] = [];
   if (engine.note) notes.push(engine.note);
   if (rendered.truncated) notes.push("HTML 截断：超出传输字节预算，结果可能不全（结果数偏少不代表该引擎无更多结果）");
+  // 预热失败的可见化：不阻断结果，但必须让调用方知道「渠道可能没压住」。
+  if (warmupFailure !== "") {
+    notes.push(`会话预热失败（${engine.warmup}）：${warmupFailure} —— 落点可能被服务端重定向，结果按实际落点为准`);
+  }
 
   // ① 验证码/风控墙：必须在抽取之前判，否则会得到一个「选择器 0 命中」的误导性空数组。
   // 双路径（0.22.0-rc.3）：dsh-browser-cdp 1.17.0 起在页面上下文探测 humanCheck，
@@ -784,6 +852,9 @@ export const BROWSER_PROVIDER_IDS: Record<string, string> = {
   brave_browser: "brave",
   // 0.24.10：Google —— udm=14 Web 档，显式点名才跑（见 BROWSER_EXPLICIT_ONLY）。
   google_browser: "google",
+  // 2026-12-04：HK 域显式落点。与 google_browser 的区别见 SERP_ENGINES.google_hk 注释——
+  // 不预热时 `.com` 会被 302 到 `.com.hk`，两者落点相同；预热后才是两个不同渠道。
+  google_hk_browser: "google_hk",
 };
 
 export const isBrowserProvider = (engine: string): boolean =>
@@ -804,7 +875,9 @@ export const isBrowserProvider = (engine: string): boolean =>
  */
 export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser",
   // 0.24.10：Google 同样只显式点名——自动回退链里跑外网浏览器等于「用户什么都没点就开窗」。
-  "google_browser"];
+  "google_browser",
+  // 2026-12-04：HK 域同理，且它是「明确要 HK 结果」的意图，更不该被自动链带出来。
+  "google_hk_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];

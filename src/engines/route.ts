@@ -1,7 +1,7 @@
 // 引擎注册/智能路由/失败感知回退与同计费去重（rc.6 逐字搬移）
 // AUTO-EXTRACT rc.6：正文自 src/index.js 逐字搬移，除加 export 外未改动。
 
-export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser", "google_browser",
+export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser", "google_browser", "google_hk_browser",
   // 0.25.0/0.36.0/0.37.0/0.38.0：免 key 新增（degoog 需自建实例、wechat/toutiao 默认关、agy 需本机 CLI）
   "degoog", "wechat", "toutiao", "agy"];
 // 段 4 · rc.2（0.22.0）：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器
@@ -14,7 +14,8 @@ export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", 
 // 自动回退链由 EXPLICIT_ONLY 拦住（无头必撞 SmartCaptcha，弹窗比失败更糟）。
 export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser",
   // 0.24.10：Google（udm=14）。显式点名才跑，见 serp.ts 的 BROWSER_EXPLICIT_ONLY。
-  "google_browser"];
+  // 2026-12-04：google_hk_browser 是 HK 域显式落点（与 google_browser 同档，只差落点）。
+  "google_browser", "google_hk_browser"];
 export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(engine);
 export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES,
   // 0.25.0-0.38.0 阶梯：14 个新引擎（顺序 = 发布顺序，便于对照 tag）
@@ -42,7 +43,7 @@ export const requiresBrowser = (engine) => REQUIRES_BROWSER_ENGINES.includes(eng
 // （搜狗 4/4 验证码、360 已有免 key HTTP 通路，浏览器通道属冗余），理由见 serp.ts BROWSER_EXPLICIT_ONLY。
 export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser",
   // 0.24.10：与 serp.ts 的 BROWSER_EXPLICIT_ONLY 必须逐字一致（审计 §4 守）。
-  "google_browser",
+  "google_browser", "google_hk_browser",
   // 0.25.0-0.38.0：显式专用 7 档——yandex_api 缺 folderId 必失败、yuanbao/specstream/tapline 按量付费、
   // agy 只在装了 CLI 的机器上有意义、wechat/toutiao 是抓取类 HTML SERP（进自动链等于每搜都撞验证码，默认关）
   "yandex_api", "yuanbao", "specstream", "tapline", "agy", "wechat", "toutiao"];

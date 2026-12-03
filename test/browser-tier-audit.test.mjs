@@ -20,9 +20,12 @@ const TIER = [...BROWSER_TIER_ENGINES];
 const DOMESTIC = TIER.filter((e) => !OFFSHORE_BROWSER_ENGINES.includes(e));
 const OFFSHORE_TIER = TIER.filter((e) => OFFSHORE_BROWSER_ENGINES.includes(e));
 
-test("审计 §1：浏览器档 8 家全部注册进 ALL_ENGINES / FREE_ENGINES", () => {
-  assert.equal(TIER.length, 8, "档位表应恰好 8 家（3 国内 + 5 外网）");
-  assert.equal(OFFSHORE_TIER.length, 5, "外网档应恰好 5 家：yandex / mojeek / ecosia / brave / google");
+test("审计 §1：浏览器档全部注册进 ALL_ENGINES / FREE_ENGINES", () => {
+  // 2026-12-04：外网档 +google_hk_browser，从 8 → 9（3 国内 + 6 外网）。
+  // 这个数字要跟着 BROWSER_TIER_ENGINES 走，改表时必须同步改这里。
+  assert.equal(TIER.length, 9, "档位表应恰好 9 家（3 国内 + 6 外网）");
+  // 2026-12-04：+google_hk_browser → 6 家。改表必须同步改这里。
+  assert.equal(OFFSHORE_TIER.length, 6, "外网档应恰好 6 家：yandex / mojeek / ecosia / brave / google / google_hk");
   for (const id of TIER) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 不在 ALL_ENGINES：点名时会 "unknown engine"`);
     assert.ok(FREE_ENGINES.includes(id), `${id} 不在 FREE_ENGINES：会被当成计费引擎`);
@@ -154,7 +157,7 @@ test("审计 §10：代理值校验 —— 带凭据/没端口/怪协议一律�
   }
 });
 
-test("审计 §11：8 家逐一走 searchBrowserProvider，出口真的落到 transport 请求体里", async () => {
+test("审计 §11：每家逐一走 searchBrowserProvider，出口真的落到 transport 请求体里", async () => {
   // 这是 Phase 2「透传」的端到端证据：不在 resolveBrowserEgress 上打转，
   // 而是看 transport（browser-fetch 服务）**实际收到**的 quickSearchOptions。
   const seen = [];
@@ -168,13 +171,20 @@ test("审计 §11：8 家逐一走 searchBrowserProvider，出口真的落到 tr
   for (const id of TIER) {
     seen.length = 0;
     await searchBrowserProvider(BROWSER_PROVIDER_IDS[id], svc, "deepseek", 5, undefined, resolveBrowserEgress(cfg, id)).catch(() => {});
-    assert.equal(seen.length, 1, id + " 应发出一次抓取");
-    const opts = seen[0].opts ?? {};
+    // 2026-12-04：带 `warmup` 的引擎（目前只有 google）会先发一次预热，再发搜索。
+    // 所以「抓取次数」按该引擎是否声明 warmup 分别断言，搜索请求取最后一条。
+    const expectsWarmup = id === "google_browser";
+    assert.equal(seen.length, expectsWarmup ? 2 : 1, id + " 抓取次数");
+    if (expectsWarmup) {
+      assert.match(seen[0].url, /\/ncr$/, id + " 第一条应是 /ncr 预热");
+    }
+    const last = seen[seen.length - 1];
+    const opts = last.opts ?? {};
     if (OFFSHORE_TIER.includes(id)) {
       assert.equal(opts.slotKey, "proxy", id + " 应落 proxy 槽");
       assert.equal(opts.proxy, "http://127.0.0.1:30987", id + " 应带上 --proxy-server 的值");
       assert.equal(opts.headless, "headed", id + ' 外网档必须显式下发 headless:"headed"');
-      assert.match(seen[0].url, /^https:\/\//, id + " 应打到该引擎的搜索 URL");
+      assert.match(last.url, /^https:\/\//, id + " 应打到该引擎的搜索 URL");
     } else {
       assert.equal(opts.slotKey, "direct", id + " 硬闸：不下发槽键之外的出口");
       assert.equal(opts.proxy, undefined, id + " 硬闸：不得下发 proxy");

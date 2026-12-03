@@ -1,3 +1,27 @@
+## 0.39.0-rc.0 (2026-12-04)
+**在途改动收口：`google_hk_browser` + `warmup` 预热机制。** 这两件事 2026-12-04 已实装并用真机验过，
+但一直躺在工作区未提交（13 文件 / 6594 行 diff），版本停在 0.38.0。先收口再开新 phase，
+否则后面的改动会和它混在同一批 diff 里，出问题无法二分。
+
+- 新引擎 `google_hk_browser`（SERP 键 `google_hk`）：显式走 `www.google.com.hk` 的 udm=14 Web 档。
+  单开一个引擎而不是给 google 加参数——`.com` 与 `.com.hk` 是**两个不同的落点**，不是同一件事的两个名字：
+  代理出口在 HK/SG 时 `.com` 会被服务端 302 到 `.com.hk`，所以「要 .com 结果」和「要 HK 本地结果」是两种意图。
+  真机（有头 + socks5）：`.com.hk` 直搜 20 rows，无需预热。显式点名才跑，不进自动回退链。
+- 新字段 `SerpEngine.warmup`：搜索前先在同一 transport 会话里导航一趟预热 URL。
+  为什么是独立字段而不是拼进 `buildUrl`——Google 的 No-Country-Redirect 是**状态建立**动作，不是 URL 参数：
+  实测 `.com/search?…&ncr=1` 照旧 302 到 `.com.hk`；先导航 `.com/ncr` 再搜才真留在 `www.google.com`。
+  `google_browser` 已配 `warmup: "https://www.google.com/ncr"`。
+- 预热失败**不阻断**搜索：落点可能被重定向但结果仍可能有效，改为在 `notes` 里记一句
+  「会话预热失败（…）：… —— 落点可能被服务端重定向，结果按实际落点为准」。
+- 注册面同步（六张表 + 客户端列表）：`BROWSER_PROVIDER_IDS` / `BROWSER_TIER_ENGINES` /
+  `EXPLICIT_ONLY_ENGINES` / `OFFSHORE_BROWSER_ENGINES` / `DEFAULT_BROWSER_EGRESS` / `ENGINE_TAGS` /
+  `FREE_ENGINES` / `ALL_ENGINES` / 客户端 `ENGINES` / `EGRESS_BROWSER_DEFAULT_PROXY`。
+  计数型断言跟着改：引擎矩阵 55→56，浏览器档 8→9（外网档 5→6）。
+- 门禁：`tsdown` 构建通过；`npm test` **532/532** 通过；`tsc -p tsconfig.host.json` 与
+  `tsc -p tsconfig.client.json` 均无输出。
+- 顺手清掉一处假变更：这 13 个文件曾被整文件改成 CRLF（6594 行 diff 里 6431 行是换行差），
+  已把只差换行的行还原成 HEAD 形态，真实内容 diff 收敛为 **196 增 / 33 删**，可逐行 review。
+- **发布状态**：`npm publish --tag rc` 本次执行（本机 `npm whoami` 对 registry.npmjs.org = `drscrewdriver`）。
 ## 0.38.0 (2026-12-03)
 **14 引擎阶梯收口（0.25.0 → 0.38.0，一引擎一 minor）。** 逐个落地的引擎与门禁：
 

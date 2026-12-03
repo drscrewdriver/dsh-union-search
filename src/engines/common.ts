@@ -197,7 +197,9 @@ export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "s
  */
 export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser",
   // 0.24.10：Google（udm=14）属外网档，窗口形态先沿用档位默认；按引擎的形态开关在 0.24.11 落地。
-  "google_browser"];
+  "google_browser",
+  // 2026-12-04：HK 域与 .com 同为外网档（同一套代理/窗口策略），只是落点不同。
+  "google_hk_browser"];
 
 /**
  * 浏览器实例的窗口形态（与 dsh-browser-cdp ≥1.22.0 的 `QuickSearchWindowMode` 同义）。
@@ -214,6 +216,8 @@ export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
   yandex_browser: "proxy",
   // 0.24.10：Google 是外网引擎——直连必然被墙，默认跟外网档一起走代理。
   google_browser: "proxy",
+  // 2026-12-04：HK 域同理。
+  google_hk_browser: "proxy",
 };
 /**
  * 解析某引擎的浏览器出口：{slotKey, proxy, headless}。

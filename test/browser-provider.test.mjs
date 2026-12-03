@@ -23,10 +23,10 @@ import {
 } from "../lib/index.js";
 
 // ── 注册自洽 ────────────────────────────────────────────────────────────
-test("八个 _browser 引擎都进了 ALL_ENGINES，且 id 与 SERP 引擎表一一对应", () => {
+test("全部 _browser 引擎都进了 ALL_ENGINES，且 id 与 SERP 引擎表一一对应", () => {
   const ids = Object.keys(BROWSER_PROVIDER_IDS);
   // rc.11：brave_browser 转正后是第 7 个
-  assert.deepEqual(ids.sort(), ["baidu_browser", "brave_browser", "ecosia_browser", "google_browser", "mojeek_browser", "so360_browser", "sogou_browser", "yandex_browser"]);
+  assert.deepEqual(ids.sort(), ["baidu_browser", "brave_browser", "ecosia_browser", "google_browser", "google_hk_browser", "mojeek_browser", "so360_browser", "sogou_browser", "yandex_browser"]);
   for (const id of ids) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 未进 ALL_ENGINES`);
     const serpId = BROWSER_PROVIDER_IDS[id];
