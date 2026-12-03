@@ -10,7 +10,7 @@
 //   ③ rc.3：egress 结果真的传到了 browser-fetch 的请求体里。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Config, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS, browserSearch, searchBrowserProvider } from "../lib/index.js";
+import { Config, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS, BROWSER_TIER_ENGINES, isBrowserProvider, browserSearch, searchBrowserProvider } from "../lib/index.js";
 
 // 与 src/settings.ts 的 resolveConfig 同构：volatile 字段读出来是 {get()} 包装。
 const unwrap = (v) => (v !== null && typeof v === "object" && typeof v.get === "function" ? v.get() : v);
@@ -235,3 +235,35 @@ test("槽键不受窗口形态影响：形态是进程参数，不是出口", ()
   assert.equal(resolveBrowserEgress({ browserProxy: proxy, browserWindowMode: { yandex_browser: "headless" } }, "yandex_browser").slotKey, "proxy");
   assert.equal(resolveBrowserEgress({ browserProxy: proxy, browserWindowMode: { yandex_browser: "headed" } }, "yandex_browser").slotKey, "proxy");
 });
+
+// ── 0.38.0 回归锁：google_browser 默认有头（实测无头新 profile 3/3 被 /sorry/ 拦）──────────
+// 依据①（代码）：src/engines/common.ts 的 OFFSHORE_BROWSER_ENGINES 把 google_browser 归到
+//   外网浏览器档，resolveBrowserEgress 对该档的 tierDefault 给 "headed"
+//   （tierDefault = OFFSHORE_BROWSER_ENGINES.includes(id) ? "headed" : "auto"）。
+// 依据②（实测）：E:/test/rewrite-agently/.tmp-shots/google-cookie-findings.md（同一出口、交错 arm）：
+//   有头 6/6 出结果；无头（全新 profile + 注入有头 cookie）3/3 被 /sorry/ 拦，CDP 抓包证实
+//   cookie 确实上了 /search；profile 隔 7–35 分钟再启动 1/1 被拦；唯一能过的无头组合是
+//   「有头刚热过的整份 profile 立刻无头」4/4，但会衰减。→ 决定因素是窗口形态，不是 cookie，
+//   所以「默认有头」不是口味，是能不能出结果的硬前提。
+// 这三条只锁**已经正确**的默认值，防的是「有人把 google_browser 从外网档删掉/改成 auto」
+// 这种静默回归——它不会让任何既有用例变红，只会让线上每次都撞 /sorry/。
+test("google_browser：空配置下默认就有头（出口是 direct 也不影响形态）", () => {
+  // 传空 cfg 是刻意的：档位默认与出口（direct/proxy）无关，只由 OFFSHORE 表决定。
+  assert.deepEqual(resolveBrowserEgress({}, "google_browser"), { slotKey: "direct", proxy: "", headless: "headed" });
+  assert.equal(OFFSHORE_BROWSER_ENGINES.includes("google_browser"), true, "google_browser 必须留在外网档（有头的前提）");
+});
+
+test("google_browser：用户 browserWindowMode 显式写 headless 时用户赢", () => {
+  assert.equal(resolveBrowserEgress({ browserWindowMode: { google_browser: "headless" } }, "google_browser").headless, "headless");
+  // 形态可被用户改，但档位（有头默认）本身不被写坏：换个引擎实例仍然是有头。
+  assert.equal(resolveBrowserEgress({ browserWindowMode: { google_browser: "headless" } }, "yandex_browser").headless, "headed");
+});
+
+test("google（CSE 简单 client 引擎）不在浏览器引擎表里：没有窗口档位，也不是浏览器 provider", () => {
+  // 它有 API key 通路（BROWSER_PROVIDER_IDS 里只有 google_browser → "google"），
+  // 所以既不该进 BROWSER_TIER_ENGINES，也不该被 isBrowserProvider 认成浏览器引擎；
+  // 否则设置页会渲染出一个点了就 unknown-engine 的浏览器开关。
+  assert.equal(BROWSER_TIER_ENGINES.includes("google"), false);
+  assert.equal(isBrowserProvider("google"), false);
+});
+
