@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractSo360Web, extractSo360Image, extractSo360News, detectDomesticBotWall, classifyFailure, routeEngines, normalizeDisabledEngines, requiresBrowser, REQUIRES_BROWSER_ENGINES, ALL_ENGINES, FREE_ENGINES } from "../lib/index.js";
+import { extractSo360Web, extractSo360Image, extractSo360News, detectDomesticBotWall, classifyFailure, routeEngines, normalizeDisabledEngines, requiresBrowser, REQUIRES_BROWSER_ENGINES, ALL_ENGINES, FREE_ENGINES, so360SearchUrl } from "../lib/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fix = (f) => readFileSync(path.join(here, "fixtures", "engines", f), "utf8");
@@ -86,4 +86,23 @@ test("rc.6 收口: baike/bimage 标 requiresBrowser；新 id 全部入 ALL_ENGIN
   assert.ok(!requiresBrowser("so360"));
   assert.ok(["baike", "bimage"].every((e) => REQUIRES_BROWSER_ENGINES.includes(e)), "段 1 baike/bimage 仍属 requiresBrowser（不钉死总数，段 2 rc.5 会追加海外引擎）");
   assert.deepEqual(normalizeDisabledEngines(["so360", "so360-baike", "so360-image", "so360-news", "bogus"]), ["so360", "so360-baike", "so360-image", "so360-news"]);
+});
+
+// 0.41.0 翻页：so360 是唯一有真机证据的 HTTP 翻页档（2026-12-05 实测 pn=1/2/3 结果集不同）。
+// 这里钉的是「参数拼装」——page=1/缺省**不得**出现 pn（否则第 1 页的 URL 与改动前不一致，
+// 缓存键与线上行为都会漂）；page>1 必须带 pn，且非法值要归一成第 1 页。
+test("0.41.0 翻页: so360 只在 page>1 时带 pn，缺省/非法值退回第 1 页", () => {
+  const base = so360SearchUrl("深度求索");
+  assert.ok(!/[?&]pn=/.test(base), `page 缺省不应带 pn，实际 ${base}`);
+  assert.equal(so360SearchUrl("深度求索", 1), base, "page=1 应与缺省逐字相同");
+  assert.match(so360SearchUrl("深度求索", 2), /[?&]pn=2(&|$)/, "page=2 拼 pn=2");
+  assert.match(so360SearchUrl("深度求索", 3), /[?&]pn=3(&|$)/, "page=3 拼 pn=3");
+  // 非法/越界输入归一：0、负数、NaN、小数
+  assert.equal(so360SearchUrl("深度求索", 0), base);
+  assert.equal(so360SearchUrl("深度求索", -5), base);
+  assert.equal(so360SearchUrl("深度求索", Number.NaN), base);
+  assert.equal(so360SearchUrl("深度求索", "abc"), base);
+  assert.match(so360SearchUrl("深度求索", 2.9), /[?&]pn=2(&|$)/, "小数向下取整");
+  // 查询词必须保留 q（翻页不能吃掉原查询）
+  assert.match(base, /[?&]q=%E6%B7%B1%E5%BA%A6%E6%B1%82%E7%B4%A2(&|$)/, "q 参数丢失");
 });

@@ -76,7 +76,7 @@ import { searchWikipediaVertical, searchStackOverflowVertical, searchCsdn, searc
 import { searchAgy, commandOnPath } from "./engines/free/agy";
 import { searchYoucom } from "./engines/keyed/youcom";
 import { searchBaidu } from "./engines/keyed/baidu";
-import { searchSo360, searchSo360Baike, searchSo360Image, searchSo360News, extractSo360Web, extractSo360Image, extractSo360News } from "./engines/free/so360";
+import { searchSo360, so360SearchUrl, searchSo360Baike, searchSo360Image, searchSo360News, extractSo360Web, extractSo360Image, extractSo360News } from "./engines/free/so360";
 import { searchKimi } from "./engines/keyed/kimi";
 import { DEEPSEEK_TOOLS_DEFAULT_ENDPOINT, resolveDeepSeekToolsEndpoint, searchDeepSeekTools } from "./engines/keyed/deepseek-tools";
 import { searchAliyun } from "./engines/keyed/aliyun";
@@ -136,10 +136,58 @@ const CACHE_MAX_ENTRIES = 50;
 // fallback 条目（实际引擎 ≠ 首选引擎时）TTL = 配置 TTL 的 1/5（默认 5 分钟 → 60s）：
 // 首选引擎恢复后最多 1 分钟即可拿到新结果，避免回退结果被完整 TTL 钉死；首选成功条目仍用完整 TTL。
 
-function buildCacheKey(query, maxResults, timeRangeLabel, preferred, disabledEngines = [], fallbackOrder = []) {
+// page 必须进缓存 key（0.41.0）：否则翻到第 2 页会命中第 1 页的缓存并原样返回同一批结果，
+// 表现为「翻页没生效」，而真实原因是缓存键缺维度。缺省 1 与既有键值保持等价（老条目仍可命中的前提是
+// 旧条目在本次升级后自然过期，故此处不担心兼容）。
+function buildCacheKey(query, maxResults, timeRangeLabel, preferred, disabledEngines = [], fallbackOrder = [], page = 1) {
   const disabledKey = normalizeDisabledEngines(disabledEngines).slice().sort().join(",");
   const orderKey = normalizeFallbackOrder(fallbackOrder).join(",");
-  return [query ?? "", maxResults ?? 5, timeRangeLabel ?? "", preferred, disabledKey, orderKey].join("\u0000");
+  return [query ?? "", maxResults ?? 5, timeRangeLabel ?? "", preferred, disabledKey, orderKey, page ?? 1].join("\u0000");
+}
+//#endregion
+
+//#region 翻页能力判据（0.41.0）
+// 只有「确实接受 page 且实测有效」的引擎才把 page 往下传；其余引擎收到 page>1 必须**如实回报
+// 自己忽略了这个参数**，否则模型会以为「翻到第 2 页了」而反复要 page=3/4，拿到的是同一批结果。
+//   · 浏览器档九家：serp.ts 的 buildUrl(q, page) 全部带偏移（见 findings §1.1）；
+//   · so360：唯一有真机证据的 HTTP 档（pn=1/2/3 结果集不同，findings §1.3）；
+//   · bing：count/first/FPIG/RSS 四通道实测全部无效，**明确不支持**（bing.ts 顶部有完整记录）；
+//   · ddg / ddg-lite / sogou：本机不可达，无证据 → 按 R7 证据门禁不认（与 bing 同归「不支持」）。
+// 这张表是**展示面判据**，不是行为开关：传不传 page 仍由各调用点决定，这里只决定 note 怎么说。
+const PAGINATED_ENGINES = new Set(["so360"]);
+const PAGINATION_UNSUPPORTED_ENGINES = new Set(["bing", "ddg", "ddg-lite", "sogou", "sogou-video"]);
+const engineHonoursPage = (engine) =>
+  PAGINATED_ENGINES.has(engine) || (typeof isBrowserTierEngine === "function" && isBrowserTierEngine(engine));
+
+// 短报 note 的唯一构造点（纯函数，导出供离线单测）：输入引擎/请求条数/实得条数/请求页码，
+// 输出该追加的 note 文本（无话可说时返回 null）。刻意做成纯函数 —— 这段文案是模型判断
+// 「还要不要翻页」的唯一依据，写错了会诱发反复翻页，必须在测试里钉死而不是靠真机碰。
+export function buildPaginationNote(engine, requestedCount, gotCount, page) {
+  const askedPage = Number(page) > 1 ? Math.floor(Number(page)) : 0;
+  const honours = engineHonoursPage(engine);
+  const ignoresPage = !honours && PAGINATION_UNSUPPORTED_ENGINES.has(engine);
+  // ⚠️ 关键：只有**真的翻到了**才能说 `from page N`。引擎无视 page 时，它给的仍是第 1 页；
+  // 未接 page 的引擎（付费 API / 垂直档）同样只跑了第 1 页。两种情况下写 `from page 2`
+  // 都是在替引擎撒谎，模型据此会以为换了一页、继续加页码。
+  const pageLabel = askedPage && honours ? ` from page ${askedPage}` : "";
+  // 被忽略的页码单独成句（不塞进括号）：括号叠括号读起来像机翻，而这句话要模型一眼看懂。
+  const ignoredClause = askedPage && !honours
+    ? (ignoresPage
+        ? ` page=${askedPage} was ignored because this engine does not support pagination.`
+        : ` page=${askedPage} was ignored because this engine has no pagination support.`)
+    : "";
+  if (gotCount < requestedCount) {
+    // 只有支持翻页的引擎才给「换更高 page」的建议；其余引擎给建议就是把人往死路上引。
+    const advice = honours
+      ? (askedPage ? `; pass a higher page to fetch more` : `; pass page=2 to fetch more`)
+      : ``;
+    return `Note: requested ${requestedCount} results, engine "${engine}" returned ${gotCount}${pageLabel} (single page)${advice}.${ignoredClause}`;
+  }
+  // 条数够了也要说：模型以为翻到了第 2 页，实际拿的还是第 1 页 —— 这是「看起来翻页了但内容重复」的根因。
+  if (ignoredClause) {
+    return `Note: engine "${engine}" returned ${gotCount}.${ignoredClause}`;
+  }
+  return null;
 }
 //#endregion
 
@@ -325,7 +373,8 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
       if (request === null || typeof request !== "object" || typeof request.query !== "string" || request.query.length === 0) {
         return { ok: false, code: "search-rejected", message: "malformed bridge search request (query is required)" };
       }
-      const maxResults = Math.min(Math.max(Number(request.maxResults) || 5, 1), 10);
+      // 0.41.0：上限 10 → 20（与 multi_search 对齐；多数引擎单次仍只给 10 条，会如实回报）
+      const maxResults = Math.min(Math.max(Number(request.maxResults) || 5, 1), 20);
       const timeRange = parseTimeRange(request.timeRange);
       // 指定 engine：直测该引擎本身（不走回退链），报告它自己的可用性。
       // auto / multi 是虚拟模式，没有"单引擎本身"可测 → 交给下面的 provider.search，
@@ -909,6 +958,24 @@ const KEY_REF_MAP = {
   openaiApiKey: "OPENAI_API_KEY",
   geminiApiKey: "GEMINI_API_KEY",
   claudeApiKey: "ANTHROPIC_API_KEY",
+  // 0.41.0（补齐）：下面这批 0.25.0–0.38.0 阶梯新增的 key 一直没进白名单，
+  // 后果是 credentialsStatus 只报 19 家、设置页对 brave/serper/google-cse/... 无法显示
+  // 「已配置」状态，用户分不清「没填」还是「填了没生效」。白名单必须与 Config 的
+  // *.ApiKey 字段、以及 ENGINE_KEY_REQUIREMENTS 三者同步。
+  braveApiKey: "BRAVE_API_KEY",
+  serperApiKey: "SERPER_API_KEY",
+  outcrawlApiKey: "OUTCRAWL_API_KEY",
+  googleCseApiKey: "GOOGLE_CSE_API_KEY",
+  yandexApiKey: "YANDEX_API_KEY",
+  yuanbaoApiKey: "YUANBAO_API_KEY",
+  specstreamApiKey: "SPECSTREAM_API_KEY",
+  taplineApiKey: "TAPLINE_API_KEY",
+  tinyfishApiKey: "TINYFISH_API_KEY",
+  jinaApiKey: "JINA_API_KEY",
+  zhipuApiKey: "ZHIPU_API_KEY",
+  bochaApiKey: "BOCHA_API_KEY",
+  metasoApiKey: "METASO_API_KEY",
+  grokApiKey: "XAI_API_KEY",
 };
 
 function apply(ctx, config) {
@@ -1004,6 +1071,143 @@ function apply(ctx, config) {
 
   // 系统提示词动态刷新：设置变更时重新生成，避免显示旧引擎
   let refreshPrompt = null;
+
+  // ── key 存在性快照（0.41.0）──────────────────────────────────────────────
+  // 目的：把「这个引擎现在根本不可能成功」的从系统提示词里隐去。
+  // 之前无效的原因很具体：refreshPrompt 只看 disabledEngines，于是 baidu 这类「在默认回退链里、
+  // 但本机没 BAIDU_API_KEY」的引擎会被列进 Enabled engines，模型照着点名 →
+  // 严格模式直接报 "BAIDU_API_KEY is not configured"。提示词不该摆出必然失败的选项。
+  //
+  // 为什么必须是快照：credentials.resolve 是异步的，而 refreshPrompt 是同步的（systemPrompt.section
+  // 在同一 tick 里要文本）。所以这里异步探测、同步读。
+  //
+  // 判定必须三源（凭据中心 OR 本条目 config 字段 OR process.env）：只看凭据中心会误藏用环境变量
+  // 注入 key 的用户，也漏掉老配置（KEY_REF_MAP 之外的 brave/serper 等只存在于 config 里）；
+  // 只看 config 又会漏掉官方推荐的凭据中心。三个源任一有值即视为「可用」。
+  //
+  // 只列**没有 key 就必然失败**的引擎：exa/tavily/keenable/firecrawl/parallel 自带 keyless 额度、
+  // degoog 靠实例池、agy 靠本机 CLI，都不进这张表（它们无 key 也能跑，藏了反而错）。
+  // 0.41.0：引擎 → 可用性前置条件的单一真源。四种形态：
+  //   env/configKey       —— key（凭据中心 / config 字段 / 环境变量 三源任一）
+  //   alsoRequires        —— 与 key 成对的第二凭据（google 的 cx、yandex 的 folderId），缺一即不可用
+  //   configArray         —— 非 key 的配置前置（degoog 要自建实例池）
+  //   requiresCli         —— 本机命令前置（agy 要 CLI）
+  // 用显式类型标注是为了让四种形态共存时 TS 不做字面量联合推断（否则 `requirement.env` 会报不存在）。
+  type EngineKeyRequirement = {
+    env?: string[];
+    configKey?: string;
+    alsoRequires?: string[];
+    configArray?: string;
+    requiresCli?: boolean;
+    cliConfigKey?: string;
+  };
+  const ENGINE_KEY_REQUIREMENTS: Record<string, EngineKeyRequirement> = {
+    baidu: { env: ["BAIDU_API_KEY"], configKey: "baiduApiKey" },
+    kimi: { env: ["MOONSHOT_API_KEY"], configKey: "kimiApiKey" },
+    aliyun: { env: ["DASHSCOPE_API_KEY"], configKey: "aliyunApiKey" },
+    doubao: { env: ["DOUBAO_SEARCH_API_KEY", "WEB_SEARCH_API_KEY"], configKey: "doubaoApiKey" },
+    zhihu_global: { env: ["ZHIHU_API_KEY"], configKey: "zhihuApiKey" },
+    zhihu_site: { env: ["ZHIHU_API_KEY"], configKey: "zhihuApiKey" },
+    zhipu: { env: ["ZHIPU_API_KEY"], configKey: "zhipuApiKey" },
+    bocha: { env: ["BOCHA_API_KEY"], configKey: "bochaApiKey" },
+    metaso: { env: ["METASO_API_KEY"], configKey: "metasoApiKey" },
+    perplexity: { env: ["PERPLEXITY_API_KEY"], configKey: "perplexityApiKey" },
+    serpbase: { env: ["SERPBASE_API_KEY"], configKey: "serpbaseApiKey" },
+    serply: { env: ["SERPLY_API_KEY"], configKey: "serplyApiKey" },
+    "deepseek-tools": { env: ["DEEPSEEK_API_KEY"], configKey: "deepseekApiKey" },
+    "deepseek-official": { env: ["DEEPSEEK_API_KEY"], configKey: "deepseekApiKey" },
+    you: { env: ["YOUCOM_API_KEY"], configKey: "youcomApiKey" },
+    openai: { env: ["OPENAI_API_KEY"], configKey: "openaiApiKey" },
+    gemini: { env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"], configKey: "geminiApiKey" },
+    claude: { env: ["ANTHROPIC_API_KEY"], configKey: "claudeApiKey" },
+    grok: { env: ["XAI_API_KEY"], configKey: "grokApiKey" },
+    brave_api: { env: ["BRAVE_API_KEY"], configKey: "braveApiKey" },
+    serper: { env: ["SERPER_API_KEY"], configKey: "serperApiKey" },
+    outcrawl: { env: ["OUTCRAWL_API_KEY"], configKey: "outcrawlApiKey" },
+    // 0.41.0：两家是「key + 第二凭据成对」——只有 key 没有 cx/folderId 依然必然失败，
+    // 只判 env 会把它们误当可用（设置页显示正常、搜索必报错），故用 alsoRequires 再门一道。
+    google: { env: ["GOOGLE_CSE_API_KEY"], configKey: "googleCseApiKey", alsoRequires: ["googleCseId"] },
+    yandex_api: { env: ["YANDEX_API_KEY"], configKey: "yandexApiKey", alsoRequires: ["yandexFolderId"] },
+    yuanbao: { env: ["YUANBAO_API_KEY"], configKey: "yuanbaoApiKey" },
+    specstream: { env: ["SPECSTREAM_API_KEY"], configKey: "specstreamApiKey" },
+    tapline: { env: ["TAPLINE_API_KEY"], configKey: "taplineApiKey" },
+    tinyfish: { env: ["TINYFISH_API_KEY"], configKey: "tinyfishApiKey" },
+    jina: { env: ["JINA_API_KEY"], configKey: "jinaApiKey" },
+    // 0.41.0：两家不靠 key，但**缺前置条件照样必然失败**，属同一类「摆出来只会撞墙」：
+    //   degoog 要自建实例池（degoogInstances 为空 → "degoogInstances is not configured"）；
+    //   agy 要本机 CLI（未装 → "agy CLI not installed"）。
+    // 只判 key 会把它们当成永远可用，提示词里天天挂着一个调不通的选项。
+    degoog: { configArray: "degoogInstances" },
+    agy: { requiresCli: true, cliConfigKey: "agyBin" },
+  };
+  // 0.41.2：浏览器档（*_browser 九家）**刻意不在这张表里**。
+  // 它们的「不可用」不是缺 key，而是缺 dsh-browser-cdp；而依赖装没装是**环境态**，
+  // 不是用户可配置的「有没有资格用」——把它并进这张表会让九个免 key 引擎在依赖未装时
+  // 整体从提示词消失，用户反而找不到「装个依赖就能用」的入口（0.41.1 的实测反馈）。
+  // 依赖未就位时的正确行为是：照常列出，点名后由 provider.search 抛 gateClosedReason
+  // 并给出「装/启用 dsh-browser-cdp」的可执行指引 —— 失败信息本身就是入口。
+  // engine id → 是否可用。未探测出来的引擎一律当作「可用」（宁可多列一个，也不要冷启动把列表清空）。
+  let keyPresence = {};
+  let keyPresenceReady = false;
+  const refreshKeyPresence = async () => {
+    const credentials = getCredentials();
+    const cfgNow = current() ?? {};
+    const next = {};
+    for (const [engine, requirement] of Object.entries(ENGINE_KEY_REQUIREMENTS)) {
+      // 非 key 前置条件（0.41.0）：degoog 要实例池、agy 要本机 CLI。
+      // 这两家没有 key 可判，但缺前置一样必然失败，走独立分支。
+      if (requirement.configArray) {
+        const arr = cfgNow[requirement.configArray];
+        next[engine] = Array.isArray(arr) && arr.length > 0;
+        continue;
+      }
+      if (requirement.requiresCli) {
+        try {
+          next[engine] = commandOnPath(cfgNow[requirement.cliConfigKey] || "agy");
+        } catch { next[engine] = false; }
+        continue;
+      }
+      let ok = false;
+      // 源 ①：本条目 config 字段（设置页直存 / legacy settings.yaml 迁移 / patch 里写死的 key）
+      if (requirement.configKey && cfgNow[requirement.configKey]) ok = true;
+      if (!ok) {
+        for (const envName of requirement.env) {
+          // 源 ②：环境变量（CI / 容器 / 用户自注入）
+          if (process.env[envName]) { ok = true; break; }
+          // 源 ③：凭据中心（官方推荐入口，异步）
+          if (credentials && typeof credentials.resolve === "function") {
+            try {
+              const resolved = await credentials.resolve(envName);
+              if (resolved && resolved.value) { ok = true; break; }
+            } catch { /* 单个 ref 解析失败不影响其它引擎 */ }
+          }
+        }
+      }
+      // 0.41.0：第二凭据（google 的 cx / yandex 的 folderId）缺一即不可用 —— key 通了也不算数。
+      if (ok && Array.isArray(requirement.alsoRequires)) {
+        for (const field of requirement.alsoRequires) {
+          if (!cfgNow[field]) { ok = false; break; }
+        }
+      }
+      next[engine] = ok;
+    }
+    keyPresence = next;
+    keyPresenceReady = true;
+    if (typeof refreshPrompt === "function") refreshPrompt();
+  };
+  // 展示面判定：任何异常都只 warn —— 它绝不能把插件挂载拖下水。
+  const scheduleKeyPresenceRefresh = () => {
+    void refreshKeyPresence().catch((error) => {
+      logger.warn(`union-search: key presence probe failed (non-fatal): ${error instanceof Error ? error.message : String(error)}`);
+    });
+  };
+  // 0.41.0：展示面共用判据 —— 「缺 key / 缺前置条件」的引擎，系统提示词与手册两条路都不该摆出来。
+  // 提在 apply 闭包层是因为 refreshPrompt 与 search_fetch_tool_manual 分属两个 inject，
+  // 各自写一份判定必然漂移（而这正是「可用性检查」最容易腐化的地方）。
+  // 快照未就绪（冷启动首帧）一律当作可用：宁可多列一个，也不要把列表瞬间清空。
+  const missingEnginePrereq = (engine) =>
+    keyPresenceReady && ENGINE_KEY_REQUIREMENTS[engine] !== undefined && keyPresence[engine] === false;
+
   // Multi Search 执行器在 runEngineTest 定义后初始化；provider.search 运行时再调用。
   let runMultiSearch = null;
   // 搜索接管执行器在 ctx.web 段初始化；blockSystemSearch 开关变更时由 settings 钩子重新调用。
@@ -1279,7 +1483,7 @@ function apply(ctx, config) {
       const cacheTtlMs = (Math.min(Math.max(Number(cfg.cacheTtl) ?? 5, 0), 5)) * 60 * 1000;
       const cacheEnabled = cfg.cache !== false && cacheTtlMs > 0;
       const cacheKey = cacheEnabled
-        ? buildCacheKey(request.query, request.maxResults, timeRangeLabel, preferred, disabledEngines, fallbackOrder)
+        ? buildCacheKey(request.query, request.maxResults, timeRangeLabel, preferred, disabledEngines, fallbackOrder, request.page)
         : null;
       if (cacheKey !== null) {
         const hit = searchCache.get(cacheKey);
@@ -1413,7 +1617,7 @@ function apply(ctx, config) {
             const key = await resolveApiKey("ANYSEARCH_API_KEY", "anysearchApiKey");
             result = await searchAnysearch(request.query, request.maxResults, effSignal, key);
           } else if (engine === "so360") {
-            result = await searchSo360(request.query, request.maxResults, cfg, effSignal);
+            result = await searchSo360(request.query, request.maxResults, cfg, effSignal, request.page);
           } else if (engine === "so360-baike") {
             result = await searchSo360Baike(request.query, request.maxResults, cfg, effSignal);
           } else if (engine === "so360-image") {
@@ -1584,6 +1788,8 @@ function apply(ctx, config) {
               effSignal,
               // 段 5 · rc.3：浏览器层出口（硬闸 > 显式 > 默认表 > 直连）。
               browserEgress,
+              // 0.41.0：翻页。九家浏览器档的 buildUrl 早已实现 page 偏移，这里只补接线。
+              request.page,
             );
           } else if (engine === "exa") {
             // exa：有 key 走 REST，无 key 走 keyless MCP（免费）
@@ -1812,6 +2018,13 @@ function apply(ctx, config) {
                 result.content = `Note: ${preferred} unavailable or failed, using ${engine}.`;
               }
             }
+            // 0.41.0：请求 N 条实得 M 条时如实说明。多数引擎单页上限就是 10（bing 固定 10、
+            // so360 9~12、Google CSE num≤10），不标注会让「maxResults=20 却只回 10 条」看起来像 bug。
+            // 用追加而不是覆写：上面那条 fallback Note 与各引擎自己的 content 都要保留。
+            const requestedCount = Math.max(Number(request.maxResults) || 5, 1);
+            const gotCount = result.sources.length;
+            const pageNote = buildPaginationNote(engine, requestedCount, gotCount, request.page);
+            if (pageNote) result.content = result.content ? `${result.content} ${pageNote}` : pageNote;
             // 写入缓存（只缓存成功结果，失败走 throw 天然不缓存）
             const cached = { ...result, provider: engine, engine: engine };
             if (cacheKey !== null) {
@@ -1899,7 +2112,10 @@ function apply(ctx, config) {
             current = () => resolveConfig(typeof source === "function" ? source() : source);
           },
           onChange: () => {
+            // 0.41.0：用户可能在设置页刚填了 key —— 先重探再用新快照重建提示词。
+            // 顺序上先 refreshPrompt 保证本次变更即时可见，探测回来后会再刷一次。
             if (typeof refreshPrompt === "function") refreshPrompt();
+            scheduleKeyPresenceRefresh();
             if (typeof applySearchTakeover === "function") applySearchTakeover();
           },
         });
@@ -1924,6 +2140,7 @@ function apply(ctx, config) {
       sctx.on("settings/document-updated", (ns) => {
         if (String(ns) === UNION_SEARCH_NS) {
           if (typeof refreshPrompt === "function") refreshPrompt();
+          scheduleKeyPresenceRefresh();
           if (typeof applySearchTakeover === "function") applySearchTakeover();
         }
       });
@@ -3010,19 +3227,23 @@ function apply(ctx, config) {
             },
             maxResults: {
               type: "number",
-              description: "Optional result count (default 5, max 10).",
+              description: "Optional result count (default 5, max 20; most engines cap a page at 10).",
+            },
+            page: {
+              type: "number",
+              description: "Optional 1-based page (default 1). Only browser-tier engines and so360 honour it.",
             },
             timeRange: {
               type: "string",
-              description: "Time filter: day | week | month | year, a relative span (12h, 3d, 2mo, 1y), or an absolute date (published after it). Coarse engines map to the nearest tier.",
+              description: "Time filter: day|week|month|year, a span (12h, 3d, 2mo, 1y), or a date (published after). Details: manual topic 'time-filters'.",
             },
             engine: {
               type: "string",
-              description: "Optional engine id (see manual topic 'engines'). STRICT: a named engine's failure is reported, not silently substituted.",
+              description: "Optional engine id (manual topic 'engines'). STRICT: a named engine's failure is reported, not substituted.",
             },
             allowFallback: {
               type: "boolean",
-              description: "With an explicit engine, allow the fallback chain to substitute another engine on failure (default: report instead).",
+              description: "With an explicit engine, let the fallback chain substitute another on failure (default: report).",
             },
           },
           output: {
@@ -3088,10 +3309,15 @@ function apply(ctx, config) {
           },
           async execute(args) {
             if (!args.query || !String(args.query).trim()) throw new Error("query is required");
+            // 0.41.0：上限 10 → 20（详见 spec §B）。多数引擎单次仍只给 10 条，provider.search
+            // 会在结果里如实标注实际条数，不假装凑满。
             const request: any = {
               query: args.query,
-              maxResults: Math.min(args.maxResults ?? 5, 10),
+              maxResults: Math.min(args.maxResults ?? 5, 20),
             };
+            // 翻页只写 page > 1：page=1/缺省时请求体与改动前逐字段一致，缓存键也不漂。
+            const pageNum = Math.max(1, Math.floor(Number(args.page) || 1));
+            if (pageNum > 1) request.page = pageNum;
             if (parseTimeRange(args.timeRange) !== undefined) request.timeRange = args.timeRange;
             // engine 指定时：默认**严格**（0.22.0-rc.6）——该引擎失败就如实报告，
             // 不再静默换引擎把结果冒充成用户点名的那家。要允许替换传 allowFallback:true。
@@ -3342,13 +3568,28 @@ function apply(ctx, config) {
               if (key !== "engines") return HELP_TOPICS[key];
               const disabled = effectiveDisabledEngines(cfg);
               const enabledAll = enabledEngines(disabled, cfg.fallbackOrder);
-              const enabled = enabledAll.filter((engine) => !EXPLICIT_ONLY_ENGINES.includes(engine));
-              const explicit = enabledAll.filter((engine) => EXPLICIT_ONLY_ENGINES.includes(engine));
+              // 0.41.0（补齐）：勾选过滤之外还要过「缺 key / 缺前置」这道 —— 上一版只过滤了勾选，
+              // 于是模型调一次本主题就能把 baidu 这类必然失败的 id 又捡回去，与提示词的隐藏互相矛盾。
+              // 判据与系统提示词共用 missingEnginePrereq，绝不在两处各写一份。
+              const usableAll = enabledAll.filter((engine) => !missingEnginePrereq(engine));
+              const hiddenUnusable = enabledAll.filter((engine) => missingEnginePrereq(engine));
+              const enabled = usableAll.filter((engine) => !EXPLICIT_ONLY_ENGINES.includes(engine));
+              const explicit = usableAll.filter((engine) => EXPLICIT_ONLY_ENGINES.includes(engine));
+              // 免 key 档按「已勾选 ∩ 已可用」过滤（enabledAll 已过 effectiveDisabledEngines，
+              // 所以 blockSystemSearch / browserTierEnabled=false 的联动也自动生效）。
+              const freeEnabled = FREE_ENGINES.filter((engine) => usableAll.includes(engine));
+              // 「Every known id」整句删掉，改「Enabled ids」——模型拿 id 的唯一用途是传 engine:，
+              // 69 个 id 全量排版纯属往上下文里灌噪音。拼错的诊断见 unknown-engine 报错路径（保留全量）。
               return (
                 `Currently enabled: ${enabled.join(", ") || "none"}.` +
                 (explicit.length > 0 ? ` Billable model-based, explicit selection only: ${explicit.join(", ")}.` : "") +
-                ` Modes: multi (parallel top-3 merge), auto (language/time routing). Free keyless: ${FREE_ENGINES.join(", ")}.` +
-                ` Every known id: ${ALL_ENGINES.join(", ")}.`
+                ` Modes: multi (parallel top-3 merge), auto (language/time routing).` +
+                (freeEnabled.length > 0 ? ` Free keyless: ${freeEnabled.join(", ")}.` : "") +
+                ` Enabled ids (pass as engine): ${usableAll.join(", ") || "none"}.` +
+                // 隐藏项只报数量与「为什么」，不列 id —— 列出来等于又把死 id 塞回上下文。
+                (hiddenUnusable.length > 0
+                  ? ` ${hiddenUnusable.length} more engine(s) are enabled but unusable until their API key or prerequisite is configured - ask before naming one.`
+                  : "")
               );
             };
             if (topic === "list" || topic === "") {
@@ -3385,15 +3626,41 @@ function apply(ctx, config) {
       const enabledAll = enabledEngines(disabled, cfg.fallbackOrder);
       const enabled = enabledAll.filter((engine) => !EXPLICIT_ONLY_ENGINES.includes(engine));
       const explicitOnlyEnabled = enabledAll.filter((engine) => EXPLICIT_ONLY_ENGINES.includes(engine));
+      // 0.41.0：显式专用档同样要过「有没有 key」这道闸 —— 否则 yandex_api / yuanbao /
+      // specstream / tapline / agy 这些无 key 必失败的 id 会从下面那句 "Model-based search
+      // engines (...)" 里被逐字点名进来，等于换个位置继续把死 id 摆在模型面前。
+      const explicitOnlyAvailable = explicitOnlyEnabled.filter((engine) => !missingEnginePrereq(engine));
       const customOrder = hasCustomFallbackOrder(cfg.fallbackOrder);
-      const promptLines = ["## Web search (union-search)", "Current mode: " + preferred + ". Enabled engines: " + (enabled.join(", ") || "none") + "."];
+      // 0.41.0：把「没有 key、必然失败」的引擎从提示词里隐去（快照未就绪时不过滤）。
+      // 只影响展示：disabledEngines 配置、回退链、引擎测试一概不动。
+      const missingKey = missingEnginePrereq;
+      const enabledAvailable = enabled.filter((engine) => !missingKey(engine));
+      const hiddenForKey = enabled.filter(missingKey);
+      const promptLines = ["## Web search (union-search)", "Current mode: " + preferred + ". Enabled engines: " + (enabledAvailable.join(", ") || "none") + "."];
+      if (hiddenForKey.length > 0) {
+        // 百度是唯一需要正向指路的：百度结果走 keyless 的 baidu_browser（在默认回退链里）。
+        // 刻意**不点名** `baidu` 这个不可用 id —— 隐藏段一旦把 id 列出来，就等于又把
+        // 一串「必然失败」的名字塞回上下文，和「隐藏」本身自相矛盾（手册侧同理，只报数量）。
+        const baiduHint = hiddenForKey.includes("baidu") && enabledAvailable.includes("baidu_browser")
+          ? " For Baidu results use baidu_browser (keyless)."
+          : "";
+        promptLines.push(
+          hiddenForKey.length + " more enabled engine(s) need an API key or prerequisite before they can run - " +
+            "ask the user before naming one." + baiduHint,
+        );
+      }
       if (preferred === "multi") promptLines.push("Multi Search runs the top 3 enabled routed engines concurrently, merges duplicate URLs, and prioritizes results seen by multiple engines.");
       else if (preferred === "auto") promptLines.push("Auto routing chooses among enabled engines by query language/time filter." + (customOrder ? " Custom global priority is applied inside route groups and the remaining fallback chain." : ""));
-      else if (disabledSet.has(preferred)) promptLines.push("The configured preferred engine is disabled; searches start from the enabled fallback chain: " + (enabled.join(" -> ") || "none") + ".");
-      else { const fallback = enabled.filter((engine) => engine !== preferred); promptLines.push("If the preferred engine fails, fallback uses: " + (fallback.join(" -> ") || "none") + "."); }
-      if (explicitOnlyEnabled.length > 0) promptLines.push("Model-based search engines (" + explicitOnlyEnabled.join(", ") + ") run only when explicitly selected - they bill per search, so the automatic fallback chain and Auto routing never pick them.");
-      if (enabled.some((engine) => engine === "bing" || engine === "ddg" || engine === "ddg-lite")) promptLines.push("Safe search: " + (cfg.safeSearch ?? "off") + " (applies only to enabled Bing/DuckDuckGo engines).");
-      if (enabled.includes("bing")) promptLines.push("Bing market: " + (cfg.bingMarket ?? "zh-CN") + ".");
+      else if (disabledSet.has(preferred)) promptLines.push("The configured preferred engine is disabled; searches start from the enabled fallback chain: " + (enabledAvailable.join(" -> ") || "none") + ".");
+      else { const fallback = enabledAvailable.filter((engine) => engine !== preferred); promptLines.push("If the preferred engine fails, fallback uses: " + (fallback.join(" -> ") || "none") + "."); }
+      // 0.41.1：这句话原来写成「Model-based ... they bill per search」，但 EXPLICIT_ONLY 里
+      // 混着三类：按次计费的模型内置搜索、**不花钱的浏览器档**（sogou_browser 等）、以及
+      // 各国本地垂直档。对浏览器档说「会收费」是错的描述，改成准确的中性表述。
+      // 措辞避开英文代词 "you" —— 引擎 id `you`（You.com）就是这个词，提示词里出现普通
+      // 单词 "you" 会让「无 key 引擎零点名」的审计断言误报（同形不同义，测试无法区分）。
+      if (explicitOnlyAvailable.length > 0) promptLines.push("Explicit-selection-only engines (" + explicitOnlyAvailable.join(", ") + ") run only when named explicitly - the automatic fallback chain and Auto routing never pick them (some of them bill per search).");
+      if (enabledAvailable.some((engine) => engine === "bing" || engine === "ddg" || engine === "ddg-lite")) promptLines.push("Safe search: " + (cfg.safeSearch ?? "off") + " (applies only to enabled Bing/DuckDuckGo engines).");
+      if (enabledAvailable.includes("bing")) promptLines.push("Bing market: " + (cfg.bingMarket ?? "zh-CN") + ".");
       if (cfg.blockSystemSearch === true) promptLines.push("System built-in search (deepseek-official / deepseek-search-api) is blocked by the blockSystemSearch setting; it is excluded from every engine chain.");
       const toolBits = ["advanced_search for time-filtered search", "multi_search for cross-engine verification", "video_search for finding videos across the web", "platform_search for supported site-specific search (incl. youtube/vimeo/bilibili)", "search_fetch_tool_manual for advanced_search and advance_fetch rules"];
       if (cfg.advanceFetchEnabled !== false) toolBits.push("advance_fetch for whole-page GitHub-Flavored Markdown or CSS-selector/fields structured extraction of a URL (prefer it over web_fetch when only part of a page is needed)");
@@ -3401,6 +3668,9 @@ function apply(ctx, config) {
       disposeSection = sctx.systemPrompt.section({ name: "union-search:engines", order: 500, text: promptLines.join("\n") });
     };
     sctx.effect(() => { refreshPrompt(); return () => { if (disposeSection) disposeSection(); disposeSection = null; }; }, "union-search: dynamic compact engine prompt");
+    // 0.41.0：首帧提示词用的是「未探测」状态（不过滤），这里异步补一次，探测回来后
+    // refreshPrompt 会被再次调用，把无 key 引擎隐掉。挂在 effect 里随插件生命周期走。
+    sctx.effect(() => { scheduleKeyPresenceRefresh(); }, "union-search: key presence probe");
   });
 
   // 0.24.0-rc.4（task_4c.4/4c.5）：判定链终点。全部在 apply 直写（不在 inject 回调里）：
@@ -3517,6 +3787,7 @@ export {
   searchClaude,
   searchBaidu,
   searchSo360,
+  so360SearchUrl,
   searchSo360Baike,
   searchSo360Image,
   searchSo360News,

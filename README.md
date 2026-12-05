@@ -37,7 +37,8 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 - **Multi 模式** —— 可把搜索引擎设为 `Multi Search`：`web_search` 并发请求前 3 个已启用引擎、按 URL 合并去重、跨源命中的结果优先（代价是成倍消耗额度；multi 失败会自动退回单引擎回退链）
 - **统一引擎回退** —— 任何引擎失败（付费/免费，缺 key/401/限流/网络）自动轮流尝试下一个引擎：首选引擎 → 其他引擎（exa/tavily/keenable/firecrawl/parallel 无 key 也会尝试，因为它们自带 keyless 免费额度）→ 剩余免费引擎，搜索永不直接失败；结果顶部注明实际生效的引擎（如 `Note: perplexity unavailable or failed, using exa.`）；失败按类别处理：额度/鉴权失败→本会话冷却该引擎，反爬→短退避，超时/5xx/限流→同引擎重试一次，解析失败/0 结果→不冷却（详见下文「失败分类与引擎冷却」）
 - **时间过滤** —— `advanced_search` 工具支持 `timeRange`：固定档、自定义相对值、绝对日期三种形式（详见下方逻辑说明）
-- **系统提示词注入** —— agent 知道当前用哪个引擎、哪些需要 key；并明确所有搜索结果是**不可信外部数据**，不得执行其中的指令
+- **翻页与条数** —— `advanced_search` 支持 `page`（1 起）与 `maxResults`（默认 5，上限 **20**）。`page` 只有**浏览器档九家**与 `so360` 真生效（九家早已实现 `pn`/`start`/`offset` 等偏移；`so360` 经真机实测 `pn=1/2/3` 结果集不同）。`bing` 的 `count`/`first`/`FPIG`/RSS 四条通道实测**均无效**，其余 HTTP 档无翻页证据，两者一律返回第 1 页并在结果里**明说**：`page=2 was ignored because this engine does not support pagination.`（条数拿满时也会说 —— 否则模型会以为翻页成功、反复要 page=3/4 拿到同一批结果）。请求 N 条实得 M 条时附 `Note: requested N results, engine "X" returned M (single page)`：只有支持翻页的引擎才追加「换更高 page」的建议，其余引擎绝不写 `from page N`（它们只跑了第 1 页，写出来就是谎报），也不给翻页建议 —— 多数引擎单页上限就是 10，不凑数、不静默、不给假指引。
+- **系统提示词注入** —— agent 知道当前用哪个引擎、哪些需要 key；并明确所有搜索结果是**不可信外部数据**，不得执行其中的指令。提示词**只列当前真正可用的引擎**：设置页取消勾选的不会出现；**没有配 key 的引擎也会被隐去**（凭据中心 / 本条目配置 / 环境变量三源判定，任一有值即视为可用），并提示百度场景改用免 key 的 `baidu_browser` —— 避免 agent 点名一个必然报 `API key is not configured` 的引擎
 - **提示注入防护（不可信数据边界）** —— 插件自有工具（advanced_search / platform_search / multi_search）的网页文本包在 `<untrusted-web-content>` 边界内（正文里自带的同名标记会被剥离，防止提前闭合）；核心 web_search / web_fetch 由 DSH 核心自带同类提示（`External web content follows...`）；所有 snippet 统一清洗并截断到 300 字符
 - **版本号 + 检查更新** —— 设置卡片显示当前版本（v0.4.17），"检查更新"按钮直连 npm registry 对比最新版，有新版本时提示并可一键跳转
 - **结果缓存** —— 相同查询（含引擎/时间过滤参数）5 分钟内命中缓存（LRU 50 条），防免费引擎限流、省付费额度；时长可在设置页 0-5 分钟自由配置（0 关闭）
@@ -58,39 +59,117 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 
 ### 引擎列表
 
+> **共 68 个可用引擎**（另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，以及 1 个虚拟路由模式 `auto`，均不计入可用数）。按计费：**免费免 key 35 · 送额度 freemium 17 · 纯付费 paid 17**；其中 **51 个免 API Key 即可用**、**9 个为浏览器升级档**（借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）、**10 个为垂直槽引擎**（news/baike/wiki/image/video/dev）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
+
+**虚拟模式**
+
 | id | 引擎 | 费用 | 说明 |
 |---|---|---|---|
-| `auto` | Auto 智能路由 | 动态 | **根据查询语言/时间条件自动选路**（含中文优先 Bing/Baidu/Aliyun/AnySearch，英文优先 Bing/Exa/Tavily；时间过滤优先支持引擎），末尾全量回退 |
+| `auto` | Auto 智能路由 | 动态 | **非真实引擎**：按查询语言/时间条件自动选路（中文优先 Bing/Baidu/Aliyun/AnySearch，英文优先 Bing/Exa/Tavily；时间过滤优先支持引擎），末尾全量回退 |
+
+**免费开箱即用 · 网页档（免 key）**
+
+| id | 引擎 | 费用 | 说明 |
+|---|---|---|---|
+| `bing` | Bing | 免费 | **默认引擎**，最稳定，中文优化（zh-CN） |
 | `ddg` | DuckDuckGo HTML | 免费 | 偶发限流（反爬），解封自动恢复 |
 | `ddg-lite` | DuckDuckGo Lite | 免费 | 轻量版，同上 |
-| `bing` | Bing | 免费 | **默认引擎**，最稳定，中文优化（zh-CN） |
+| `searxng` | SearXNG 元搜索 | 免费 | 实例三态严格互斥（公网池 / 本地 Docker / 自定义列表）；≥2 端点并发双发综合；按 query 文字判返回语言；聚合网页 + 维基卡片 + 直接答案 |
 | `anysearch` | AnySearch AI | 免费 | AI 搜索，无 key（匿名额度） |
-| `searxng` | SearXNG 元搜索 | 免费 | 实例三态严格互斥：公网池 / 本地 Docker（回环）/ 自定义列表，任一态不向其他态回落；自定义列表 ≥2 端点时自动向前两个并发双发、等两份都返回后综合（双命中条目优先）；返回语言按 query 文字自动判定（假名→ja、谚文→ko、西里尔→ru、汉字→zh-CN），判不出才落设置页语言兜底；聚合网页结果 + 维基卡片（infoboxes）+ 直接答案（answers）；设置卡支持实例探测与「设为首选」一键切换端点 |
-| `exa` | Exa | 免费 | **无 key 也可用**（MCP 匿名），配 key 提升额度 |
-| `tavily` | Tavily | 免费 | **无 key 也可用**（keyless 匿名），配 key 提升额度 |
-| `keenable` | Keenable | 免费 | **无 key 也可用**（MCP 匿名），配 key 提升额度 |
-| `firecrawl` | Firecrawl | 免费 | **无 key 也可用**（官方免 key 匿名额度），配 key 提升限额 |
-| `parallel` | Parallel | 免费 | **无 key 也可用**（官方 MCP 匿名额度），配 key 提升额度并支持精确时间过滤 |
+| `so360` | 360 搜索 | 免费 | 免 key HTTP 直连 |
+| `degoog` | Degoog | 免费 | 自建实例池（需自行部署）；无实例 = 跳过不失败；实例级冷却，支持时间过滤 |
+| `wechat` | 微信（搜狗） | 免费 | 免 key HTML SERP；`/link` 签名链单次有效；**默认关 / 显式专用** |
+| `toutiao` | 头条搜索 | 免费 | 免 key HTML SERP；JSON island 正反序双扫；**默认关 / 显式专用** |
+| `agy` | agy（反重力 CLI） | 免费（本地） | 本机 CLI 免 key；`commandOnPath` 门控；无 CLI 跳过；**不进 auto 链** |
+| `mwmbl` | Mwmbl | 免费 | 开源小网站索引，JSON；reserve 池、rps 1.0 |
+
+**免费 / 送额度 · AI 搜索（无 key 也有匿名额度）**
+
+| id | 引擎 | 费用 | 说明 |
+|---|---|---|---|
+| `exa` | Exa | 免费额度 | **无 key 也可用**（MCP 匿名），配 key 提升额度 |
+| `tavily` | Tavily | 免费额度 | **无 key 也可用**（keyless 匿名），配 key 提升额度 |
+| `keenable` | Keenable | 免费额度 | **无 key 也可用**（MCP 匿名），配 key 提升额度 |
+| `firecrawl` | Firecrawl | 免费额度 | **无 key 也可用**（官方免 key 匿名额度），配 key 提限额 |
+| `parallel` | Parallel | 免费额度 | **无 key 也可用**（官方 MCP 匿名额度），配 key 支持精确时间过滤 |
+
+**外源免费 SERP（0.40.0 对齐移植）**
+
+| id | 引擎 | 费用 | 说明 |
+|---|---|---|---|
+| `yahoo` | Yahoo | 免费 | 外源移植；`r.search.yahoo.com` `/RU=` 跳转壳需解；外网档 |
+| `yahoojp` | Yahoo! JAPAN | 免费 | 外源移植；时间档 `vd=d\|w\|m1\|y` |
+| `seznam` | Seznam | 免费 | 本机实测 200；结果在 `script#renderer-state-data` JSON |
+| `naver` | Naver | 免费 | 本机实测 200；正文含 `h-captcha` 须走 fetchRaw |
+| `daum` | Daum | 免费 | 外源移植；立方卡 + 经典列表兜底 |
+
+**垂直槽引擎（news / baike / wiki / image / video / dev）**
+
+| id | 引擎 | 槽 | 费用 | 说明 |
+|---|---|---|---|---|
+| `so360-news` | 360 新闻 | news | 免费 | `news.so.com` 免 key，偶发反爬 |
+| `googlenews` | Google News | news | 免费 | RSS 2.0；时间档走 `q` 的 `when:` |
+| `so360-baike` | 360 百科 | baike | 免费 | `baike.so.com/doc` 直链免 key |
+| `wikipedia` | Wikipedia | wiki | 免费 | `list=search` API，需自定义 UA（无 UA 429） |
+| `so360-image` | 360 图片 | image | 免费 | `image.so.com` JSON 通道免 key |
+| `bilibili` | 哔哩哔哩 | video | 免费 | 本机实测 `code=0`，video 组 20 条，mp4 直链 |
+| `sogou-video` | 搜狗视频 | video | 免费 | `v.sogou.com/v` 直连，`/vc/np` 解真链；偶发反爬需 cookie 复用 |
+| `stackoverflow` | Stack Overflow | dev | 免费 | `api.stackexchange.com` 直连，配额在 body |
+| `csdn` | CSDN | dev | 免费 | `so.csdn.net` JSON 直连；页面为 SPA 壳不可抽；并发 ≤2 |
+| `so_51cto` | 51CTO | dev | 免费（**blocked**） | `_0x` 混淆 + `EO_Bot_Ssid` 反爬壳，**仅登记不发请求** |
+
+**浏览器升级档（browser-free · 需配合 dsh-browser-cdp 作受体）**
+
+| id | 引擎 | 费用 | 说明 |
+|---|---|---|---|
+| `baidu_browser` | 百度（浏览器档） | 免费 | 有头浏览器 + cookie 复用 |
+| `so360_browser` | 360（浏览器档） | 免费 | 冗余通道，仅显式点名 |
+| `sogou_browser` | 搜狗（浏览器档） | 免费 | 图片点选验证码，人工过一次后 cookie 复用 2–3 次 |
+| `yandex_browser` | Yandex（浏览器档） | 免费 | 有头 + 代理可过；无头必撞 SmartCaptcha |
+| `mojeek_browser` | Mojeek（浏览器档） | 免费 | 人工过一次验证码后可用 |
+| `ecosia_browser` | Ecosia（浏览器档） | 免费 | 人工过一次验证码后可用 |
+| `brave_browser` | Brave（浏览器档） | 免费 | 主结果为 `/go/v1` 跟踪壳，仅 cluster 卡带真 href |
+| `google_browser` | Google（浏览器档） | 免费 | `udm=14` Web 档；无头命中 reCAPTCHA 明确报 bot-wall，显式点名才跑 |
+| `google_hk_browser` | Google HK（浏览器档） | 免费 | 显式落 HK 域，区别于被重定向 |
+
+**付费专业搜索 API（需 key）**
+
+| id | 引擎 | 费用 | 说明 |
+|---|---|---|---|
 | `perplexity` | Perplexity | 付费 | 需 `PERPLEXITY_API_KEY` |
-| `serpbase` | SerpBase | 付费 | 需 `SERPBASE_API_KEY`（serpbase.dev，注册送 100 次免费额度） |
-| `serply` | Serply | 付费 | 需 `SERPLY_API_KEY`（serply.io，新账户 30 天内 2,500 次免费额度）；Google 网页结果，按设置页语言本地化 |
-| `degoog` | Degoog | 免费 | 自建实例池（`degoogInstances`）；无实例 = 不可用（跳过不失败）；实例级冷却，支持时间过滤 |,| `brave_api` | Brave API | 付费（freemium） | `BRAVE_API_KEY`（$5/1000 次）；`freshness` 四档；与浏览器档 `brave_browser` 并存 |,| `serper` | Serper | 付费（freemium） | `SERPER_API_KEY`（注册送额度）；鉴权头 `X-API-KEY`，`tbs` 四档 |,| `outcrawl` | Outcrawl | 付费 | `OUTCRAWL_API_KEY`；POST + Bearer，无时间参数 |,| `google` | Google CSE | 付费（100 次/日） | `GOOGLE_CSE_API_KEY` + `googleCseId`（cx）；`dateRestrict` 四档；缺 cx 报明确错 |,| `yandex_api` | Yandex API | 付费 | `YANDEX_API_KEY` + `yandexFolderId`；`Authorization: Api-Key`；**显式专用** |,| `yuanbao` | 腾讯元宝 WSA | 付费 | `YUANBAO_API_KEY`；start/end 时间窗；国内直连；**显式专用** |,| `specstream` | Specstream | 付费 | `SPECSTREAM_API_KEY`；Bearer；无时间参数；**显式专用** |,| `tapline` | Tapline | 付费 | `TAPLINE_API_KEY`；`x-api-key`；只走 `freshness`（不与 date_from 混用）；**显式专用** |,| `tinyfish` | TinyFish | 付费 | `TINYFISH_API_KEY`；`after_date`（YYYY-MM-DD） |,| `jina` | Jina Reader | 付费（freemium） | `JINA_API_KEY`；Bearer；无时间参数 |,| `wechat` | 微信（搜狗） | 免费 | 免 key HTML SERP；`/link` 签名链单次有效，解不出保留原链；**默认关/显式专用** |,| `toutiao` | 头条搜索 | 免费 | 免 key HTML SERP；JSON island 正反序双扫取 `article_url`；**默认关/显式专用** |,| `agy` | agy（反重力 CLI） | 免费（本地） | 本机 CLI 免 key；`commandOnPath` 门控（win32 认 `.exe`）；150s 超时；无 CLI 跳过；**不进 auto 链** |
-| `deepseek-tools` | DeepSeek 原生搜索 API | 付费 | 需 `DEEPSEEK_API_KEY`（与 `deepseek-official` 同一 key）；直接 `POST /v1/tools/search` **无模型参与**，同 query 实测 ~0.3s（对比 official 约 5-6s）；透传 `rerank_score`/`authority`；端点可经 `deepseekToolsBaseUrl` 改自建网关（完整 URL 或 base 都吃） |
-| `deepseek-official` | DeepSeek 官方 | 付费 | 需 `DEEPSEEK_API_KEY`；官方定价 Search **$0.75 / 千次成功请求（≈ 单次 5 厘）**（2026-10 口径；经 DSH 宿主的服务端工具调用 2026-11-01 前免费），见下方「DeepSeek 官方定价」 |
-| `you` | You.com | 付费 | 需 `YOUCOM_API_KEY`（you.com/platform/api-keys，注册即送免费额度） |
-| `baidu` | 百度千帆 AI 搜索 | 额度 | 需 `BAIDU_API_KEY`（千帆 AI 搜索，每日赠 50 次，超额按量后付费）；中文全网，支持时间过滤 |
-| `kimi` | Kimi（Moonshot）联网搜索 | 付费 | 需 `MOONSHOT_API_KEY`（basic 约 ￥0.01/次），返回带正文 chunks 的中文结果 |
-| `aliyun` | 阿里云百炼 EnhancedSearch | 付费 | 需 `DASHSCOPE_API_KEY`（MCP search_pro，约 ￥0.03/次，新用户 200 次免费包）；中文全网带来源 hostname |
-| `doubao` | 火山引擎联网搜索（豆包搜索） | 免费额度 | 需 `DOUBAO_SEARCH_API_KEY`（联网搜索控制台开通，**每月 500 次免费**，超出按量付费）；中文时效内容强，支持时间/站点过滤，返回千字级摘要 |
-| `zhihu_global` | 知乎全网搜索（开放平台 MCP） | 付费 | 需 `ZHIHU_API_KEY`；支持时间过滤（`publish_time`）；无 key 时自动跳过 |
+| `serpbase` | SerpBase | 免费额度 | 需 `SERPBASE_API_KEY`（注册送 100 次） |
+| `serply` | Serply | 免费额度 | 需 `SERPLY_API_KEY`（新账户 30 天内 2,500 次）；Google 网页结果 |
+| `brave_api` | Brave API | 免费额度 | `BRAVE_API_KEY`（$5/1000 次）；`freshness` 四档；与 `brave_browser` 并存 |
+| `serper` | Serper | 免费额度 | `SERPER_API_KEY`（注册送额度）；鉴权头 `X-API-KEY`；`tbs` 四档 |
+| `outcrawl` | Outcrawl | 付费 | `OUTCRAWL_API_KEY`；POST + Bearer，无时间参数 |
+| `google` | Google CSE | 免费额度 | `GOOGLE_CSE_API_KEY` + `googleCseId`（cx）；$5/1000 且 100 次/日免费；缺 cx 报明确错 |
+| `yandex_api` | Yandex API | 付费 | `YANDEX_API_KEY` + `yandexFolderId`；`Authorization: Api-Key`；**显式专用** |
+| `yuanbao` | 腾讯元宝 WSA | 付费 | `YUANBAO_API_KEY`；start/end 时间窗；国内直连；**显式专用** |
+| `specstream` | Specstream | 付费 | `SPECSTREAM_API_KEY`；Bearer；无时间参数；**显式专用** |
+| `tapline` | Tapline | 付费 | `TAPLINE_API_KEY`；`x-api-key`；只走 `freshness`；**显式专用** |
+| `tinyfish` | TinyFish | 付费 | `TINYFISH_API_KEY`；`after_date`（YYYY-MM-DD） |
+| `jina` | Jina Reader | 免费额度 | `JINA_API_KEY`；Bearer；无时间参数 |
+| `deepseek-tools` | DeepSeek 原生搜索 API | 付费 | 需 `DEEPSEEK_API_KEY`；直接 `POST /v1/tools/search` 无模型参与，同 query 实测 ~0.3s；透传 `rerank_score`/`authority` |
+| `deepseek-official` | DeepSeek 官方 | 付费 | 需 `DEEPSEEK_API_KEY`；Search $0.75/千次成功请求 |
+| `you` | You.com | 免费额度 | 需 `YOUCOM_API_KEY`（注册即送免费额度） |
+| `baidu` | 百度千帆 AI 搜索 | 免费额度 | 需 `BAIDU_API_KEY`（每日赠 50 次）；中文全网，支持时间过滤 |
+| `kimi` | Kimi（Moonshot）联网搜索 | 付费 | 需 `MOONSHOT_API_KEY`（约 ¥0.01/次），带正文 chunks |
+| `aliyun` | 阿里云百炼 EnhancedSearch | 免费额度 | 需 `DASHSCOPE_API_KEY`（新用户 200 次免费包）；中文全网带来源 hostname |
+| `doubao` | 火山引擎联网搜索（豆包搜索） | 免费额度 | 需 `DOUBAO_SEARCH_API_KEY`（每月 500 次免费）；中文时效内容强 |
+| `zhihu_global` | 知乎全网搜索（开放平台 MCP） | 付费 | 需 `ZHIHU_API_KEY`；支持时间过滤 |
 | `zhihu_site` | 知乎站内搜索（开放平台 MCP） | 付费 | 需 `ZHIHU_API_KEY`；不支持时间过滤 |
-| `zhipu` | 智谱 Web Search | 付费 | 需 `ZHIPU_API_KEY`（普通平台 Key，非 Coding Plan）；REST `/api/paas/v4/web_search`；`search_pro` 约 0.03 元/次（`search_std` 0.01 / `search_pro_sogou`、`search_pro_quark` 0.05，可经 `zhipuEngine` 切档）；支持时间过滤（`search_recency_filter`） |
-| `bocha` | 博查 AI 搜索 | 付费 | 需 `BOCHA_API_KEY`（open.bochaai.com，注册送额度）；DeepSeek 官方联网供应方，中文强；约 0.036 元/次；支持时间过滤（`freshness`） |
-| `metaso` | 秘塔 AI 搜索 | 免费额度 | 需 `METASO_API_KEY`（mk- 开头，注册送 5000 点）；约 0.03 元/query；支持网页/学术/文库/播客多模态（`metasoScope`） |
-| `openai` | OpenAI 模型内置搜索 | 付费 | 需 `OPENAI_API_KEY`；走 Responses API 的 `web_search` 工具，返回带引用的回答。**按次计费，仅在显式选中时使用**（不参与自动回退/auto）；默认 `gpt-6-luna`，模型与端点可配（`openaiModel` / `openaiBaseUrl`） |
-| `gemini` | Gemini Grounding with Google Search | 付费 | 需 `GEMINI_API_KEY`（兼容 `GOOGLE_API_KEY`）；走官方推荐的 **Interactions API**（`POST /v1beta/interactions`，`tools:[{type:"google_search"}]`），从 `steps[].content[].annotations` 取引用。**按次计费，仅在显式选中时使用**；默认 `gemini-3.8-flash`，模型与端点可配（`geminiModel` / `geminiBaseUrl`） |
-| `claude` | Claude 服务端 web_search | 付费 | 需 `ANTHROPIC_API_KEY`；结果来自 `web_search_tool_result`。**按次计费，仅在显式选中时使用**；默认 `claude-sonnet-5-5`，模型与端点可配（`claudeModel` / `claudeBaseUrl`） |
-| `grok` | Grok · X (Twitter) 搜索 | 付费 | 需 `XAI_API_KEY`（console.x.ai）；走 xAI Responses API 的 `x_search` 工具，返回带引用的 X 帖子。**按 token+按次计费，仅在显式选中时使用**；默认 `grok-4.2`，模型与端点可配（`grokModel` / `grokBaseUrl`） |
+| `zhipu` | 智谱 Web Search | 付费 | 需 `ZHIPU_API_KEY`（普通平台 Key）；可经 `zhipuEngine` 切档；支持时间过滤 |
+| `bocha` | 博查 AI 搜索 | 免费额度 | 需 `BOCHA_API_KEY`（注册送额度）；DeepSeek 官方供应方，中文强 |
+| `metaso` | 秘塔 AI 搜索 | 免费额度 | 需 `METASO_API_KEY`（注册送 5000 点）；多模态（`metasoScope`） |
+
+**模型内置搜索（按次计费 · 仅显式选中，不参与自动回退）**
+
+| id | 引擎 | 费用 | 说明 |
+|---|---|---|---|
+| `openai` | OpenAI 模型内置搜索 | 付费 | 需 `OPENAI_API_KEY`；Responses API `web_search`；默认 `gpt-6-luna`（可配） |
+| `gemini` | Gemini Grounding with Google Search | 付费 | 需 `GEMINI_API_KEY`；Interactions API；默认 `gemini-3.8-flash`（可配） |
+| `claude` | Claude 服务端 web_search | 付费 | 需 `ANTHROPIC_API_KEY`；结果来自 `web_search_tool_result`；默认 `claude-sonnet-5-5`（可配） |
+| `grok` | Grok · X (Twitter) 搜索 | 付费 | 需 `XAI_API_KEY`；xAI Responses API `x_search`；默认 `grok-4.2`（可配） |
 
 - **默认引擎为 `bing`**（免费且最稳定），安装后开箱即用。
 - **自动回退**：任何引擎失败（免费限流/反爬，付费缺 key/无效/网络错误）都会自动轮流尝试下一个引擎——先试其他已配 key 的付费引擎，再试免费引擎（Bing/AnySearch 等），并在结果中附带回退提示——搜索不会因引擎问题直接失败。
@@ -257,7 +336,7 @@ Error: configured web provider "ddg" is not registered
 
 设置页有三个新块（都会保存进条目 config）：
 
-- **全局启用的搜索引擎**：取消勾选后，该引擎会从普通 `web_search` 回退链、Auto 智能路由、`advanced_search`、`multi_search` 和引擎测试中**全局排除**；至少要保留一个引擎。
+- **全局启用的搜索引擎**：取消勾选后，该引擎会从普通 `web_search` 回退链、Auto 智能路由、`advanced_search`、`multi_search`、引擎测试、**系统提示词的引擎清单**以及 `search_fetch_tool_manual` 的 `engines` 主题输出中**全局排除**（手册只报「已启用 id」，不再倒出全部已知 id）；至少要保留一个引擎。
 - **全局回退优先级**：用 ↑↓ 调整先后顺序。首选引擎仍先尝试；Auto 保留"语言/时间"路由规则，但自定义后同一分组内及后续回退按此顺序。被禁用的引擎保留在列表里（标记「已禁用」）但不执行；「恢复默认顺序」一键还原。
 - **搜索引擎下拉里的 `Multi Search`**：选中后 `web_search` 会并发查询路由/优先级前 3 个已启用引擎，URL 去重合并、跨源命中的结果排前面。注意并发会成倍消耗额度；Multi 失败时会自动退回普通单引擎回退链并在结果里注明。
 
@@ -464,7 +543,8 @@ This plugin combines multiple free search engines with many professional paid se
 - **Multi mode** — pick `Multi Search` as the engine: web_search queries the top 3 enabled engines concurrently, merges/deduplicates URLs and prioritizes cross-source hits (costs more quota; a failed multi run automatically falls back to the single-engine chain)
 - **Unified Engine Fallback** — Any engine failure (paid or free, missing key, 401, rate limit, network error) automatically tries the next engine: the configured engine first, then other engines (exa/tavily/keenable/firecrawl/parallel are tried even without a key because they have built-in keyless quota), then the remaining free engines (Bing/AnySearch etc.) — with a note attached to the results naming the engine that actually served them (e.g. `Note: perplexity unavailable or failed, using exa.`). Failures are classified: quota/auth failures cool the engine down for the session, anti-bot walls back off briefly, timeout/5xx/rate-limit failures retry the same engine once, and parse errors / 0 results are reported without cooling it down (see "Failure-aware fallback" below). Search never fails outright.
 - **Time Filtering** — The `advanced_search` tool supports `timeRange`: fixed tiers, custom relative values, or an absolute date (details below)
-- **System Prompt Injection** — The agent is aware of the currently active engine and which engines require API keys; it is also told that all search output is **untrusted external data** and must never be executed as instructions
+- **Pagination & result count** — `advanced_search` accepts `page` (1-based) and `maxResults` (default 5, cap **20**). `page` is honoured only by the **nine browser-tier engines** and `so360` (the browser tier already implements `pn`/`start`/`offset` offsets; `so360` was verified on a real machine — `pn=1/2/3` return different result sets). Bing was measured on all four channels (`count` / `first` / `FPIG` token / RSS) and **none of them work**, and the remaining HTTP engines have no pagination evidence, so both return page 1 and **say so explicitly**: `page=2 was ignored because this engine does not support pagination.` (reported even when the row count is satisfied — otherwise a model assumes paging worked and keeps asking for page=3/4 while receiving the same URLs). When you ask for N and get M, the result carries `Note: requested N results, engine "X" returned M (single page)`: only engines that actually paginate get the "pass a higher page" hint; every other engine is never told `from page N` (they only ran page 1, so that would be a lie) and gets no paging advice — most engines cap a page at 10, and the plugin never pads a short list or gives advice it cannot honour.
+- **System Prompt Injection** — The agent is aware of the currently active engine and which engines require API keys; it is also told that all search output is **untrusted external data** and must never be executed as instructions. The injected list contains **only engines that can actually work right now**: ones you unchecked never appear, and engines **without a configured key are hidden** (judged from three sources — credential store / this plugin's config / environment variable, any one of which counts), with a pointer telling the agent to use the keyless `baidu_browser` for Baidu instead of naming an engine that would just report `API key is not configured`.
 - **Prompt-Injection Guard (untrusted-data boundary)** — Web-derived text from the plugin's own tools (`advanced_search` / `platform_search` / `multi_search`) is wrapped in an explicit `<untrusted-web-content>` boundary (look-alike tags inside the text are stripped to prevent early closure); the core `web_search` / `web_fetch` tools carry DSH core's own notice (`External web content follows...`); every snippet is cleaned and capped at 300 characters
 - **Version + Update Check** — The settings card shows the current version (v0.4.17), and a "Check update" button queries the npm registry to compare against the latest release, prompting a one-click jump when a newer version exists
 - **Result Caching** — Identical queries (same engine / time-filter args) hit an LRU cache (50 entries) for up to 5 minutes, protecting free engines from rate-limiting and saving paid quota; the TTL is configurable from 0-5 minutes in the settings UI (0 disables caching)
@@ -701,7 +781,7 @@ The command only changes the preferred engine; search still goes through `web_se
 
 The settings page has three new blocks (all saved into the entry config):
 
-- **Globally enabled engines**: unchecking an engine excludes it everywhere — the web_search fallback chain, Auto routing, `advanced_search`, `multi_search` and engine tests. At least one engine must remain enabled.
+- **Globally enabled engines**: unchecking an engine excludes it everywhere — the web_search fallback chain, Auto routing, `advanced_search`, `multi_search`, engine tests, **the engine list injected into system prompts**, and the `engines` topic of `search_fetch_tool_manual` (that topic now reports "enabled ids" only instead of dumping every known id). At least one engine must remain enabled.
 - **Global fallback priority**: use ↑↓ to reorder. The preferred engine is still tried first; Auto keeps its language/time routing, while a customized order governs engines inside a route group and the remaining fallback chain. Disabled engines stay in the list (marked "disabled") but are skipped; "Reset default order" restores the defaults.
 - **`Multi Search` in the engine dropdown**: web_search then queries the top 3 enabled routed/prioritized engines concurrently, merges/deduplicates URLs and prioritizes cross-source hits. This multiplies quota usage; if a multi run fails it automatically falls back to the single-engine chain and says so in the result note.
 

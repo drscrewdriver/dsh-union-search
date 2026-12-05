@@ -197,3 +197,49 @@ test("REQUIRES_BROWSER_ENGINES 装的是 HTTP id：拒发 HTTP，但不影响 _b
   assert.equal(requiresBrowser("yandex_browser"), false);
   assert.equal(requiresBrowser("brave_browser"), false, "brave_browser 未注册，但也不在这张表里");
 });
+
+// ── 0.41.0 翻页接线：page 必须真的落进 URL ─────────────────────────────
+// 为什么必须在这里钉：`buildUrl(q, page)` 早在 0.2x 就实现了各家偏移，但
+// `searchBrowserProvider` 的签名一直没接 page —— 于是「有翻页能力」和「能翻页」
+// 之间断了一根线，且断在中间层：引擎单测全绿，整条 provider 链永远只抓第 1 页。
+// 这里用桩 transport 捕获真实构建出的 URL，逐家断言 p1 ≠ p2。
+test("0.41.0 翻页：九家浏览器档的 page 都真的进了 URL（p1 ≠ p2）", async () => {
+  const ids = ["baidu", "so360", "sogou", "yandex", "mojeek", "ecosia", "brave", "google", "google_hk"];
+  for (const id of ids) {
+    const urls = [];
+    const svc = {
+      async fetchRenderedHtml(req) {
+        urls.push(req.url);
+        return { ok: true, finalUrl: req.url, statusCode: 200, html: "<html><body></body></html>", truncated: false };
+      },
+    };
+    const seen = {};
+    for (const page of [1, 2]) {
+      urls.length = 0;
+      // 空 SERP 会 throw（empty-serp），但 URL 已经发出去了 —— 这正是我们要观测的
+      try { await searchBrowserProvider(id, svc, "deepseek", 10, undefined, undefined, page); } catch { /* 只要 URL */ }
+      seen[page] = urls[urls.length - 1] ?? "";
+    }
+    assert.ok(seen[1] && seen[2], `${id} 未发出请求`);
+    assert.notEqual(seen[1], seen[2], `${id} 的 page=2 URL 与 page=1 相同，翻页接线断了：${seen[1]}`);
+  }
+});
+
+test("0.41.0 翻页：page 缺省与 page=1 逐字相同（缓存键不漂）", async () => {
+  const capture = async (page) => {
+    const urls = [];
+    const svc = {
+      async fetchRenderedHtml(req) {
+        urls.push(req.url);
+        return { ok: true, finalUrl: req.url, statusCode: 200, html: "<html><body></body></html>", truncated: false };
+      },
+    };
+    try { await searchBrowserProvider("baidu", svc, "deepseek", 10, undefined, undefined, page); } catch { /* 只要 URL */ }
+    return urls[urls.length - 1] ?? "";
+  };
+  const missing = await capture(undefined);
+  const one = await capture(1);
+  assert.ok(missing, "缺省 page 未发出请求");
+  assert.equal(one, missing, "page=1 应与缺省逐字相同");
+  assert.doesNotMatch(missing, /[?&]pn=/, "第 1 页不该带 pn");
+});

@@ -1,3 +1,127 @@
+## 0.41.2 — 撤销 0.41.1 的浏览器档排除（依赖态不该参与可用性隐藏）
+
+0.41.1 把「缺 `dsh-browser-cdp`」并入 `ENGINE_KEY_REQUIREMENTS`，让九家浏览器档在依赖未就位时
+从提示词与手册里整体消失。方向错了，本版原地撤销。
+
+- **为什么错**：`disabledEngines` / 无 key 是**用户可控的资格**（填个 key 就能用），
+  而 `dsh-browser-cdp` 是**环境态**（装个依赖就能用）。把后者当资格隐藏，结果是
+  九个**完全免 key** 的引擎在依赖未装时全部消失 —— 用户反而看不到「装个依赖就能用」的入口。
+  依赖未就位时的正确行为是**照常列出**：点名后 `provider.search` 抛 `gateClosedReason`
+  （"browser tier is on but dsh-browser-cdp is not-installed"），那句报错本身就是可执行指引。
+- **撤销范围**：删 `EngineKeyRequirement.requiresBrowserTier` 字段、删 `for (e of BROWSER_TIER_ENGINES)`
+  的注册循环、删 `browserTierOpenNow()`（连同它每次刷新一次 `force: true` 依赖探测的开销）、
+  删 `refreshKeyPresence` 里的 `browserOpen` 计算与早退分支；`import` 去掉 `BROWSER_TIER_ENGINES`
+  （re-export 保留，审计用例仍要跨表比对）。
+- **保留**：`missingEnginePrereq` 只判「缺 key / 缺第二凭据 / 缺实例池 / 缺本机 CLI」四类 ——
+  即 0.41.0 划定的范围。浏览器档从此**不在**这张表里，依赖装没装都照常出现在提示词与手册。
+- **文案**：`Explicit-selection-only engines (...) run only when named explicitly ... (some of them bill per search)`
+  这句保留 —— 它对浏览器档是中性描述，不再暗示「九个都要收费」。
+- **回归反转**：`test/manual-engines-scope.test.mjs` 的 0.41.1 两例改名为 0.41.2 并反转断言 ——
+  「依赖未就位 → 仍然点名」「依赖就位 → 同样在列表」；新增第三例「无 key 时浏览器档照列，
+  同时对照付费档仍被隐藏」，把「两类前置不可混为一谈」钉死在测试里。
+- **计数**：`pnpm test` → 618 tests / 618 pass / 0 fail（较 0.41.1 增 1 例）；`lib/index.js` 464.95 kB
+  （比 0.41.1 的 465.55 kB 小 0.6 kB，即被删掉的那段依赖探测与注册逻辑）。
+
+> 版本三处同源（`package.json` / `provider-update.ts` / `client/ui.ts` / `star-row-copy.ts`）
+> 由 `test/version-sync.test.mjs` 钉死为 0.41.2。
+
+
+## 0.41.0 — 翻页（page）· 条数上限 20 · 提示词按 key/勾选动态裁剪
+
+计划：`.agents/plans/union-search-pagination-engine-visibility`（spec/findings/checklist/tasks 四件套）。
+四条需求来自同一轮对话：翻页增强、`maxResults` 抬到 20、无 key 引擎从提示词隐去、未勾选引擎也不得进提示词。
+
+- **翻页（`page`）**：`advanced_search` 新增 `page`（1 起）。**九家浏览器档**与 **so360** 真生效
+  （`serp.ts` 的 `buildUrl(q, page)` 早已实现 `pn`/`start`/`offset`，本次只补接线：
+  `searchBrowserProvider` 末位加 `page`、`index.ts` 派发点补实参、`searchSo360` 末位加 `page` 并把 URL 拼装抽成纯函数
+  `so360SearchUrl`）。`page=1`/缺省时**不写进请求体**，与旧行为逐字段一致。
+- **缓存键补 page**：`buildCacheKey` 增加第 7 维。否则 `page=2` 会命中 `page=1` 的缓存并原样返回同一批结果，
+  表现为「翻页没生效」，而真实原因是缓存键缺维度 —— 这是本版最容易踩的坑。
+- **bing 明确不做翻页**：四组真机实测（`count=10/20/30/50` 均只回 10 条 `li.b_algo`；`first=1/11/21/31/41`
+  无 cookie 时结果集完全相同；`first=11&FORM=PERE` 带 cookie 仍 10/10 重合；`first=11&FPIG=<sb_pagN 令牌>&FORM=PORE`
+  带 Referer 依旧重合；`format=rss&first=11` 全程只有 1 个 `<item>`）。结论写进 `bing.ts` 顶部注释防止日后重做。
+  ddg / ddg-lite / sogou 本机不可达、无证据，按证据门禁不写 live 路径。
+- **`maxResults` 上限 10 → 20**：`rawSearch` 与 `advanced_search` 两处夹值同步放开，schema 描述改为
+  `"default 5, max 20; most engines cap a page at 10"`。`platform_search` / `video_search` 仍夹 10（平台 API 决定条数，不在本次范围）。
+- **请求 N 实得 M 的如实回报**：成功路径追加 note（追加而非覆写，保留 fallback Note 与各引擎自带 content）。
+  不自动抓多页凑数 —— 浏览器档单页实测 28–30 s，两页会吃穿 45 s 抓取预算。
+  **收口修正（同日）**：初版对所有引擎都写 `pass a higher page to fetch more`，这对 `bing` 是**假指引**
+  （它的四条通道实测全无效，见上），模型照做只会反复要 page=3/4 并拿到同一批 URL。
+  更严重的是初版还会对**没有真翻页**的引擎写 `from page 2` —— 那是替引擎撒谎。
+  现抽出纯函数 `buildPaginationNote`，先判「这个引擎到底认不认 page」，再决定怎么说：
+  ① 只有支持翻页的引擎（九家浏览器档 + `so360`）才写 `from page N` 并给「换更高 page」的建议；
+  ② 无视 `page` 的引擎（`bing`/`ddg`/`ddg-lite`/`sogou`/`sogou-video`）→ 写 `page=N was ignored because
+  this engine does not support pagination`，**条数拿满时也会说**（否则模型以为翻页成功，这正是
+  「看起来翻了但内容重复」的根因）；
+  ③ 其余未接 `page` 的引擎（付费 API / 垂直档）→ 写 `page=N was ignored because this engine has no
+  pagination support`，既不说 `from page N` 也不给翻页建议。
+  新增 `test/pagination-note.test.mjs`（9 例）离线钉死三种分支，含一条**自证防回归**：
+  任何引擎的 note 都不得同时出现「真翻页」与「被忽略」两种矛盾断言。
+  导出面新增 `buildPaginationNote` 一项，基线同步。
+- **提示词按 key 动态裁剪**：新增 `ENGINE_KEY_REQUIREMENTS`（29 个引擎 → 必需环境变量）与异步探测
+  `refreshKeyPresence`（**三源判定**：本条目 config 字段（`baiduApiKey` 等，覆盖设置页直存 / legacy 迁移 / patch 写死）
+  OR `process.env` OR 凭据中心 `credentials.resolve`，任一有值即视为可用）。
+  **只收录「无 key 必失败」的引擎**：exa/tavily/keenable/firecrawl/parallel 自带 keyless 额度、anysearch 有匿名额度，
+  一律不进表（藏了反而是错）；degoog（实例池）与 agy（本机 CLI）虽不看 key 但同样「缺前置必失败」，
+  用 `configArray` / `requiresCli` 纳入同一张表（见下方补包）。探测结果存同步快照，`refreshPrompt` 据此把无 key 引擎从
+  `Enabled engines` 隐去，隐藏段**只报数量不点 id**：`N more enabled engine(s) need an API key or prerequisite
+  before they can run - ask the user before naming one.`；缺 `baidu` 时另加一句
+  `For Baidu results use baidu_browser (keyless).`
+  ⚠️ 早期实现写的是 `Hidden until an API key is configured (do not name them): <21 个 id>` —— 一边要求
+  「不要点名」一边把全部死 id 逐字列出，自相矛盾且白占上下文（真机审计发现，本版已改）。同理
+  `Model-based search engines (…)` 那一行原先取 `enabledAll` 里的显式专用档、**不过 key 闸**，
+  导致 `yandex_api / yuanbao / specstream / tapline / agy` 这些无 key 必失败的 id 换个位置继续被点名；
+  现改为 `explicitOnlyAvailable`（同过 `missingEnginePrereq`）。
+  审计后口径：**无 key 引擎在提示词与手册的全文里零点名**，由 `test/manual-engines-scope.test.mjs`
+  的两条「全文零点名」用例钉死（按独立 token 匹配，`so360` 不会误伤 `so360-baike`）。
+  **只改展示面**：`disabledEngines` 持久配置、回退链、引擎测试一概不动；快照未就绪时不过滤（宁可多列一个，
+  也不要在冷启动瞬间清空列表）。挂载时经 `sctx.effect` 异步补探一次，设置变更回调里再探一次。
+- **手册 `engines` 主题遵守勾选**（需求 4）：旧版把 `FREE_ENGINES` / `ALL_ENGINES` 两个**静态常量**直接倒给模型 ——
+  用户取消勾选 N 个引擎后，模型调一次 `search_fetch_tool_manual(topic:"engines")` 就能拿回全部 69 个 id。
+  现在 `Free keyless` 按 `enabledAll` 过滤、`Every known id` 整句删除改成 `Enabled ids (pass as engine):`；
+  `blockSystemSearch` / `browserTierEnabled=false` 的联动自动生效（`enabledAll` 已过 `effectiveDisabledEngines`）。
+  **失败路径保留全量**：`engine:` 拼错时的 `unknown-engine` 报错仍列全部已知 id —— 那是一次性诊断输出，用户需要正确拼写。
+- **工具面预算**：新增 `page` 参数 + 拉长 `maxResults` 描述后，`test/tool-face.test.mjs` 一度报 2371 > 2300；
+  同步压缩 `advanced_search` 的 `timeRange` / `engine` / `allowFallback` 三条描述（细节本来就已在 `HELP_TOPICS`
+  的 `time-filters` 主题里），最终 **2262** 字符（基线 2181，预算 2300）。
+- **可用性判据补包（同日补）**：初版的 `ENGINE_KEY_REQUIREMENTS` 只判「有没有 key」，漏了三类同样「没配置就必然失败」的引擎，
+  并漏了手册主题那一路的过滤。补齐如下：
+  - **手册 `engines` 主题也过 key 判据**：初版该主题只过滤「设置页勾选」，模型调一次 `search_fetch_tool_manual(topic:"engines")`
+    仍能把 `baidu` 这类必然失败的 id 捡回去，与系统提示词的隐藏自相矛盾。现在两处共用 `missingEnginePrereq`
+    （提到 `apply` 闭包层，杜绝各写一份而漂移）；隐藏项**只报数量不列 id**，否则等于又把死 id 塞回上下文。
+  - **第二凭据**：`google` 要 key + `googleCseId`(cx)、`yandex_api` 要 key + `yandexFolderId` —— 只有 key 没有第二凭据时
+    必然报错，初版会把它们误当可用。表项新增 `alsoRequires`。
+  - **非 key 前置**：`degoog`（`degoogInstances` 为空即不可用）、`agy`（本机无 CLI 即不可用）——初版把它们排除在表外，
+    结果是提示词里天天挂着一个调不通的选项。表项新增 `configArray` / `requiresCli`。
+  - **`KEY_REF_MAP` 补齐 14 个 key**：0.25.0–0.38.0 阶梯新增的 `braveApiKey`/`serperApiKey`/`outcrawlApiKey`/`googleCseApiKey`/
+    `yandexApiKey`/`yuanbaoApiKey`/`specstreamApiKey`/`taplineApiKey`/`tinyfishApiKey`/`jinaApiKey`/`zhipuApiKey`/`bochaApiKey`/
+    `metasoApiKey`/`grokApiKey` 一直不在白名单里，`credentialsStatus` 只报 19 家 → 设置页对这些引擎无法显示「已配置」，
+    用户分不清「没填」与「填了没生效」。现 **33/33 与 `Config` 的 `*.role("secret")` 字段一一对应**（已用脚本对账）。
+  - `ENGINE_KEY_REQUIREMENTS` 加显式 `EngineKeyRequirement` 类型标注（四种形态共存时 TS 会做字面量联合推断，
+    否则 `requirement.env` 报「属性不存在」）；顺手修掉一处 `missingKey` 与 `enabledAvailable` 挤在同一行的排版。
+- **测试**：新增 `test/manual-engines-scope.test.mjs`（13 例：勾选过滤 / 不再倒全量 / Free keyless 过滤 /
+  `blockSystemSearch` 与 `browserTierEnabled` 联动 / 无 key 隐藏 + 百度指引句 / env 有 key 时恢复 /
+  **config 字段有 key 时也恢复**（三源判定不能只做 env）/ keyless 引擎永不因缺 key 被隐藏 /
+  手册主题同套隐藏 + 隐藏项不列 id / 手册面 keyless 不误藏 / 第二凭据缺失仍算不可用 / degoog 实例池与 agy CLI）；
+  `test/so360.test.mjs` 增 1 例钉住 `so360SearchUrl` 的 `pn` 时机与非法值归一。
+  全量 **611** 例全绿（新增 23 例：manual-engines-scope 13 + so360 1 + pagination-note 9）。
+- **导出面**：新增 `so360SearchUrl` 与 `buildPaginationNote`（`test/fixtures/exports-baseline.txt` 同步 +2）——
+  翻页是「参数有没有拼对」的问题、note 是「模型据此决定要不要继续翻」的唯一依据，
+  都抽纯函数才能离线钉住，不必真网络。
+
+> 版本三处同源（`package.json` / `provider-update.ts` / `client/ui.ts` / `star-row-copy.ts`）由
+> `test/version-sync.test.mjs` 钉死为 0.41.0。
+
+- **发布状态**：已 `npm publish --registry=https://registry.npmjs.org`（本机 `npm whoami` = `drscrewdriver`），
+  `dist-tags.latest` = 0.41.0，shasum `6e40de23de834d0fe9efe3ede52b67ed2aa1f3ab`。
+  desktop profile 已精确钉版 `0.41.0`（`package.json` 与 `pnpm-lock.yaml` 同步，非 `^` 区间），
+  `bin/verify-install.mjs` 三项对账 PASS（pin == repo == installed，`lib/index.js` 字节一致），
+  `bin/deploy-lib.mjs --dry-run` 钉版闸放行。**重启宿主后生效**。
+  注：`npmmirror` 当时尚未同步 0.41.0，安装走官方源 `--registry` 逃生门；镜像滞后不影响已装产物。
+- **已知偏离**：包门禁 V1（`package.json` 与 `dsh.plugin.json` 版本一致）在本仓**长期不适用**——
+  本仓自始无 `dsh.plugin.json`，已发布的 0.40.0 tgz 内同样没有，且自有 29 仓中另有 11 仓同样缺该清单。
+  V2/V3/V4/V6a/V6b 全绿；V1 为既有生态状态，非本版引入。
+
 ## 0.40.0 — 槽模型与垂直档矩阵（kind→slot 改名 · 8 外源 SERP 档 · 4 wiki/dev HTTP 档 · sogou-video 真链 · 浏览器槽矩阵骨架）
 
 计划：`.agents/plans/union-search-verticals`（Phase 0–6，spec/checklist/tasks/findings 四件套）。本版按 **R7 证据门禁**（spec §6）实现：仅 E1 格可写选择器并接线主线；E2 格只写 `buildUrl` 骨架、标 `pending-evidence` 不入主线；E3 格只登记 `blocked` 文案、不发请求。

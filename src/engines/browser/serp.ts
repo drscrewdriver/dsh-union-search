@@ -1087,7 +1087,13 @@ export async function searchBrowserProvider(
   signal?: AbortSignal,
   /** 0.23.0-rc.3：该引擎的浏览器出口（由 resolveBrowserEgress 算出）。缺省 = 直连。 */
   egress?: { slotKey?: string; proxy?: string; headless?: boolean | BrowserWindowMode },
+  /**
+   * 0.41.0：结果页码（1 起）。缺省 / 1 = 不写进请求体（与旧行为逐字段一致，缓存 key 也不漂）。
+   * 只有 page > 1 才透传 —— 各家 `buildUrl(q, page)` 早已实现偏移，这里补的只是上层接线。
+   */
+  page?: number,
 ): Promise<{ sources: Array<{ url: string; title?: string; snippet?: string; publishedAt?: string }>; truncated: boolean }> {
+  const pageNum = Math.max(1, Math.floor(Number(page) || 1));
   const res = await browserSearch(
     svc,
     {
@@ -1095,6 +1101,7 @@ export async function searchBrowserProvider(
       query,
       maxResults: maxResults ?? 10,
       includeKinds: ["web"],
+      ...(pageNum > 1 ? { page: pageNum } : {}),
       ...(egress?.slotKey ? { slotKey: egress.slotKey } : {}),
       ...(egress?.proxy ? { proxy: egress.proxy } : {}),
       // 1.22.0：形态三态整条透传（`'headless'` 不再被静默丢掉）。布尔照旧：`false` = headed。

@@ -69,9 +69,20 @@ export function extractSo360Web(html: string, baike = false): any[] {
   return sources;
 }
 
-export async function searchSo360(query, maxResults, options, signal?) {
+// so360 是全仓**唯一**经真机证据确认可翻页的 HTTP 档（2026-12-05 实测：pn=1/2/3 各回 9~12 条
+// res-list，真链 URL 集合两两交叠仅 3~5 条）。其余 HTTP 档不做翻页的理由见 bing.ts 顶部注释。
+// page 放末位：既有调用方（provider 链、设置页测试、video_search）全部零改动。
+//
+// URL 拼装抽成纯函数：翻页是「参数有没有拼对」的问题，不需要真网络也能钉住（见 test/so360.test.mjs）。
+export function so360SearchUrl(query, page?) {
   const params = new URLSearchParams({ q: query, ie: "utf-8" });
-  const html = await fetchHtmlWithRetry(`${SO360_WEB_URL}?${params}`, signal);
+  const p = Math.max(1, Math.floor(Number(page) || 1));
+  if (p > 1) params.set("pn", String(p));
+  return `${SO360_WEB_URL}?${params}`;
+}
+
+export async function searchSo360(query, maxResults, options, signal?, page?) {
+  const html = await fetchHtmlWithRetry(so360SearchUrl(query, page), signal);
   const sources = extractSo360Web(html);
   return guardRelevance(query, { sources: uniqueSources(sources, maxResults ?? 10), truncated: false });
 }
