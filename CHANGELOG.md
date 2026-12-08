@@ -1,3 +1,19 @@
+## 0.41.3 — Bocha 引擎恒失败：成功码 200 被当错误，错误文本取错字段
+
+`bocha` 在有效 key、上游正常的情况下**每一次**都失败，点名时报
+`Bocha API error 200: `。两处都在 `src/engines/keyed/domestic.ts` 的 `searchBocha`：
+
+- **成功码判反**：博查 `/v1/web-search` 成功返回 `{"code":200,...}`，而代码写的是
+  `data.code !== 0` 即抛错 —— 于是**每一个成功响应都被判成失败**，引擎恒不可用；
+  点名时（strict 语义）还不许回退，调用方只能看到这条错。改为 `code !== 0 && code !== 200`
+  判错（`0` 与 `200` 都是成功位，下游有的网关会把 200 归一成 0）。
+- **错误文本取错字段**：API 的错误信息在 `msg`，代码读的是 `data.message` ——
+  所以报告人看到的错误尾巴是空的。改为 `data.msg ?? data.message ?? ""`。
+
+回归：`test/bocha-envelope.test.mjs` 三例走真实搜索路径（挂载插件 → `advanced_search.execute`
+→ `provider.search` → `searchBocha`，`fetch` 桩），断言 200 成功信封解析出两条结果、
+`code=0` 同样按成功处理、403 的 `msg` 文本必须透出。回滚该修复后前两例转红。
+
 ## 0.41.2 — 撤销 0.41.1 的浏览器档排除（依赖态不该参与可用性隐藏）
 
 0.41.1 把「缺 `dsh-browser-cdp`」并入 `ENGINE_KEY_REQUIREMENTS`，让九家浏览器档在依赖未就位时

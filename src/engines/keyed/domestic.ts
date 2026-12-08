@@ -99,7 +99,12 @@ export async function searchBocha(query, maxResults, apiKey, timeRange, signal?)
     throw new Error(`Bocha API error (HTTP ${response.status}): ${detail.slice(0, 200)}`);
   }
   const data = await response.json();
-  if (data && typeof data.code === "number" && data.code !== 0) throw new Error(`Bocha API error ${data.code}: ${data.message ?? ""}`);
+  // Bocha 的成功码是 200，不是 0（`/v1/web-search` 成功返回 `{"code":200,...}`）。
+  // 旧写法只认 0，于是每一次成功响应都被判成失败，报 "Bocha API error 200"，引擎恒不可用。
+  // 错误文本字段是 `msg`（不是 `message`），取错会让后半截变成空串 —— 两种错都不该再回来。
+  if (data && typeof data.code === "number" && data.code !== 0 && data.code !== 200) {
+    throw new Error(`Bocha API error ${data.code}: ${data.msg ?? data.message ?? ""}`);
+  }
   const items = data?.data?.webPages?.value ?? [];
   const sources = (Array.isArray(items) ? items : [])
     .filter((r) => r && r.url)
