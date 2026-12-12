@@ -1,0 +1,93 @@
+// 宿主版本区间：**开区间**（>=0.1.0-rc.2，无上界）。
+//
+// 为什么不再写上界：上界 <0.3.0-0 会让 host-farm 在 0.3.0-alpha.1 上直接判
+// "is incompatible with dsh"。本仓工具面是单参注册（6 个工具、无 when、无
+// AgentToolRegistry），0.2.3-alpha.3 的注册面换血对它无影响，所以开区间是安全的；
+// 代价是 0.3 的 client 半边尚未实测（dshReleases 里标 experimental）。
+//
+// 自带 semver 比较：这里断言的是区间语义本身，不引依赖。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8"));
+
+function parse(v) {
+  const [core, pre = ""] = v.split("-", 2);
+  const nums = core.split(".").map(Number);
+  return { nums: [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0], pre: pre === "" ? [] : pre.split(".") };
+}
+
+function cmp(a, b) {
+  const x = parse(a);
+  const y = parse(b);
+  for (let i = 0; i < 3; i += 1) {
+    const d = x.nums[i] - y.nums[i];
+    if (d !== 0) return d < 0 ? -1 : 1;
+  }
+  if (x.pre.length === 0 && y.pre.length === 0) return 0;
+  if (x.pre.length === 0) return 1;
+  if (y.pre.length === 0) return -1;
+  const n = Math.max(x.pre.length, y.pre.length);
+  for (let i = 0; i < n; i += 1) {
+    const p = x.pre[i];
+    const q = y.pre[i];
+    if (p === undefined) return -1;
+    if (q === undefined) return 1;
+    if (p === q) continue;
+    const pn = /^\d+$/.test(p);
+    const qn = /^\d+$/.test(q);
+    if (pn && qn) return Number(p) < Number(q) ? -1 : 1;
+    if (pn) return -1;
+    if (qn) return 1;
+    return p < q ? -1 : 1;
+  }
+  return 0;
+}
+
+/** 只支持本仓实际使用的那一种区间：">=x.y.z"（可选预发布）。 */
+function admits(range, version) {
+  const m = /^>=(\S+)$/.exec(range.trim());
+  assert.ok(m, `不支持的区间写法: ${range}`);
+  return cmp(version, m[1]) >= 0;
+}
+
+test("engines.dsh 是开区间，两处一致", () => {
+  assert.equal(pkg.engines.dsh, ">=0.1.0-rc.2");
+  assert.equal(pkg.dsh.engines?.dsh ?? pkg.engines.dsh, pkg.engines.dsh);
+});
+
+test("真实语义：rc.1 拒，0.1.0-rc.2 / 0.2.x / 0.3.x / 0.4 全放行", () => {
+  const r = pkg.engines.dsh;
+  assert.equal(admits(r, "0.1.0-rc.1"), false);
+  assert.equal(admits(r, "0.1.0-rc.2"), true);
+  assert.equal(admits(r, "0.2.3-alpha.3"), true);
+  assert.equal(admits(r, "0.3.0-alpha.1"), true);
+  assert.equal(admits(r, "0.3.0"), true);
+  assert.equal(admits(r, "0.4.0-alpha.1"), true);
+});
+
+test("dshReleases 显式登记 0.3 的两条（experimental）", () => {
+  const rel = pkg.dsh.compatibility.dshReleases;
+  assert.equal(rel["0.3.0-alpha.1"], "experimental");
+  assert.equal(rel["0.3.0-rc.1"], "experimental");
+  assert.equal(rel["0.2.2-rc.5"], "compatible");
+});
+
+test("枚举式 peer 未被改动（仍是逐版本白名单，不含 0.3 —— 见 CHANGELOG）", () => {
+  const peers = pkg.peerDependencies;
+  for (const name of [
+    "@deepseek-ai/dsh-client-ui-commands",
+    "@deepseek-ai/dsh-client-ui-plugin-manager",
+    "@deepseek-ai/dsh-client-ui-renderer",
+    "@deepseek-ai/dsh-settings",
+    "@deepseek-ai/dsh-tools",
+  ]) {
+    assert.ok(typeof peers[name] === "string", `缺少 peer: ${name}`);
+    assert.ok(peers[name].includes("0.2.2-rc.5"), `${name} 的枚举被意外改动`);
+    assert.ok(!peers[name].includes("0.3.0"), `${name} 不应枚举 0.3（未实测）`);
+  }
+});
