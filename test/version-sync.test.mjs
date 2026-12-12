@@ -21,8 +21,9 @@ function constantIn(rel, name) {
   return match[1];
 }
 
-test("package.json 版本是 npm 台阶形态（x.y.z 或 x.y.z-rc.n）", () => {
-  assert.match(packageVersion, /^\d+\.\d+\.\d+(-rc\.\d+)?$/);
+test("package.json 版本是 npm 台阶形态（x.y.z / x.y.z-rc.n / x.y.z-compat.n）", () => {
+  // -compat.N 是 DSH 跨线适配的特别版号（随 0.3 适配引入），与 -rc.N 同属预发布台阶。
+  assert.match(packageVersion, /^\d+\.\d+\.\d+(-rc\.\d+|-compat\.\d+)?$/);
 });
 
 test("host 侧 PLUGIN_VERSION == package.json", () => {
