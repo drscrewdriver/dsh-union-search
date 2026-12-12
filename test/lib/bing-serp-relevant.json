@@ -1,0 +1,59 @@
+{
+  "_comment": "真相关 NTSTATUS 页面；旧守卫因「是什么东西」的填充二元组稀释命中率而误杀",
+  "kind": "relevant",
+  "query": "ntstatus 0xE0000008 是什么东西",
+  "capturedAt": "2026-12-12T12:02:23.513Z",
+  "source": "cn.bing.com via httpsFetchText；按 src/engines/free/bing.ts 的 b_algo 正则重放解析，**未跑 looksRelevant 守卫**",
+  "sources": [
+    {
+      "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/596a1078-e883-4972-9bbc-49e60bebca55",
+      "title": "[MS-ERREF]: NTSTATUS Values | Microsoft Learn",
+      "snippet": "2021年11月16日&ensp;&#0183;&ensp;This document provides the common usage details of the NTSTATUS values; individual protocol specifications …"
+    },
+    {
+      "url": "https://learn.microsoft.com/zh-cn/windows-hardware/drivers/kernel/using-ntstatus-values",
+      "title": "使用 NTSTATUS 值 - Windows drivers | Microsoft Learn",
+      "snippet": "2025年11月7日&ensp;&#0183;&ensp;有关详细信息，请参阅 定义新的 NTSTATUS 值。 NTSTATUS 值分为四种类型： 成功值 信息性值 Warnings 错误值 …"
+    },
+    {
+      "url": "https://baike.baidu.com/item/NTSTATUS/1600630",
+      "title": "NTSTATUS_百度百科",
+      "snippet": "NTSTATUS是驱动程序开发中广泛使用的状态返回值类型，它是一个被定义为32位的有符号长整型（LONG）。 该类型在Ntdef.h头文 …"
+    },
+    {
+      "url": "https://blog.csdn.net/whatday/article/details/24599305",
+      "title": "NTSTATUS codes（驱动错误码对照表）_ntstatus错误码 ...",
+      "snippet": "2026年11月9日&ensp;&#0183;&ensp;驱动程序DDK返回值类型NTSTATUS常见含义 STATUS_SUCCESS 函数执行成功 STATUS_UNSUCCESSFUL 函 …"
+    },
+    {
+      "url": "https://blog.csdn.net/qq1841370452/article/details/81807848",
+      "title": "NTSTATUS状态码 详细解说 - CSDN博客",
+      "snippet": "2026年7月15日&ensp;&#0183;&ensp;Windows内核开发：NTSTATUS状态码详解与应用 在Windows系统编程和内核驱动开发中，状态码处理是确保系统 …"
+    },
+    {
+      "url": "https://www.cnblogs.com/yilang/p/11163521.html",
+      "title": "NTSTATUS - 活着的虫子 - 博客园",
+      "snippet": "2019年7月10日&ensp;&#0183;&ensp;许多内核模式的标准驱动程序例程和驱动程序支持例程使用ntstatus类型作为返回值。 此外，当完成IRP时，驱动程序 …"
+    },
+    {
+      "url": "https://www.cnblogs.com/george-cw/p/12613148.html",
+      "title": "windows ntstatus.h 头文件 - george_cw - 博客园",
+      "snippet": "2020年4月1日&ensp;&#0183;&ensp;/*++ BUILD Version: 0005 // Increment this if a change has global effects Copyright (c) Microsoft Corporation. All …"
+    },
+    {
+      "url": "https://ntdoc.m417z.com/ntstatus",
+      "title": "NTSTATUS - NtDoc",
+      "snippet": "2026年12月4日&ensp;&#0183;&ensp;NTSTATUS - NtDoc Native API online documentation, based on the System Informer (formerly Process Hacker) …"
+    },
+    {
+      "url": "https://joyasystems.com/list-of-ntstatus-codes",
+      "title": "NTSTATUS Codes — Complete List &amp; Reference | Joya Systems",
+      "snippet": "An NTSTATUS code is an error code used across all versions of Windows including Windows 10 and Windows 11 to communicate …"
+    },
+    {
+      "url": "https://bbs.kanxue.com/thread-272329.htm",
+      "title": "[原创]内核NTSTATUS状态码和应用层错误代码的关系：",
+      "snippet": "2022年4月15日&ensp;&#0183;&ensp;内核中会通过RtlNtStatusToDosErrorNoTeb函数来将NTSTATUS错误码设置成GetLastError中的操作系统错误码，并 …"
+    }
+  ]
+}

@@ -42,9 +42,17 @@ export async function searchBing(query, maxResults, options, signal?) {
       ...(snippetMatch ? { snippet: stripTags(snippetMatch[1]) } : {}),
     });
   }
-  // Bing 无结果时会返回无关的缓存页：判为 0 结果，交给统一回退链换下一个引擎
+  // Bing 无结果时会返回无关的缓存页：**抛 low-relevance**，不要洗成空结果。
+  //
+  // 0.41.4（改动 3a）：这里原本 `return { sources: [] }`，于是 provider 层把它记成
+  // "returned 0 results" → 归到 invalid-response → 排障方向跑偏（看起来像解析失败）。
+  // 真机形态是 b_algo 块数照常 10、内容被服务端换成只按首个 token 出的无关页
+  // （`exit code 0xE0000008 …` → 10 条 exit 词典页），这是**降级**，不是空、不是解析坏。
+  // 抛新失败类让冷却/回退/报错三条通道都能区分它，也才能在 provider 层定向接续浏览器档。
   if (sources.length > 0 && !looksRelevant(query, sources)) {
-    return { sources: [], truncated: false };
+    throw new Error(
+      `engine "bing" returned a low-relevance SERP (degraded/no-JS response): ${sources.length} rows but only the leading token matched`,
+    );
   }
   return { sources: uniqueSources(sources, maxResults ?? 10), truncated: false };
 }

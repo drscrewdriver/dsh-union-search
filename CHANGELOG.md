@@ -1,3 +1,65 @@
+## 0.41.4 — 严格模式误判 + 相关性守卫双向失效 + bing 降级兜底
+
+三处缺陷同源：`advanced_search` 报
+`engine "bing" returned an invalid response (returned 0 results) — no fallback was attempted
+because you named it explicitly`，而调用方**从未传过 `engine`**。拆开看是三条独立问题。
+
+### 1. 设置里的首选引擎被当成「显式点名」（`src/index.ts`）
+
+`preferred` 由 `request.engine` 与 `cfg.provider` 两个来源合并而成，**出处在此丢失**；严格分支
+只判 `preferred !== "auto"`，于是设置里的 `provider: bing` 也走进严格模式 —— 失败后 chain 里
+只有它自己，报错还说「你点名的」，与系统提示词「If the preferred engine fails, fallback uses: …」
+自相矛盾。改为保留出处（`explicitEngine` / `preferredIsExplicit`）：**只有模型真传了 `engine`
+才是严格请求**；配置来源失败后照常走回退链，链尾报错改为
+`engine "<x>" (configured as your preferred engine) … ; fallback chain exhausted: a -> b -> c.`
+并列出已试引擎。
+
+⚠ **对外契约变化**：`test/strict-engine.test.mjs` 里锁死源码的
+`const allowFallback = request\.allowFallback === true` 已升级为
+`request.allowFallback === true || !preferredIsExplicit`。这是契约升级（出处判据），不是绕过。
+显式传 `engine` 的路径行为逐字不变。
+
+### 2. 相关性守卫双向失效（`src/util/relevance.ts`）
+
+同一判据在长查询上过严、在降级 SERP 上过松，必须分两个方向加约束：
+
+- **防误杀**：新增中文填充二元组停用表（是什/什么/么东/东西/怎么/如何/…），token 生成时剔除，
+  剔空则回退原集；命中率门槛 `0.5 → 0.34`。修 `ntstatus 0xE0000008 是什么东西` 这类查询 ——
+  旧判据 `matched(1)/usable(6)=0.17` 把 10 条真相关 NTSTATUS 页面判成 0 结果。
+- **防放行**：新增标题强命中**比例**门 `titleMatched.size >= max(1, ceil(usable.length*0.25))`
+  （`usable >= 4` 时）。降级 SERP 只命中首个 token 的形态（搜 `exit code …` 却返回 10 条
+  「exit 词典」页）会因此被拦。
+
+两组真机样本已入库为 fixture（`test/lib/bing-serp-relevant.json` / `-degraded.json`，各 10 条），
+断言「回退任一方向即变红」。
+
+> 与计划的一处实测偏离：原方案写「比例分支仅在 `usable >= 3` 时启用」。但填充词剔除后
+> NTSTATUS 样本的 usable 只剩 2 个 token，命中 1 个过不了 `min(2, usable)`，而比例分支被
+> 长度门挡在外面 —— 仍然误杀。故比例分支**不设长度门**（短查询由 `matched.size` 分支兜住）。
+
+### 3. bing 降级识别 + 浏览器档接续
+
+- **识别**（`src/engines/free/bing.ts`）：命中无关不再 `return { sources: [] }`，改
+  `throw` 带 `low-relevance` 的错。此前它被记成 `returned 0 results` → 归到
+  `invalid-response`，而该类的语义是「引擎/上游 schema 变了」，把排障方向带偏了
+  （真实原因是服务端把 10 个 `b_algo` 换成了无关页）。
+- **分类**（`src/engines/route.ts`）：新增失败类 `low-relevance`，`FAILURE_CLASSES` /
+  `DEFAULT_FALLBACK_ON` / `FAILURE_CLASS_LABELS` 同步；识别串排在 `invalid-response` **之前**。
+  **不设冷却**（降级是服务端临时态，锁死 bing 会让用户以为引擎坏了）。
+- **接续档**（`bing_browser`）：`SERP_ENGINES.bing` 选择器经真机取证 ——
+  `#b_results > li.b_algo` 命中 10 行，`h2` / `h2 a[href]` / `.b_caption p` 各 10/10，10 条真链。
+  新增 `CONTINUATION_ONLY_ENGINES`：**既不在** auto 链（否则用户什么都没点就开窗）、
+  **也不在** `EXPLICIT_ONLY_ENGINES`（否则接续路径会被自己拦住）。只在
+  `low-relevance && engine === "bing" && 档就绪 && 未禁用` 时定向 `splice` 到 `qi+1`，一次性。
+  浏览器档未就绪则照常走回退链，Note 里明示降级原因。
+- **出口**：`bing_browser` 落 `cn.bing.com`（国内直连可达），加进
+  `NEVER_PROXY_BROWSER_ENGINES` 硬闸 —— 经海外代理反而更容易拿到降级页。
+
+回归：`test/strict-config-preferred.test.mjs`（四种来源组合）、`test/failure-class.test.mjs`（7 例）、
+`test/bing-browser-continuation.test.mjs`（10 例）、`test/relevance.test.mjs`（+4 例，旧 9 例不动）、
+`test/strict-engine.test.mjs`（+2 例）。全量 `npm test`：**648 pass / 0 fail**
+（改动前基线 621 pass / 0 fail）。
+
 ## 0.41.3 — Bocha 引擎恒失败：成功码 200 被当错误，错误文本取错字段
 
 `bocha` 在有效 key、上游正常的情况下**每一次**都失败，点名时报

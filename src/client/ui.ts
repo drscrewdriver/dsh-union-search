@@ -469,7 +469,7 @@ Object.assign(I18N.en, PROXY_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.41.3";
+export const PLUGIN_VERSION = "0.41.4";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -484,6 +484,10 @@ export const ENGINES = [
   { id: "so360-news", label: "360 搜索 · 新闻", badge: "FREE", link: "https://news.so.com", price: "免费", noteZh: "免费可用：是；无需 key；news.so.com 实时新闻，直链源站；不进 auto 头（需显式点名）；价格：免费", noteEn: "Free: yes; no key; news.so.com real-time, links to source sites; not in auto head (explicit only); price: free" },
   // 段 4 rc.2：浏览器档引擎族。借 dsh-browser-cdp 的已登录浏览器访问 SERP 后结构化抽取。
   { id: "baidu_browser", label: "百度 · 浏览器档", badge: "FREE", link: "https://www.baidu.com", price: "免费", noteZh: "免费可用：是；无需 key；**百度唯一免 key 通路**（官方 baidu 引擎必须有 BAIDU_API_KEY）；借已登录浏览器访问 SERP，落地 URL 取容器 [mu]（真机 10/11 覆盖，零跳转壳）；需装 dsh-browser-cdp ≥1.15.0；进默认回退链；价格：免费", noteEn: "Free: yes; no key; the ONLY keyless Baidu path (the official baidu engine needs BAIDU_API_KEY); visits the SERP in your logged-in browser and reads container [mu] (real-machine 10/11, zero redirect shells); needs dsh-browser-cdp >=1.15.0; in the default fallback chain; price: free" },
+  // 0.41.4（改动 3c）：Bing 浏览器接续档。**不是**普通可选引擎——它只在 bing 的 HTTP 路径
+  // 撞上服务端降级（返回 10 条无关页）时被自动接续一次。故面板说明必须写清这一点，
+  // 否则用户会以为可以手动点它。
+  { id: "bing_browser", label: "Bing · 浏览器档（接续）", badge: "FREE", link: "https://cn.bing.com", price: "免费", noteZh: "免费可用：是；无需 key；**接续档**——只在 bing 的 HTTP 路径返回降级结果（10 条无关页，如搜 exit 却给词典页）时自动接上，用带 JS+cookie 的浏览器重取同一查询；不进 auto 链、不进默认回退链（不会无预期开窗）；真机取证 10/10 行、h2/h2 a/.b_caption p 各 10/10；需装 dsh-browser-cdp；价格：免费", noteEn: "Free: yes; no key; a CONTINUATION tier - it only kicks in automatically when the plain-HTTP bing path returns a degraded SERP (10 unrelated rows, e.g. an exit-code query yielding dictionary pages), re-running the same query in the JS+cookie browser; it is NOT in the auto chain or the default fallback chain (so it never opens a window unprompted); real-machine capture: 10/10 rows, h2/h2 a/.b_caption p each 10/10; needs dsh-browser-cdp; price: free" },
   { id: "so360_browser", label: "360 搜索 · 浏览器档", badge: "FREE", link: "https://www.so.com", price: "免费", noteZh: "免费可用：是；无需 key；360 HTTP 直连已稳定免 key，本项属冗余通道——**仅显式点名时运行**（不进自动回退链，避免多花一次真浏览器加载）；价格：免费", noteEn: "Free: yes; no key; 360 already works keyless over plain HTTP, so this is a redundant channel - explicit selection only (kept out of the auto chain to avoid an extra real-browser load); price: free" },
   { id: "sogou_browser", label: "搜狗 · 浏览器档", badge: "FREE", link: "https://www.sogou.com", price: "免费", noteZh: "免费可用：是；无需 key；⚠️ **真机 4/4 次触发图片点选验证码**，需先在浏览器里人工过一次（之后 cookie 可复用 2-3 次）；**仅显式点名时运行**，自动调用只会制造失败；价格：免费", noteEn: "Free: yes; no key; WARNING: triggered an image point-select CAPTCHA in 4/4 real-machine runs - solve it once in the browser first (the cookie then holds for 2-3 searches); explicit selection only, auto-calling it just produces failures; price: free" },
   // 0.23.0 rc.5/rc.8/rc.9/rc.11 新增的外网浏览器档（host ALL_ENGINES 早已注册，客户端表补齐）。
@@ -1129,26 +1133,11 @@ function TagFilterBar(props: any) {
 }
 
 export function UnionSearchCard(props) {
-  // 检测应用主题深浅（读 body 的 --dsw-alias-bg-base 变量亮度），用于锁定原生下拉配色
-  const isDarkScheme = react.useMemo(() => {
-    try {
-      const root = document.body || document.documentElement;
-      const bg = getComputedStyle(root).getPropertyValue("--dsw-alias-bg-base").trim();
-      const m = bg.match(/(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)/);
-      if (m) {
-        const l = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
-        return l < 128;
-      }
-      if (/^#([0-9a-f]{3,8})/i.test(bg)) {
-        const hex = bg.slice(1);
-        const h = hex.length <= 4 ? hex.replace(/./g, (c) => c + c) : hex;
-        const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
-        return 0.299 * r + 0.587 * g + 0.114 * b < 128;
-      }
-    } catch {}
-    return typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)").matches : false;
-  }, []);
-  const selectColorScheme = isDarkScheme ? "dark" : "light";
+  // 0.41.4（native-select 深色跟进）：此处曾有一段「探测 body 背景亮度」的 useMemo 与一个
+  // 内联的配色方案常量，把原生 <select>/<textarea> 的 color-scheme 钉死成首帧读到的值 ——
+  // 用户在设置里切深浅后内联样式仍是旧值，原生下拉弹层与滚动条不跟随（正是
+  // docs/native-control-color-scheme.md §3 的「写入即缺陷」）。删掉后浏览器按 color-scheme
+  // 的继承与 prefers-color-scheme 自动跟随主题，无需探测。
   // 插件页（0.1.6-alpha.2+ 的 plugins.row.config）以 page 模式复用本卡片：
   // 页面自带标题/面包屑，卡片固定展开、表头不再可折叠。
   const pageMode = !!(props && props.page);
@@ -2215,7 +2204,6 @@ react_jsx_runtime.jsx("div", {
                   react_jsx_runtime.jsx("select", {
                     className: "dshfs-select",
                     value: provider,
-                    style: { colorScheme: selectColorScheme },
                     disabled: !ready || saving,
                     onChange: (e) => select(e.target.value),
                     children: ENGINES.map((engine) =>
@@ -2529,7 +2517,6 @@ react_jsx_runtime.jsx(Section, { id: "behavior", title: t.sec_behavior, defaultO
                   react_jsx_runtime.jsx("select", {
                     className: "dshfs-select",
                     value: safeSearch,
-                    style: { colorScheme: selectColorScheme },
                     disabled: !ready || saving,
                     onChange: (e) => setSafeSearch(e.target.value),
                     children: [
@@ -2554,7 +2541,6 @@ react_jsx_runtime.jsx(Section, { id: "behavior", title: t.sec_behavior, defaultO
                   react_jsx_runtime.jsx("select", {
                     className: "dshfs-select",
                     value: bingMarket,
-                    style: { colorScheme: selectColorScheme },
                     disabled: !ready || saving,
                     onChange: (e) => setBingMarket(e.target.value),
                     children: [
@@ -2590,7 +2576,6 @@ react_jsx_runtime.jsx(Section, { id: "behavior", title: t.sec_behavior, defaultO
                         react_jsx_runtime.jsx("select", {
                           className: "dshfs-select",
                           value: searxngMode,
-                          style: { colorScheme: selectColorScheme },
                           disabled: !ready || saving,
                           onChange: (e) => {
                             setSearxngMode(e.target.value);
@@ -2657,7 +2642,7 @@ react_jsx_runtime.jsx(Section, { id: "behavior", title: t.sec_behavior, defaultO
                               placeholder: t.searxngCustomPh,
                               value: searxngInstancesText,
                               disabled: !ready || saving,
-                              style: { colorScheme: selectColorScheme, height: "auto", minHeight: "88px", paddingTop: "8px", paddingBottom: "8px", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px", resize: "vertical" },
+                              style: { height: "auto", minHeight: "88px", paddingTop: "8px", paddingBottom: "8px", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px", resize: "vertical" },
                               onChange: (e) => {
                                 setSearxngInstancesText(e.target.value);
                                 setDirty(true);
@@ -3289,7 +3274,6 @@ react_jsx_runtime.jsx(Section, { id: "keys", title: t.sec_keys, defaultOpen: tru
                       react_jsx_runtime.jsx("select", {
                         className: "dshfs-select dshfs-keyStorage",
                         value: keyStorage,
-                        style: { colorScheme: selectColorScheme },
                         disabled: !ready || saving,
                         onChange: (e) => {
                           setKeyStorage(e.target.value);

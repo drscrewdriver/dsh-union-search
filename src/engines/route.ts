@@ -2,6 +2,8 @@
 // AUTO-EXTRACT rc.6：正文自 src/index.js 逐字搬移，除加 export 外未改动。
 
 export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser", "google_browser", "google_hk_browser",
+  // 0.41.4（改动 3c）：bing 浏览器接续档（免 key，借浏览器登录态）
+  "bing_browser",
   // 0.25.0/0.36.0/0.37.0/0.38.0：免 key 新增（degoog 需自建实例、wechat/toutiao 默认关、agy 需本机 CLI）
   "degoog", "wechat", "toutiao", "agy",
   // 0.40.0：外源对齐（free-search-mcp engines-serp）——8 个免 key 通道，全部不带凭据
@@ -21,7 +23,11 @@ export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", 
 export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser",
   // 0.24.10：Google（udm=14）。显式点名才跑，见 serp.ts 的 BROWSER_EXPLICIT_ONLY。
   // 2026-12-04：google_hk_browser 是 HK 域显式落点（与 google_browser 同档，只差落点）。
-  "google_browser", "google_hk_browser"];
+  "google_browser", "google_hk_browser",
+  // 0.41.4（改动 3c）：Bing 接续档 —— 只在 bing HTTP 路径撞上 low-relevance 降级时
+  // 由 provider 定向插入一次。它**不在** EXPLICIT_ONLY（允许被接续），也**不在**
+  // BROWSER_FALLBACK_ENGINES / auto 链（不允许被普通回退带出来开窗）。
+  "bing_browser"];
 export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(engine);
 export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES,
   // 0.25.0-0.38.0 阶梯：14 个新引擎（顺序 = 发布顺序，便于对照 tag）
@@ -66,6 +72,14 @@ export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so3
   "sogou-video",
   // 0.40.0 · Phase 3b：wiki/dev 槽增强档不进自动链（站内维基/程序员站污染通用结果），仅显式点名
   "wikipedia", "stackoverflow", "csdn", "so_51cto"];
+
+// 0.41.4（改动 3c）：**接续档** —— 既不是「自动链成员」，也不是「显式专用档」。
+//
+// 为什么需要第三档：`bing_browser` 是「bing HTTP 路径降级后的自动接续」。
+//   · 放进 EXPLICIT_ONLY → provider 的定向插入会被自己拦住，功能等于不存在；
+//   · 完全不管 → auto 路由会把它当普通引擎带出来，用户什么都没点就开窗。
+// 所以单独一张表：auto 路由排除它，但 provider 可以显式 splice 进链。
+export const CONTINUATION_ONLY_ENGINES = ["bing_browser"];
 // ---- Failure-aware fallback (issue #36) ----
 // Not every failure means the same thing. quota/auth are terminal for the process (the
 // engine cannot succeed again without user action), so they take a session-long cooldown;
@@ -78,7 +92,7 @@ export const engineCooldowns = new Map(); // engine -> expiresAt (ms, or Infinit
 // fallbackOn: the set of failure classes that are acceptable reasons to advance to the
 // next engine. A class absent from this list aborts the search and surfaces that engine's
 // error instead of silently falling back (default: every class, i.e. always fall back).
-export const FAILURE_CLASSES = ["quota", "auth", "bot-wall", "transient", "invalid-response", "unknown"];
+export const FAILURE_CLASSES = ["quota", "auth", "bot-wall", "low-relevance", "transient", "invalid-response", "unknown"];
 export const DEFAULT_FALLBACK_ON = [...FAILURE_CLASSES];
 export const normalizeFallbackOn = (value) => {
   if (!Array.isArray(value)) return [...DEFAULT_FALLBACK_ON];
@@ -116,6 +130,12 @@ export const classifyFailure = (error) => {
   if (/anti-bot|captcha|unusual traffic|robot check|rate-limited right now|bot wall|bot-wall/.test(m)) {
     return { class: "bot-wall", message };
   }
+  // 0.41.4（改动 3b）：服务端降级 SERP —— 结果块数照常但内容被换成无关页。
+  // 必须排在 invalid-response **之前**：它的原文里也含 "returned ... rows"，而
+  // invalid-response 的语义是「引擎/上游 schema 变了」，用在这里会把排障方向带偏。
+  if (/low-relevance|low relevance|degraded serp/.test(m)) {
+    return { class: "low-relevance", message };
+  }
   if (rateLimited || /http 5\d\d|timeout|timed out|aborted|abort|fetch failed|econn|network|socket/.test(m)) {
     return { class: "transient", message, rateLimited };
   }
@@ -129,6 +149,9 @@ export const FAILURE_CLASS_LABELS = {
   quota: "is out of quota",
   auth: "is misconfigured (API key rejected)",
   "bot-wall": "is rate-limited (anti-bot)",
+  // 0.41.4（改动 3b）：新增类的 label。措辞要说清「降级」而不是「失败」——
+  // 它通常换条通道（浏览器档）就能拿到真结果。
+  "low-relevance": "returned a degraded (low-relevance) result set",
   transient: "failed (transient)",
   "invalid-response": "returned an invalid response",
   cooldown: "is cooling down",
@@ -227,6 +250,11 @@ export function routeEngines(query, { timeRange, disabledEngines = [], fallbackO
     ordered = [...head];
   }
 
-  const remaining = enabled.filter((engine) => !ordered.includes(engine) && !EXPLICIT_ONLY_ENGINES.includes(engine));
+  const remaining = enabled.filter((engine) =>
+    !ordered.includes(engine) &&
+    !EXPLICIT_ONLY_ENGINES.includes(engine) &&
+    // 0.41.4（改动 3c）：接续档（bing_browser）只能由 provider 定向插入，不许被 auto 路由带出来。
+    // 它不在 EXPLICIT_ONLY 里（那样接续路径会被自己拦住），所以需要这张独立的表。
+    !CONTINUATION_ONLY_ENGINES.includes(engine));
   return [...ordered, ...remaining];
 }

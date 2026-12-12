@@ -33,7 +33,7 @@ test("§1 标签覆盖：ENGINE_TAGS 恰好覆盖 ALL_ENGINES，无多无缺", (
   // 2026-12-05：+8（0.40.0 外源对齐档）→ 64 条。改表必须同步改这里。
   // 2026-12-03：+1（0.40.0 垂直档 sogou-video）→ 65 条。
   // 2026-12-03：+4（0.40.0 Phase 3b wiki/dev 档 wikipedia/stackoverflow/csdn/so_51cto）→ 69 条。
-  assert.equal(keyed.length, 69, "引擎矩阵应恰好 69 条（0.38.0 阶梯 + google_hk_browser + 0.40.0 外源对齐 8 档 + sogou-video + Phase 3b 4 档）");
+  assert.equal(keyed.length, 70, "引擎矩阵应恰好 70 条（0.38.0 阶梯 + google_hk_browser + 0.40.0 外源对齐 8 档 + sogou-video + Phase 3b 4 档 + 0.41.4 bing_browser 接续档）");
 });
 
 test("§2 枚举闭合：四轴取值全部落在闭集内，每条 evidence 非空", () => {
@@ -72,7 +72,7 @@ test("§6 客户端 ENGINES（去 auto/multi）= host ALL_ENGINES", () => {
   assert.equal(new Set(ids).size, ids.length, "客户端表有重复 id");
   assert.deepEqual([...ids].sort(), [...new Set(ALL_ENGINES)].sort());
   // 2026-12-05：+8 外源对齐档 → 64；2026-12-03：+sogou-video → 65；+Phase 3b 4 档 → 69。这个数字必须跟着 ALL_ENGINES 走。
-  assert.equal(ids.length, 69);
+  assert.equal(ids.length, 70);
 });
 
 test("§7 纯函数行为：tagsForEngine / filterEnginesByTags / tagCounts", () => {

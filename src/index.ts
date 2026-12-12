@@ -1468,10 +1468,17 @@ function apply(ctx, config) {
       const customFallbackOrder = hasCustomFallbackOrder(configuredFallbackOrder);
       const fallbackOrder = normalizeFallbackOrder(configuredFallbackOrder);
       // 首选引擎：free_search 工具显式指定（request.engine）优先于设置（cfg.provider）
-      const preferred =
+      // 0.41.4（改动 1）：出处必须保留。此前两个来源合并成一个 preferred，出处丢失，
+      // 于是**设置里的首选引擎**也被当成「用户显式点名」→ 失败后 chain 里只有它自己，
+      // 报错还说 "because you named it explicitly"，与系统提示词
+      // "If the preferred engine fails, fallback uses: …" 自相矛盾。
+      // 严格语义只对 request.engine（模型真的传了 engine 参数）成立。
+      const explicitEngine =
         typeof request.engine === "string" && (ALL_ENGINES.includes(request.engine) || request.engine === "auto" || request.engine === "multi")
           ? request.engine
-          : cfg.provider ?? "bing";
+          : null;
+      const preferred = explicitEngine ?? cfg.provider ?? "bing";
+      const preferredIsExplicit = explicitEngine !== null;
       // 点名浏览器档但门控关（task_4.3）：明确报错，不静默换引擎、不返回空结果。
       if (isBrowserTierEngine(preferred) && !browserTierOpen) throw new Error(gateClosedReason);
       // time_range 过滤（仅 advanced_search 工具透传；标准 web_search 无此参数）
@@ -1531,7 +1538,9 @@ function apply(ctx, config) {
           // sogou_browser 恰好不在 TIME_ENGINES 里 → 落进 noTime 排到最后，于是
           // `engine=baidu_browser` + timeRange 会先跑 exa 并成功，静默替换掉用户点名的引擎。
           // rc.6 只堵了 else 分支，这里是同一个洞的第二个入口。
-          const allowFallback = request.allowFallback === true;
+          // 0.41.4（改动 1）：出处决定严格与否 —— 只有 request.engine（显式点名）才严格；
+          // cfg.provider 是「首选」，失败必须按系统提示词的承诺走回退链。
+          const allowFallback = request.allowFallback === true || !preferredIsExplicit;
           const preferredFirst = [preferred].filter((engine) => !disabledSet.has(engine));
           if (!disabledSet.has(preferred) && !TIME_ENGINES.includes(preferred)) {
             // 点名的引擎不支持时间过滤：说清楚，但绝不偷偷换成别的引擎。
@@ -1554,7 +1563,8 @@ function apply(ctx, config) {
           // 然后输出 "Note: baidu_browser is rate-limited ..., using exa."——用户以为自己
           // 拿到了百度结果，实际是 exa。这是**静默替换用户意图**，比失败更糟。
           // 需要替换时显式传 allowFallback:true。
-          const allowFallback = request.allowFallback === true;
+          // 0.41.4（改动 1）：同上 —— cfg.provider 来源不是「显式点名」，默认就走回退链。
+          const allowFallback = request.allowFallback === true || !preferredIsExplicit;
           const others = allowFallback
             ? enabledOrder.filter((engine) => engine !== preferred && !EXPLICIT_ONLY_ENGINES.includes(engine))
             : [];
@@ -1588,6 +1598,9 @@ function apply(ctx, config) {
       const deadline = Date.now() + BUDGET_MS;
       // 可变队列：transient 失败时把同一引擎插回一次再前进（#36）
       const retriedEngines = new Set();
+      // 0.41.4（改动 1）：记录**真正跑过**的引擎，供链尾诚实报错列出已试清单。
+      // 只记进入 try 的（requiresBrowser 直接 continue 的不算试过）。
+      const triedEngines = [];
       for (let qi = 0; qi < chain.length; qi++) {
         const engine = chain[qi];
         const remaining = deadline - Date.now();
@@ -1605,6 +1618,7 @@ function apply(ctx, config) {
         }
         try {
           let result;
+          triedEngines.push(engine);
           if (engine === "ddg") {
             result = await searchDdgHtml(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
           } else if (engine === "ddg-lite") {
@@ -2068,6 +2082,27 @@ function apply(ctx, config) {
             logger.warn('union-search: engine "' + engine + '" failed [' + failure.class + '] (' + message + ') and "' + failure.class + '" is not in fallbackOn, stopping');
             break;
           }
+          // 0.41.4（改动 3c）：bing HTTP 路径降级（low-relevance）→ 定向接续浏览器档。
+          //
+          // 为什么在这里插：降级不是「引擎坏了」，换条通道（带 JS + cookie 的浏览器）就能
+          // 拿到真结果。插到 qi+1 保证它是**下一个**跑的，而不是排到链尾。
+          // 三个前置条件缺一不可：
+          //   · engine === "bing" —— 只有 bing 有这条降级路径；
+          //   · 浏览器档就绪（browserTierOpen）—— 否则插进去也只会撞门控错误，不如直接走回退链；
+          //   · 用户没禁用它 —— 尊重设置页勾选。
+          // 一次性：用 retriedEngines 同款去重集合，避免 bing_browser 也降级时反复插入。
+          if (
+            failure.class === "low-relevance" &&
+            engine === "bing" &&
+            browserTierOpen &&
+            !disabledSet.has("bing_browser") &&
+            !retriedEngines.has("bing_browser")
+          ) {
+            retriedEngines.add("bing_browser");
+            chain.splice(qi + 1, 0, "bing_browser");
+            logger.warn('union-search: bing returned a degraded SERP (low-relevance), inserting "bing_browser" next');
+            continue;
+          }
           logger.warn(`union-search: engine "${engine}" failed [${failure.class}] (${message}), trying next engine`);
         }
       }
@@ -2079,7 +2114,9 @@ function apply(ctx, config) {
       }
       // 0.22.0-rc.6：显式点名且未允许回退时，chain 只含该引擎。失败要给出**可执行**的下一步，
       // 而不是一句 "all search engines failed" 让人摸不着头脑。
-      if (preferred !== "auto" && request.allowFallback !== true && disabledSet.has(preferred) === false) {
+      // 0.41.4（改动 1）：只有**真正显式点名**（request.engine）才走这条「你点名的」文案。
+      // cfg.provider 来源失败后必须走回退链，报错也不能再冒充「你点名的」。
+      if (preferredIsExplicit && preferred !== "auto" && request.allowFallback !== true && disabledSet.has(preferred) === false) {
         const failClass = preferredFailureClass ?? classifyFailure(lastError).class
         const label = FAILURE_CLASS_LABELS[failClass] ?? FAILURE_CLASS_LABELS.unknown
         throw new Error(
@@ -2088,6 +2125,20 @@ function apply(ctx, config) {
             `Options: (a) retry after the block clears` +
             (failClass === 'bot-wall' ? ' (solve the captcha in the ego-LITE window first)' : '') +
             `; (b) pass allowFallback:true to let another engine substitute; (c) omit engine to use auto routing.`,
+        )
+      }
+      // 0.41.4（改动 1）：非显式来源（设置里的首选引擎）走到链尾时，文案必须诚实 ——
+      // 它**不是**「你点名的」，而且回退链确实跑过了。列出已试引擎，便于定位是哪个环节坏掉。
+      if (preferred !== "auto" && !preferredIsExplicit && lastError) {
+        const failClass = preferredFailureClass ?? classifyFailure(lastError).class
+        const label = FAILURE_CLASS_LABELS[failClass] ?? FAILURE_CLASS_LABELS.unknown
+        const tried = triedEngines.length > 0 ? triedEngines.join(" -> ") : preferred
+        throw new Error(
+          `engine "${preferred}" (configured as your preferred engine) ${label}` +
+            (preferredFailure ? ` (${preferredFailure})` : '') +
+            `; fallback chain exhausted: ${tried}. ` +
+            `Options: (a) pass engine:"auto" to re-route, (b) pass allowFallback:true explicitly, ` +
+            `(c) change the preferred engine in settings, or (d) pass a specific engine to get a strict single-engine request.`,
         )
       }
       throw lastError ?? new Error("all search engines failed");
@@ -3750,6 +3801,12 @@ export {
   FAILURE_CLASSES,
   DEFAULT_FALLBACK_ON,
   normalizeFallbackOn,
+  // 0.41.4（改动 3b/3d）：冷却判定面需要可测 —— 「降级不设冷却」是契约的一部分，
+  // 不给断言留入口就只能靠读源码，等于没有门禁。
+  applyFailureCooldown,
+  isCoolingDown,
+  clearCooldown,
+  FAILURE_CLASS_LABELS,
   DEFAULT_FALLBACK_ORDER,
   enabledEngines,
   hasCustomFallbackOrder,

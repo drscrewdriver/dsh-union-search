@@ -24,14 +24,108 @@ test('EXPLICIT_ONLY_ENGINES 仍被排除在 auto 链外（不被本轮改动影�
 test('源码契约：显式引擎的链默认不追加 others，allowFallback 才追加', async () => {
   const fs = await import('node:fs')
   const src = fs.readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
-  // 必须有 allowFallback 判据
-  assert.match(src, /const allowFallback = request\.allowFallback === true/, '缺少 allowFallback 读取')
+  // 必须有 allowFallback 判据。
+  // 0.41.4（改动 1）起读取式改为「显式传 allowFallback **或** 首选引擎不是显式点名」：
+  // 设置里的首选引擎（cfg.provider）失败后必须走回退链，与系统提示词一致。
+  assert.match(src, /const allowFallback = request\.allowFallback === true \|\| !preferredIsExplicit/, '缺少 allowFallback 读取（含 provenance 判据）')
   // others 必须由 allowFallback 三元控制
   assert.match(src, /const others = allowFallback\s*\n?\s*\?/, 'others 未受 allowFallback 控制')
   // 必须存在「显式失败不静默换引擎」的报错分支
   assert.match(src, /no fallback was attempted because you named it explicitly/, '缺少显式失败的明确报错')
   // 报错必须给出可执行的下一步
   assert.match(src, /allowFallback:true to let another engine substitute/, '报错缺少 allowFallback 提示')
+})
+
+// 0.41.4（改动 1）：出处必须保留 —— 设置里的首选引擎 ≠ 显式点名。
+// 回退这一条即失败：去掉 explicitEngine/preferredIsExplicit，两个来源又会合并成一个 preferred，
+// 配置来源重新被当成严格请求（就是本 bug 本身）。
+test('源码契约：首选引擎出处被拆开，严格分支只认显式点名', async () => {
+  const fs = await import('node:fs')
+  const src = fs.readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
+  // ① 有出处标记
+  assert.match(src, /const explicitEngine =/, '缺少 explicitEngine（出处被合并回去了）')
+  assert.match(src, /const preferredIsExplicit = explicitEngine !== null/, '缺少 preferredIsExplicit 定义')
+  // ② preferred 由 explicitEngine 兜底 cfg.provider，而不是把两者混在一起
+  assert.match(src, /const preferred = explicitEngine \?\? cfg\.provider \?\? "bing"/, 'preferred 未按出处分层')
+  // ③ 严格分支带 preferredIsExplicit 判据
+  assert.match(src, /if \(preferredIsExplicit && preferred !== "auto"/, '严格分支未加 preferredIsExplicit 判据')
+  // ④ 链尾有「配置来源」的诚实文案（不再冒充"你点名的"）
+  assert.match(src, /\(configured as your preferred engine\)/, '缺少配置来源的诚实报错文案')
+  assert.match(src, /fallback chain exhausted: \$\{tried\}/, '链尾报错未列出已试引擎')
+})
+
+// 0.41.4（改动 1）：配置来源必须回退 —— 行为级断言，不只看源码字符串。
+// 用桩 ctx 真挂载插件，首选引擎设为必然失败的 baidu（无 key），断言：
+//   ① 不抛「no fallback was attempted」；② 实际换过引擎；③ 结果非空。
+// 回退这一条（把 preferredIsExplicit 判据去掉）→ 立刻变红。
+test('行为契约：配置来源（cfg.provider）的首选引擎失败后必须走回退链', async () => {
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  const mod = await import('file://' + path.join(here, '..', 'lib', 'index.js').replace(/\\/g, '/'))
+
+  const saved = { BAIDU_API_KEY: process.env.BAIDU_API_KEY, WEB_SEARCH_API_KEY: process.env.WEB_SEARCH_API_KEY }
+  delete process.env.BAIDU_API_KEY
+  delete process.env.WEB_SEARCH_API_KEY
+
+  const permissive = () => {
+    const fn = function () { return permissive() }
+    return new Proxy(fn, {
+      get(t, p) {
+        if (typeof p === 'symbol') return Reflect.get(t, p)
+        if (p === 'then' || p === 'catch' || p === 'finally') return undefined
+        if (p === 'toString' || p === 'valueOf') return () => ''
+        return permissive()
+      },
+      set: () => true,
+      has: () => true,
+      apply: () => permissive(),
+    })
+  }
+
+  let provider = null
+  const sctx = {
+    effect: (fn) => { try { fn() } catch {} return () => {} },
+    tools: { register: () => () => {} },
+    systemPrompt: { section: () => () => {}, getSectionOrder: () => 100 },
+    logger: { info() {}, warn() {}, error() {}, debug() {} },
+    web: {
+      config: {},
+      listProviders: () => [],
+      registerSearchProvider: (p) => { provider = p; return () => {} },
+      registerFetchProvider: () => () => {},
+    },
+  }
+  const ctx = new Proxy(sctx, {
+    get(obj, prop) {
+      if (prop === 'inject') return () => () => {}
+      if (prop === 'get') return (name) => (name === 'credentials' ? null : permissive())
+      if (prop === 'reflect') return { get: () => undefined }
+      if (prop in obj) return obj[prop]
+      return permissive()
+    },
+  })
+
+  try {
+    try { mod.apply(ctx, { provider: 'baidu' }) } catch {}
+    assert.ok(provider, 'provider 未注册')
+
+    let thrown = null
+    let res = null
+    try { res = await provider.search({ query: 'ntstatus 0xE0000008' }) } catch (error) { thrown = error }
+
+    const msg = String(thrown?.message ?? '')
+    assert.ok(!/no fallback was attempted because you named it explicitly/.test(msg),
+      `配置来源被当成显式点名，回退链没跑：${msg}`)
+    assert.equal(thrown, null, `配置来源失败后仍抛错（回退链未兜住）：${msg}`)
+    const used = res?.provider ?? res?.engine
+    assert.notEqual(used, 'baidu', '没有换引擎：baidu 无 key 不可能成功，说明桩失效或未回退')
+    assert.ok((res?.sources?.length ?? 0) > 0, '回退成功但结果为空')
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v
+    }
+  }
 })
 
 // 0.22.0-rc.7 补漏：timeRange 分支同样受 allowFallback 控制

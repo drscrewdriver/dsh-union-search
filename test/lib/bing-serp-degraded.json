@@ -1,0 +1,59 @@
+{
+  "_comment": "服务端降级 SERP：10 个 b_algo 全是 exit 词典页，只有首个 token 命中标题",
+  "kind": "degraded",
+  "query": "exit code 0xE0000008 Electron 崩溃 排查",
+  "capturedAt": "2026-12-12T12:02:23.752Z",
+  "source": "cn.bing.com via httpsFetchText；按 src/engines/free/bing.ts 的 b_algo 正则重放解析，**未跑 looksRelevant 守卫**",
+  "sources": [
+    {
+      "url": "https://dictionary.cambridge.org/zhs/%E8%AF%8D%E5%85%B8/%E8%8B%B1%E8%AF%AD-%E6%B1%89%E8%AF%AD-%E7%AE%80%E4%BD%93/exit",
+      "title": "EXIT中文 (简体)翻译：剑桥词典",
+      "snippet": "I missed my exit and had to continue to the next one. The exit is coming up in a couple of miles."
+    },
+    {
+      "url": "https://baike.baidu.com/item/Exit/10720019",
+      "title": "Exit（英语单词）_百度百科",
+      "snippet": "Exit是英语单词，英式发音为 ['eksɪt]，美式发音为 [ˈɛɡzɪt, ˈɛksɪt]，意为“出口” [1] [3-4]。 该词由前缀ex（出）与词根it（行走）构成。"
+    },
+    {
+      "url": "https://www.iciba.com/word?w=exit",
+      "title": "exit是什么意思_exit的翻译_音标_读音_用法_例句_爱词霸 ...",
+      "snippet": "Rather than cloaking his exit in the usual vague excuses, he came right out and said he was leaving “to pursue my goal of running a …阅读更多"
+    },
+    {
+      "url": "https://global.bing.com/dict/search?q=exit&amp;FORM=BDVSP6&amp;cc=cn",
+      "title": "exit - 搜索 词典",
+      "snippet": "必应词典为您提供exit的释义，美 [ˈeksɪt]，英 ['eksɪt]，n. 退出；出口；出路；通道； v. 退场；出去；离去；退出（计算机程序）； 网 …阅读更多"
+    },
+    {
+      "url": "https://www.runoob.com/cprogramming/c-function-exit.html",
+      "title": "C 库函数 – exit () | 菜鸟教程",
+      "snippet": "C 库函数 - exit () C 标准库 - &lt;stdlib.h&gt; 描述 C 库函数 void exit (int status) 立即终止调用进程。任何属于该进程的打开的文件描述符都 …阅读更多"
+    },
+    {
+      "url": "https://dictionary.cambridge.org/zhs/%E8%AF%8D%E5%85%B8/%E8%8B%B1%E8%AF%AD/exit",
+      "title": "EXIT在剑桥英语词典中的解释及翻译",
+      "snippet": "We headed for the nearest exit. fire exit The fire exit (= the door you can escape through if there is a fire) is located at the back of the …阅读更多"
+    },
+    {
+      "url": "https://baike.baidu.com/item/Exit/24364151",
+      "title": "Exit（C语言中的一个终止函数）_百度百科",
+      "snippet": "exit ()是一个函数，结束一个进程。 exit ()的执行会进入操作系统，即计算机此时处于 管态，操作系统将对进程进行后期处理，包括收 …阅读更多"
+    },
+    {
+      "url": "https://blog.csdn.net/Rex_WUST/article/details/88372481",
+      "title": "C语言中的exit ()函数 - CSDN博客",
+      "snippet": "2026年7月14日&ensp;&#0183;&ensp;本文详细介绍了C语言中exit ()函数的功能、用法及注意事项。 exit ()定义在stdlib.h中，用于终止当前进程并返回状态 …阅读更多"
+    },
+    {
+      "url": "https://dict.eudic.net/dicts/en/exit",
+      "title": "欧路词典|英汉-汉英词典 exit是什么意思_exit的中文解释和 ...",
+      "snippet": "2. Make your exit through the door at the back of the stage. 请你从舞台后面的门 退场。 3. Australia's early exit from the World Cup. …阅读更多"
+    },
+    {
+      "url": "https://dict.eudic.net/mdicts/en/exit",
+      "title": "exit的解释和发音 「欧路词典」英汉-汉英词典 为您提供权威的 ...",
+      "snippet": "Make your exit through the door at the back of the stage. 请你从舞台后面的门 退场。 Australia's early exit from the World Cup. 澳大 …阅读更多"
+    }
+  ]
+}

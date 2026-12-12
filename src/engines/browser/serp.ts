@@ -202,6 +202,31 @@ function classifyBaidu({ attrs, classes, url }: { attrs: Record<string, string>;
 
 /** 已支持引擎表。键是 engine id。 */
 export const SERP_ENGINES: Record<string, SerpEngine> = {
+  // 0.41.4（改动 3c）：Bing 浏览器档 —— 接续档，只在 HTTP 路径撞上 low-relevance 降级时
+  // 定向插入链中一次（不进 auto 链、不进 BROWSER_FALLBACK_ENGINES、不进 BROWSER_EXPLICIT_ONLY）。
+  //
+  // 为什么需要它：bing 的 HTTP 路径在「无 JS/cookie」时会被服务端换成降级 SERP
+  // （b_algo 块数照常 10，内容只按首个 token 出，如 `exit code 0xE0000008 …` → 10 条 exit
+  // 词典页）。浏览器档带 JS + cookie，天然绕开这条降级路径（findings F3 的双路对照）。
+  //
+  // 选择器真机取证（2026-12-12，cn.bing.com/search?q=python+asyncio+gather&mkt=zh-CN）：
+  //   `#b_results > li.b_algo` 命中 **10** 行；`h2` / `h2 a[href]` / `.b_caption p`
+  //   三项各 **10/10** 命中；10 条全是真链（csdn/docs.python.org/tencent-cloud/…）。
+  //   li 的 class 有 `b_algo` 与 `b_algo b_vtl_deeplinks` 两种，故行选择器用 `li.b_algo`。
+  bing: {
+    id: "bing",
+    label: "Bing",
+    buildUrl: (q, page) =>
+      `https://cn.bing.com/search?q=${encodeURIComponent(q)}&mkt=zh-CN${page > 1 ? `&first=${(page - 1) * 10 + 1}` : ""}`,
+    spec: {
+      row: "#b_results > li.b_algo",
+      url: { from: "child", sel: "h2 a", attr: "href" },
+      title: "h2",
+      snippet: ".b_caption p",
+      baseUrl: "https://cn.bing.com/",
+    },
+    note: "接续档：真机 10/10 行、h2/h2 a/.b_caption p 各 10/10 命中；⚠ 翻页 first= 在无会话 cookie 时不生效（见 src/engines/free/bing.ts 顶部实测记录），maxResults>10 只能给 10 条",
+  },
   baidu: {
     id: "baidu",
     label: "百度",
@@ -1029,6 +1054,10 @@ export const BROWSER_PROVIDER_IDS: Record<string, string> = {
   baidu_browser: "baidu",
   so360_browser: "so360",
   sogou_browser: "sogou",
+  // 0.41.4（改动 3c）：Bing 接续档。**不进** BROWSER_EXPLICIT_ONLY（它不是显式专用档，
+  // 而是「bing HTTP 降级后自动接续」的档），也**不进** BROWSER_FALLBACK_ENGINES
+  // （不能让它被普通回退链带出来，用户无预期地开窗）。
+  bing_browser: "bing",
   // 0.23.0-rc.5（egress Phase 3 / task_3.2）：外网浏览器档（真机 200/10 真链）。
   yandex_browser: "yandex",
   // 0.23.0-rc.8：Mojeek —— 代理 + 有头 + 人工过一次验证码后 10/10（同日真机）。

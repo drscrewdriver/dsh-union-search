@@ -103,6 +103,9 @@ export const ENGINE_TAGS: Record<string, EngineTags> = {
   brave_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "mid", evidence: "0.23.0-rc.11 主结果为 /go/v1 跟踪壳，仅 cluster 卡带真 href" },
   google_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "0.24.10 udm=14 Web 档；无头命中 reCAPTCHA 明确报 bot-wall，显式点名才跑" },
   google_hk_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", evidence: "2026-12-04 有头实测 20 rows；HK 域显式落点，与 google_browser 的区别是「明确要 HK 结果」而非被重定向" },
+  // 0.41.4（改动 3c）：bing 浏览器接续档 —— 必须与 BROWSER_TIER_ENGINES 的**顺序**一致
+  // （test/engine-tags §3 要求逐字相等）。captcha 记 low：真机取证 10/10 行、零验证码。
+  bing_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "low", evidence: "0.41.4 真机 10/10 行（h2/h2 a/.b_caption p 各 10/10）；接续档，仅 bing 降级时插入一次" },
   // 0.25.0-0.38.0 阶梯：14 个新引擎四轴档位（evidence 记发布版本与判定依据）
   degoog: { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "0.25.0：自建实例池（需自己部署）；实例级冷却，无实例=不可用" },
   brave_api: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "0.26.0：官方 API $5/1000 次；与 brave_browser 同名不同 id（避开 egress 拒发表）" },

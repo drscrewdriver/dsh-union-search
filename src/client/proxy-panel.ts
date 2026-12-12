@@ -192,7 +192,7 @@ export const EGRESS_HTTP_DEFAULT_PROXY: string[] = ["ddg", "ddg-lite",
   "wikipedia"]
 
 /** 浏览器层硬闸（与 `NEVER_PROXY_BROWSER_ENGINES` 一致）。 */
-export const EGRESS_BROWSER_HARD_GATE: string[] = ["baidu_browser", "so360_browser", "sogou_browser"]
+export const EGRESS_BROWSER_HARD_GATE: string[] = ["baidu_browser", "so360_browser", "sogou_browser", "bing_browser"]
 
 /** 浏览器层缺省走代理的引擎（与 `DEFAULT_BROWSER_EGRESS` 的 proxy 项一致）；它们同时是外网档 = 恒有头。 */
 export const EGRESS_BROWSER_DEFAULT_PROXY: string[] = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser", "google_hk_browser"]

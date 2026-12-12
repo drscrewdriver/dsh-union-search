@@ -203,7 +203,10 @@ export function resolveEgress(
 //
 // 槽粒度锁死 'direct' | 'proxy'：--proxy-server 是进程级参数，同一出口的引擎复用同一个槽，
 // 换出口就换槽（dsh-browser-cdp 1.20.0 的实例池按槽复用/杀旧建新）。
-export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser"];
+export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser",
+  // 0.41.4（改动 3c）：bing_browser 落 cn.bing.com（国内直连可达）。
+  // 与百度/360 同理：经海外代理反而更容易拿到降级页/被重定向，硬闸直连。
+  "bing_browser"];
 /**
  * 外网浏览器档：默认走代理，落 'proxy' 槽，且**恒有头**（无头下这些站是超时/挑战，看不到窗口就没法过）。
  *

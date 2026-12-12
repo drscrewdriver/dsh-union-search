@@ -23,7 +23,8 @@ const OFFSHORE_TIER = TIER.filter((e) => OFFSHORE_BROWSER_ENGINES.includes(e));
 test("审计 §1：浏览器档全部注册进 ALL_ENGINES / FREE_ENGINES", () => {
   // 2026-12-04：外网档 +google_hk_browser，从 8 → 9（3 国内 + 6 外网）。
   // 这个数字要跟着 BROWSER_TIER_ENGINES 走，改表时必须同步改这里。
-  assert.equal(TIER.length, 9, "档位表应恰好 9 家（3 国内 + 6 外网）");
+  // 0.41.4：+bing_browser（接续档）→ 10 家。改表必须同步改这里。
+  assert.equal(TIER.length, 10, "档位表应恰好 10 家（4 国内含 bing_browser 接续档 + 6 外网）");
   // 2026-12-04：+google_hk_browser → 6 家。改表必须同步改这里。
   assert.equal(OFFSHORE_TIER.length, 6, "外网档应恰好 6 家：yandex / mojeek / ecosia / brave / google / google_hk");
   for (const id of TIER) {

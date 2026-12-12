@@ -18,6 +18,7 @@ ENGINE_TAGS
 EXA_MCP_URL
 EXPLICIT_ONLY_ENGINES
 FAILURE_CLASSES
+FAILURE_CLASS_LABELS
 FIRECRAWL_URL
 FREE_ENGINES
 GUIDANCE_SENT
@@ -54,6 +55,7 @@ absolutizeRelativeLinks
 advanceFetch
 alpnHttpsAgent
 apply
+applyFailureCooldown
 approximateTimeRange
 assertFetchTargetAllowed
 assertSchemasterySupportsVolatile
@@ -69,6 +71,7 @@ classifyFailure
 classifyPin
 cleanCsdnUrl
 cleanSnippet
+clearCooldown
 computeBatchToggle
 computeTakeoverState
 cutSafe
@@ -110,6 +113,7 @@ httpsViaProxy
 httpsViaSocks
 inject
 isBrowserProvider
+isCoolingDown
 isPrivateHost
 isPrivateIpCase
 isSelfHostUrl
