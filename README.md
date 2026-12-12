@@ -238,6 +238,12 @@ DSH 以「bundle 行名 == 包内 `name`」判定客户端半（`dsh-client-modu
 dsh web
 ```
 
+#### 宿主版本区间（0.41.5 起无上界）
+
+`engines.dsh` 是**开区间** `>=0.1.0-rc.2`（此前为 `>=0.1.0-rc.2 <0.3.0-0`）。上界会让 host-farm 在 DSH `0.3.0-alpha.1` 上直接拒绝安装（`is incompatible with dsh`），而本仓工具面是 6 个**单参注册**的工具、无 `when`、不用 `AgentToolRegistry`——0.2.3-alpha.3 的注册面换血对它无影响，所以放行。
+
+代价明写：0.3 的 **client 半边（设置卡 / 引擎面板）本轮未实测**，因此 `dshReleases` 把 `0.3.0-alpha.1` / `0.3.0-rc.1` 标为 `experimental`；`@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` 五条 peer 仍是**逐版本枚举白名单**（截至 `0.2.2-rc.5`，不含 0.3），这是有意留白而非疏漏。开区间同时意味着 0.4 在实测前也会被放行。
+
 #### 接管行为与验证
 
 插件加载后**自动接管搜索**（运行时接管，不改配置层）：
@@ -662,6 +668,12 @@ Model token pricing (per 1M tokens, off-peak / peak, USD):
 Peak hours are 01:00–04:00 and 06:00–10:00 UTC Monday–Friday (excluding Chinese public holidays); all other hours are off-peak at half the peak rates. Source: <https://api-docs.deepseek.com/quick_start/pricing>.
 
 ### Installation
+
+#### Host version range (no upper bound since 0.41.5)
+
+`engines.dsh` is the **open range** `>=0.1.0-rc.2` (previously `>=0.1.0-rc.2 <0.3.0-0`). The upper bound made host-farm reject an install on DSH `0.3.0-alpha.1` outright (`is incompatible with dsh`); this package's tool face is six tools registered through the single-argument `register(tool)`, with no `when` and no `AgentToolRegistry`, so the 0.2.3-alpha.3 registration-surface change does not affect it.
+
+The cost, stated plainly: the **client half** (settings card, engine panel) is untested on 0.3, so `dshReleases` marks `0.3.0-alpha.1` / `0.3.0-rc.1` as `experimental`; the five `@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` peers remain an **enumerated per-version whitelist** (up to `0.2.2-rc.5`, no 0.3 entry) by design. An open range also admits 0.4 until it is tested.
 
 ```sh
 # npm (recommended, 0.10.15+ — unified unscoped name)
