@@ -1,3 +1,12 @@
+## 0.41.5-compat.3 (2026-12-14)
+
+**重打 0.41.5-compat.3：compat.2 的 PLUGIN_VERSION 字面量没跟上版本号。**
+
+- src/provider-update.ts 与 src/client/ui.ts 的 PLUGIN_VERSION 0.41.5-compat.1 → 0.41.5-compat.3；tools/star-row.mjs 的页脚版本同步。
+- test/version-sync.test.mjs 断言 host 侧与客户端卡头的 PLUGIN_VERSION 都等于 package.json；compat.1 → compat.2 那次 bump 漏了这三处字面量。
+- lib/ 产物已重建（lib/index.js 与 lib/client.js 内的版本串同步）。
+- 验证：node --test test/version-sync.test.mjs test/host-range.test.mjs 8/8 passed；pnpm install --frozen-lockfile --lockfile-only 退 0。
+
 ## 0.41.5-compat.2 (2026-12-13)
 
 **compat 特别版跟进：宿主范围补上界并同步断言与 CHANGELOG。**

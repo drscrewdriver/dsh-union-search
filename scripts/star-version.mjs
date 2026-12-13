@@ -21,9 +21,9 @@ const ROOT = rootArg >= 0 ? resolve(process.argv[rootArg + 1]) : join(HERE, ".."
 const CHECK = process.argv.includes("--check");
 
 // 只扫会影响产物/源码的目录；scripts 自己不扫，测试目录不扫（断言不得被自愈掩盖）。
-const SKIP = new Set(["node_modules", ".git", "scripts", "coverage", ".tmp", ".tempscript", "test", "tests", "__tests__", "test-dist", "runtime", "docs"]);
+const SKIP = new Set(["node_modules", ".git", "scripts", "coverage", ".tmp", ".tempscript", "tmp", "test", "tests", "__tests__", "test-dist", "runtime", "docs"]);
 const EXT = /\.(ts|tsx|js|mjs|cjs|jsx)$/;
-const LIT = /(STAR_VERSION\s*=\s*)(['"])([^'"]*)\2/g;
+const LIT = /((?:STAR_VERSION|PLUGIN_VERSION)\s*=\s*)(['"])([^'"]*)\2/g;
 
 const pkgPath = join(ROOT, "package.json");
 if (!existsSync(pkgPath)) {
@@ -53,7 +53,7 @@ const rel = (p) => p.slice(ROOT.length + 1).split("\\").join("/");
 const stale = [];
 for (const p of files) {
   const text = readFileSync(p, "utf8");
-  if (!text.includes("STAR_VERSION")) continue;
+  if (!/STAR_VERSION|PLUGIN_VERSION/.test(text)) continue;
   let changed = false;
   const next = text.replace(LIT, (m, head, q, old) => {
     if (old === version) return m;
