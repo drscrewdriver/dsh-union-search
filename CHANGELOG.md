@@ -1,10 +1,11 @@
-## Unreleased — 适配 DSH 0.3：`engines.dsh` 去掉上界
+## Unreleased — 适配 DSH 0.3：`engines.dsh` 上界收到 `<0.4.0-0`
 
-- `engines.dsh`：`>=0.1.0-rc.2 <0.3.0-0` → `>=0.1.0-rc.2`（**开区间**）。上界会让 host-farm 在 0.3.0-alpha.1 上直接判 `is incompatible with dsh`。
+- `engines.dsh`：`>=0.1.0-rc.2 <0.3.0-0` → `>=0.1.0-rc.2 <0.4.0-0`（**双端**；`-0` 把 0.4.0 的预发布也挡住）。
+  0.3 线（alpha.1 / rc.1）全部放行，0.4 明确不承诺 —— 与 D-1 双线口径（0.2.2-rc.5 基线 + 0.3.0-rc.1 上界）一致。
+  早前一度写成开区间（`>=0.1.0-rc.2`）只是为了不被 host-farm 的 `is incompatible with dsh` 误杀；补上 `<0.4.0-0` 同样满足，且不虚报 0.4 可用。
 - `dsh.compatibility.dshReleases` 增两条：`0.3.0-alpha.1` / `0.3.0-rc.1` = `experimental`（client 半边未实测）。
+- **枚举式 peer 补 `0.3.0-rc.1`**：`@deepseek-ai/dsh-client-ui-commands` / `-plugin-manager` / `-renderer`、`dsh-settings`、`dsh-tools` 的逐版本白名单尾部追加 `|| 0.3.0-rc.1`；0.4 仍不枚举。
 - **本仓不需要门控修复**：工具面是 6 个单参注册的工具、无 `when`、不用 `AgentToolRegistry`；0.2.3-alpha.3 的注册面换成 `register(tool)` + `include(registry)` 对它无影响。对照 `dsh-browser-cdp`（38 个工具、按 `when` 逐会话收窄）就必须改。
-- **枚举式 peer 未改动**：`@deepseek-ai/dsh-client-ui-commands` / `-plugin-manager` / `-renderer`、`dsh-settings`、`dsh-tools` 仍是逐版本白名单（截至 `0.2.2-rc.5`），**不含 0.3**。这是有意留白的诚实声明：0.3 线的这几个 peer 没有对应版本可枚举，装了也只在 client 半边有风险。
-- 新增 `test/host-range.test.mjs`（4 例，已并入 `npm test` 清单）：自带 semver 比较断言开区间语义（`0.1.0-rc.1 ✘ / 0.1.0-rc.2 ✔ / 0.2.3-alpha.3 ✔ / 0.3.0-alpha.1 ✔ / 0.3.0 ✔ / 0.4.0-alpha.1 ✔`），并锁住枚举 peer 不被顺手改脏。
-- 回退即红：把 range 改回带 `<0.3.0-0` → `pass 2 / fail 2`；恢复 → `pass 4 / fail 0`。门禁：`pnpm install --frozen-lockfile` / `build` / `typecheck` 绿，`pnpm test` 656 passed。
-
+- `test/host-range.test.mjs`（4 例，已并入 `npm test` 清单）：断言双端区间语义（`0.1.0-rc.1 ✘ / 0.1.0-rc.2 ✔ / 0.2.3-alpha.3 ✔ / 0.2.2-rc.5 ✔ / 0.3.0-alpha.1 ✔ / 0.3.0-rc.1 ✔ / 0.3.0 ✔ / 0.4.0-alpha.1 ✘ / 0.4.0 ✘`），并锁住枚举 peer 必须含 `0.3.0-rc.1`、不得含 `0.4.0`。
+- 回退即红：把区间改回 `>=0.1.0-rc.2`（无上界）→「`0.4.0-alpha.1 ✘`」断言变红；恢复 → `pass 4 / fail 0`。
 ## 0.41.4 — 严格模式误判 + 相关性守卫双向失效 + bing 降级兜底
