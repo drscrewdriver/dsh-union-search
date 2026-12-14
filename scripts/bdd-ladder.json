@@ -544,7 +544,7 @@
       "rcVersion": "0.41.49-rc.1",
       "type": "A",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
