@@ -257,7 +257,7 @@ const sleepSync = (ms) => {
 };
 
 /** Poll the registry until `v` is served, or give up (never re-publish). */
-function waitForVersion(v, { attempts = 16, everyMs = 30_000 } = {}) {
+function waitForVersion(v, { attempts = 40, everyMs = 30_000 } = {}) {
   for (let i = 1; i <= attempts; i += 1) {
     const res = capture('npm', ['view', `${PKG_NAME}@${v}`, 'version', '--registry', REGISTRY]);
     if (res.status === 0 && res.out.includes(v)) {
