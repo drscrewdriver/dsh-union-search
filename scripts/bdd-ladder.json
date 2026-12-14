@@ -124,8 +124,8 @@
       "rcVersion": "0.41.14-rc.1",
       "type": "B",
       "published": {
-        "rc": false,
-        "release": false
+        "rc": true,
+        "release": true
       }
     },
     {
