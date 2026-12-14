@@ -1,3 +1,7 @@
+## 0.41.53-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/engines/keyed/serper.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.52 (2026-12-14)
 
 - B 切片：BDD 镜像 `bdd/engines/keyed/serpbase.feature` 对应 `src/engines/keyed/serpbase.ts`；本版无额外内容提交。
