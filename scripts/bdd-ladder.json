@@ -76,8 +76,8 @@
       "rcVersion": "0.41.10-rc.1",
       "type": "B",
       "published": {
-        "rc": false,
-        "release": false
+        "rc": true,
+        "release": true
       }
     },
     {
