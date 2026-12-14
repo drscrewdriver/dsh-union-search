@@ -64,8 +64,8 @@
       "rcVersion": "0.41.9-rc.1",
       "type": "A",
       "published": {
-        "rc": false,
-        "release": false
+        "rc": true,
+        "release": true
       }
     },
     {
