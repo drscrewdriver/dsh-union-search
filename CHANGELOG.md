@@ -1,3 +1,7 @@
+## 0.41.69-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/fence.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.68 (2026-12-14)
 
 - C 切片：BDD 镜像 `bdd/engines/tags.feature` 对应 `src/engines/tags.ts`；本版无额外内容提交。
