@@ -604,7 +604,7 @@
       "rcVersion": "0.41.54-rc.1",
       "type": "C",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
