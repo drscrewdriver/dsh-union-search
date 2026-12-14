@@ -1,3 +1,7 @@
+## 0.41.6-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/advance.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.5-compat.3 (2026-12-14)
 
 **适配 DSH 0.3：`engines.dsh` 上界收到 `<0.4.0-0`（合并 0.41.5-compat.2 与 Unreleased 三段记录）**
