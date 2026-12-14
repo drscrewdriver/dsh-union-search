@@ -1,3 +1,7 @@
+## 0.41.76-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/proxy-follow.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.75 (2026-12-14)
 
 - C 切片：BDD 镜像 `bdd/provider-update.feature` 对应 `src/provider-update.ts`；本版无额外内容提交。
