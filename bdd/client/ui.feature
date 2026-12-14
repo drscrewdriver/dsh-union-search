@@ -6,7 +6,7 @@
 # @bdd-anchor: PLUGIN_VERSION
 # @bdd-anchor: ENGINES
 # @bdd-ladder: 0.41.16
-# @bdd-hash: 9fe9671d5cf3
+# @bdd-hash: d28e37f07586
 
 Feature: client/ui
   作为本仓维护者

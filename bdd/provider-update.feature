@@ -6,7 +6,7 @@
 # @bdd-anchor: fetchLatestVersion
 # @bdd-anchor: verifyInstalledVersion
 # @bdd-ladder: 0.41.75
-# @bdd-hash: 88e079fca84c
+# @bdd-hash: 125f880532e2
 
 Feature: provider-update
   作为本仓维护者

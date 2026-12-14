@@ -4,7 +4,7 @@
 # @bdd-anchor: starLang
 # @bdd-anchor: mountStarRow
 # @bdd-ladder: 0.41.15
-# @bdd-hash: c45dcc9dc777
+# @bdd-hash: ed5322180fa9
 
 Feature: client/star-row-copy
   作为本仓维护者
