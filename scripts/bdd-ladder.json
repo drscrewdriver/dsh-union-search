@@ -196,7 +196,7 @@
       "rcVersion": "0.41.20-rc.1",
       "type": "B",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
