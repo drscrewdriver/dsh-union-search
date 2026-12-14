@@ -1,3 +1,7 @@
+## 0.41.81-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/util/time.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.80 (2026-12-14)
 
 - B 切片：BDD 镜像 `bdd/util/text.feature` 对应 `src/util/text.ts`；本版无额外内容提交。
