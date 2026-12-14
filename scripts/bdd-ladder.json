@@ -280,7 +280,7 @@
       "rcVersion": "0.41.27-rc.1",
       "type": "B",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
