@@ -1,3 +1,7 @@
+## 0.41.68-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/engines/tags.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.67 (2026-12-14)
 
 - B 切片：BDD 镜像 `bdd/engines/route.feature` 对应 `src/engines/route.ts`；本版无额外内容提交。
