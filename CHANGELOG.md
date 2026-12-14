@@ -1,3 +1,7 @@
+## 0.41.29 (2026-12-14)
+
+- A 切片：BDD 镜像 `bdd/engines/free/searxng.feature` 对应 `src/engines/free/searxng.ts`；本版无额外内容提交。
+
 ## 0.41.29-rc.1 (2026-12-14)
 
 - 预发布：BDD 镜像 `bdd/engines/free/searxng.feature` 与本切片同 commit；正式版为同构建双发。
