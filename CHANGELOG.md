@@ -1,3 +1,7 @@
+## 0.41.61 (2026-12-14)
+
+- A 切片：BDD 镜像 `bdd/engines/keyed/yuanbao.feature` 对应 `src/engines/keyed/yuanbao.ts`；本版无额外内容提交。
+
 ## 0.41.61-rc.1 (2026-12-14)
 
 - 预发布：BDD 镜像 `bdd/engines/keyed/yuanbao.feature` 与本切片同 commit；正式版为同构建双发。
