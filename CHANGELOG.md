@@ -1,3 +1,7 @@
+## 0.41.57 (2026-12-14)
+
+- A 切片：BDD 镜像 `bdd/engines/keyed/tavily.feature` 对应 `src/engines/keyed/tavily.ts`；本版无额外内容提交。
+
 ## 0.41.57-rc.1 (2026-12-14)
 
 - 预发布：BDD 镜像 `bdd/engines/keyed/tavily.feature` 与本切片同 commit；正式版为同构建双发。
