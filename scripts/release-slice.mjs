@@ -197,7 +197,11 @@ function changelogLine(next, kind) {
   const marker = `## ${next} (${today})`;
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exactHeader = new RegExp(`^## ${escapeRe(next)}(?:\\s|$)`);
-  if (lines.some((l) => exactHeader.test(l))) die(`CHANGELOG already has a section for ${next}`);
+  if (lines.some((l) => exactHeader.test(l))) {
+    // Resume path: the section is already there from the interrupted run.
+    console.log(`CHANGELOG already carries ${next}, keeping it`);
+    return;
+  }
   const bullet =
     kind === 'rc'
       ? `- 预发布：BDD 镜像 \`${slice.mirror}\` 与本切片同 commit；正式版为同构建双发。`
@@ -227,7 +231,7 @@ function ensureNotPublished(v) {
   console.log(`npm view ${PKG_NAME}@${v} -> unoccupied (${res.out.split('\n')[0] || '404'})`);
 }
 
-function publish(tag) {
+function publish(tag, { wait = true } = {}) {
   if (DRY) {
     console.log(`[dry-run] would run: npm publish --tag ${tag}  (${PKG_NAME}@${currentVersion()})`);
     return;
@@ -247,9 +251,8 @@ function publish(tag) {
   // and is promoted a few minutes later: right after the command the version is
   // still 404 and a second publish answers E409. Poll instead of believing
   // either of those two signals.
-  waitForVersion(currentVersion());
-  const tags = capture('npm', ['dist-tag', 'ls', PKG_NAME, '--registry', REGISTRY]);
-  console.log(tags.out);
+  if (wait) waitForVersion(currentVersion());
+  else console.log('publish accepted; promotion is polled separately');
 }
 
 const sleepSync = (ms) => {
@@ -257,7 +260,7 @@ const sleepSync = (ms) => {
 };
 
 /** Poll the registry until `v` is served, or give up (never re-publish). */
-function waitForVersion(v, { attempts = 40, everyMs = 30_000 } = {}) {
+function waitForVersion(v, { attempts = 50, everyMs = 30_000 } = {}) {
   for (let i = 1; i <= attempts; i += 1) {
     const res = capture('npm', ['view', `${PKG_NAME}@${v}`, 'version', '--registry', REGISTRY]);
     if (res.status === 0 && res.out.includes(v)) {
@@ -287,15 +290,41 @@ function commitAndTag(next) {
 
 // ---------------------------------------------------------------- rc hand
 
-step(`rc hand: ${rcVersion}`);
-run('node', ['scripts/gen-bdd-index.mjs', '--index', String(slice.index)]);
-run('node', ['scripts/gen-bdd-index.mjs', '--check']);
-setVersion(rcVersion);
-changelogLine(rcVersion, 'rc');
-gate('rc');
-ensureNotPublished(rcVersion);
-commitAndTag(rcVersion);
-publish('rc');
+// Resume: the rc was already published and committed, only the release hand is
+// left (a gate failure between the two hands used to strand the slice). An rc
+// number is never reused, so this is the only safe way forward.
+const RESUME = !DRY && slice.published?.rc === true && slice.published?.release !== true;
+
+if (RESUME) {
+  step(`resume: ${rcVersion} is already live, release hand only`);
+  run('node', ['scripts/gen-bdd-index.mjs', '--check']);
+} else {
+  step(`rc hand: ${rcVersion}`);
+  run('node', ['scripts/gen-bdd-index.mjs', '--index', String(slice.index)]);
+  run('node', ['scripts/gen-bdd-index.mjs', '--check']);
+  setVersion(rcVersion);
+  changelogLine(rcVersion, 'rc');
+  gate('rc');
+  ensureNotPublished(rcVersion);
+  commitAndTag(rcVersion);
+  publish('rc', { wait: false });
+
+  // Record the rc hand immediately, before waiting for promotion: staging can
+  // lag past any poll budget, and the manifest must never lose the fact that
+  // this rc number is spent. The next run then resumes at the release hand.
+  step('record rc');
+  const afterRc = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  afterRc.slices.find((s) => s.index === slice.index).published = { rc: true, release: false };
+  writeFileSync(MANIFEST, JSON.stringify(afterRc, null, 2) + '\n', 'utf8');
+  run('git', ['add', '-A']);
+  commit(`chore(ladder): ${rcVersion} is live on the rc tag`);
+
+  if (!DRY) {
+    waitForVersion(rcVersion);
+    const tags = capture('npm', ['dist-tag', 'ls', PKG_NAME, '--registry', REGISTRY]);
+    console.log(tags.out);
+  }
+}
 
 // ---------------------------------------------------------------- release hand
 
