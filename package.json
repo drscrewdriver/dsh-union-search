@@ -1,6 +1,6 @@
 {
   "name": "dsh-union-search",
-  "version": "0.41.56-rc.1",
+  "version": "0.41.56",
   "description": "Union web search for DeepSeek Harness (renamed from dsh-free-search): free keyless engines + many professional paid search APIs — 68 usable engines across free-keyless / freemium / paid tiers (Bing/DuckDuckGo/360/Degoog/WeChat/Toutiao/SearXNG multi-instance union, Exa/Tavily/Keenable/Firecrawl/Parallel keyless; Zhihu global/site via MCP and Perplexity/SerpBase/Serply/DeepSeek official/You.com/Baidu/Kimi/Aliyun/Doubao/Zhipu/Bocha/Metaso with key; OpenAI/Gemini/Claude/Grok model built-in search, explicit-only) + auto smart routing + global engine enable/disable & fallback priority + multi mode (parallel top-3 merge) + multi_search cross-source tool + failure-aware fallback + block system built-in search toggle + experimental free advance_fetch (no API key, no billing; host-twin GitHub-Flavored Markdown conversion + CSS selector/fields structured extraction) + time filtering + platform search + web_fetch + vertical-slot engines (news/baike/wiki/image/video/dev: sogou-video, wikipedia, stackoverflow, csdn; 8 keyless external SERP engines yahoo/yahoojp/seznam/naver/daum/bilibili/googlenews/mwmbl; 10 browser-tier engines that borrow a logged-in browser via dsh-browser-cdp with no search API key: baidu/so360/sogou/yandex/mojeek/ecosia/brave/google/google-hk browser variants plus bing_browser (continuation-only: inserted once when the plain-HTTP bing path returns a degraded SERP)), with web settings UI.",
   "type": "module",
   "main": "lib/index.js",
