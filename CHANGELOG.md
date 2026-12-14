@@ -1,3 +1,7 @@
+## 0.41.20 (2026-12-14)
+
+- B 切片：BDD 镜像 `bdd/engines/browser/serp.feature` 对应 `src/engines/browser/serp.ts`；本版无额外内容提交。
+
 ## 0.41.19 (2026-12-14)
 
 - C 切片：BDD 镜像 `bdd/engines/browser/row-extract.feature` 对应 `src/engines/browser/row-extract.ts`；本版无额外内容提交。
