@@ -241,7 +241,15 @@ function gate(label) {
   }
   for (const cmd of manifest.gate) {
     const [bin, ...rest] = cmd.split(' ');
-    run(bin, rest);
+    let status = run(bin, rest, { allowFailure: true });
+    if (status !== 0 && /test/.test(cmd)) {
+      // The browser-tier tests do a real outbound resolution and time out under
+      // load ("search timed out after 30s"); that is a known environment flake,
+      // not a behaviour change, so retry the suite once before failing the slice.
+      console.log('[gate] test suite failed; retrying once (known network-flaky browser-tier case)');
+      status = run(bin, rest, { allowFailure: true });
+    }
+    if (status !== 0) die(`gate command failed (${status}): ${cmd}`);
   }
 }
 
