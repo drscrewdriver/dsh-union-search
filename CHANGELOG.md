@@ -1,3 +1,7 @@
+## 0.41.70 (2026-12-14)
+
+- B 切片：BDD 镜像 `bdd/fetch-provider.feature` 对应 `src/fetch-provider.ts`；本版无额外内容提交。
+
 ## 0.41.70-rc.1 (2026-12-14)
 
 - 预发布：BDD 镜像 `bdd/fetch-provider.feature` 与本切片同 commit；正式版为同构建双发。
