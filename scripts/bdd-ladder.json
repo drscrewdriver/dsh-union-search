@@ -256,7 +256,7 @@
       "rcVersion": "0.41.25-rc.1",
       "type": "A",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
