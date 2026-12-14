@@ -1,3 +1,7 @@
+## 0.41.77 (2026-12-14)
+
+- A 切片：BDD 镜像 `bdd/settings.feature` 对应 `src/settings.ts`；本版无额外内容提交。
+
 ## 0.41.77-rc.1 (2026-12-14)
 
 - 预发布：BDD 镜像 `bdd/settings.feature` 与本切片同 commit；正式版为同构建双发。
