@@ -1,3 +1,7 @@
+## 0.41.18-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/engines/batch-engines.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.17 (2026-12-14)
 
 - A 切片：BDD 镜像 `bdd/egress-tiers.feature` 对应 `src/egress-tiers.ts`；本版无额外内容提交。
