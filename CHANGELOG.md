@@ -1,28 +1,32 @@
 ## 0.41.5-compat.3 (2026-12-14)
 
-**重打 0.41.5-compat.3：compat.2 的 PLUGIN_VERSION 字面量没跟上版本号。**
+**适配 DSH 0.3：`engines.dsh` 上界收到 `<0.4.0-0`（合并 0.41.5-compat.2 与 Unreleased 三段记录）**
 
-- src/provider-update.ts 与 src/client/ui.ts 的 PLUGIN_VERSION 0.41.5-compat.1 → 0.41.5-compat.3；tools/star-row.mjs 的页脚版本同步。
-- test/version-sync.test.mjs 断言 host 侧与客户端卡头的 PLUGIN_VERSION 都等于 package.json；compat.1 → compat.2 那次 bump 漏了这三处字面量。
-- lib/ 产物已重建（lib/index.js 与 lib/client.js 内的版本串同步）。
-- 验证：node --test test/version-sync.test.mjs test/host-range.test.mjs 8/8 passed；pnpm install --frozen-lockfile --lockfile-only 退 0。
-
-## 0.41.5-compat.2 (2026-12-13)
-
-**compat 特别版跟进：宿主范围补上界并同步断言与 CHANGELOG。**
-
-- engines.dsh 由开区间 >=0.1.0-rc.2 → 双端 >=0.1.0-rc.2 <0.4.0-0；0.4 的预发布也被 -0 挡住。
-- 枚举式 peer 尾部追加 0.3.0-rc.1；test/host-range.test.mjs 4 例同步断言双端语义与枚举白名单。
-- 验证：把区间改回无上界 → 4.0.0-alpha.1 断言变红；恢复后 4 passed。
-
-## Unreleased — 适配 DSH 0.3：`engines.dsh` 上界收到 `<0.4.0-0`
+宿主范围：
 
 - `engines.dsh`：`>=0.1.0-rc.2 <0.3.0-0` → `>=0.1.0-rc.2 <0.4.0-0`（**双端**；`-0` 把 0.4.0 的预发布也挡住）。
-  0.3 线（alpha.1 / rc.1）全部放行，0.4 明确不承诺 —— 与 D-1 双线口径（0.2.2-rc.5 基线 + 0.3.0-rc.1 上界）一致。
+  0.3 线（alpha.1 / rc.1 / 0.3.0）全部放行，0.4 明确不承诺 —— 与 D-1 双线口径（0.2.2-rc.5 基线 + 0.3.0-rc.1 上界）一致。
   早前一度写成开区间（`>=0.1.0-rc.2`）只是为了不被 host-farm 的 `is incompatible with dsh` 误杀；补上 `<0.4.0-0` 同样满足，且不虚报 0.4 可用。
 - `dsh.compatibility.dshReleases` 增两条：`0.3.0-alpha.1` / `0.3.0-rc.1` = `experimental`（client 半边未实测）。
 - **枚举式 peer 补 `0.3.0-rc.1`**：`@deepseek-ai/dsh-client-ui-commands` / `-plugin-manager` / `-renderer`、`dsh-settings`、`dsh-tools` 的逐版本白名单尾部追加 `|| 0.3.0-rc.1`；0.4 仍不枚举。
 - **本仓不需要门控修复**：工具面是 6 个单参注册的工具、无 `when`、不用 `AgentToolRegistry`；0.2.3-alpha.3 的注册面换成 `register(tool)` + `include(registry)` 对它无影响。对照 `dsh-browser-cdp`（38 个工具、按 `when` 逐会话收窄）就必须改。
-- `test/host-range.test.mjs`（4 例，已并入 `npm test` 清单）：断言双端区间语义（`0.1.0-rc.1 ✘ / 0.1.0-rc.2 ✔ / 0.2.3-alpha.3 ✔ / 0.2.2-rc.5 ✔ / 0.3.0-alpha.1 ✔ / 0.3.0-rc.1 ✔ / 0.3.0 ✔ / 0.4.0-alpha.1 ✘ / 0.4.0 ✘`），并锁住枚举 peer 必须含 `0.3.0-rc.1`、不得含 `0.4.0`。
-- 回退即红：把区间改回 `>=0.1.0-rc.2`（无上界）→「`0.4.0-alpha.1 ✘`」断言变红；恢复 → `pass 4 / fail 0`。
+
+断言与文档：
+
+- `test/host-range.test.mjs`：断言双端区间语义（`0.1.0-rc.1 ✘ / 0.1.0-rc.2 ✔ / 0.2.3-alpha.3 ✔ / 0.2.2-rc.5 ✔ / 0.3.0-alpha.1 ✔ / 0.3.0-rc.1 ✔ / 0.3.0 ✔ / 0.4.0-alpha.1 ✘ / 0.4.0 ✘`），并锁住枚举 peer 必须含 `0.3.0-rc.1`、不得含 `0.4.0`。
+- 新增一条**注册形状断言**：源码里 6 个工具注册调用必须都是单参（`tools.register(` 后不出现 `, {`），防止未来有人给它加 `when` 而引入同一门控缺口。
+- README 中英两处（`:243` / `:676`）把「开区间 / 五条 peer 不含 0.3」的旧措辞改为双端区间 + 已含 `0.3.0-rc.1`。
+
+版本字面量与产物：
+
+- src/provider-update.ts 与 src/client/ui.ts 的 PLUGIN_VERSION 0.41.5-compat.1 → 0.41.5-compat.3；tools/star-row.mjs 的页脚版本同步。
+- test/version-sync.test.mjs 断言 host 侧与客户端卡头的 PLUGIN_VERSION 都等于 package.json；compat.1 → compat.2 那次 bump 漏了这三处字面量。
+- lib/ 产物已重建（lib/index.js 与 lib/client.js 内的版本串同步）。
+
+验证：
+
+- 把区间改回无上界 → `0.4.0-alpha.1 ✘` 断言变红；恢复后 `pass`。
+- 手工给任一 `tools.register(` 补 `, {when}` → 注册形状断言变红；撤掉 → 绿。
+- `node --test test/version-sync.test.mjs test/host-range.test.mjs` 全绿；`pnpm install --frozen-lockfile --lockfile-only` 退 0。
+
 ## 0.41.4 — 严格模式误判 + 相关性守卫双向失效 + bing 降级兜底

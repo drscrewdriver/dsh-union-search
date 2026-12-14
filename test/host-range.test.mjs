@@ -95,3 +95,56 @@ test("枚举式 peer 已补 0.3.0-rc.1、未越到 0.4（见 CHANGELOG）", () =
     assert.ok(!peers[name].includes("0.4.0"), `${name} 不应枚举 0.4（未验证）`);
   }
 });
+
+// 注册形状：6 个工具必须是**单参**注册（`tools.register(defineTool({...}))`）。
+//
+// 为什么锁这条：本仓在 0.3 线上不装门控，靠的正是"单参注册、无 when"这一事实。
+// 一旦有人给它补上 `, { when }`，就落进和 taskboard / workspace-lifecycle 同一个缺口
+// ——0.2.3-alpha.3 之后注册面换成 `register(tool)` + `include(registry)`，第二参会被静默忽略，
+// 收窄直接失效（fail-open 到全量可见）。这条断言让"加 when"在测试里立刻变红。
+test("6 个工具注册调用均为单参（无 when），0.3 线不依赖门控收窄", () => {
+  const srcPath = path.join(here, "..", "src", "index.ts");
+  const src = fs.readFileSync(srcPath, "utf8");
+  const needle = "tools.register(";
+  const calls = [];
+  let from = 0;
+  for (;;) {
+    const at = src.indexOf(needle, from);
+    if (at === -1) break;
+    from = at + needle.length;
+    // 从 needle 的 '(' 开始配平括号，取出实参文本
+    let depth = 0;
+    let end = at + needle.length - 1;
+    for (; end < src.length; end += 1) {
+      const c = src[end];
+      if (c === "(") depth += 1;
+      else if (c === ")") {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    const args = src.slice(at + needle.length, end);
+    const line = src.slice(0, at).split("\n").length;
+    calls.push({ line, args });
+  }
+  assert.equal(calls.length, 6, `期望 6 处 tools.register(，实际 ${calls.length}`);
+  for (const { line, args } of calls) {
+    // 深度 0 的逗号 = 真的传了第二个参数
+    let depth = 0;
+    let topLevelComma = -1;
+    for (let i = 0; i < args.length; i += 1) {
+      const c = args[i];
+      if (c === "(" || c === "[" || c === "{") depth += 1;
+      else if (c === ")" || c === "]" || c === "}") depth -= 1;
+      else if (c === "," && depth === 0) {
+        topLevelComma = i;
+        break;
+      }
+    }
+    assert.equal(
+      topLevelComma,
+      -1,
+      `src/index.ts:${line} 的 tools.register( 传了第二个参数（疑似 when）：0.3 线会被静默忽略，收窄失效`,
+    );
+  }
+});
