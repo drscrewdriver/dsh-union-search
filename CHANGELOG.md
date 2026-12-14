@@ -1,3 +1,7 @@
+## 0.41.27-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/engines/free/more-serp.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.26 (2026-12-14)
 
 - C 切片：BDD 镜像 `bdd/engines/free/keyless.feature` 对应 `src/engines/free/keyless.ts`；本版无额外内容提交。
