@@ -1,3 +1,7 @@
+## 0.41.17-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/egress-tiers.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.41.16 (2026-12-14)
 
 - B 切片：BDD 镜像 `bdd/client/ui.feature` 对应 `src/client/ui.ts`；本版无额外内容提交。
