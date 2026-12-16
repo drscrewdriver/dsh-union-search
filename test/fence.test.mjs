@@ -54,9 +54,21 @@ function harness(options = {}) {
     // 只放行 webServer 注入；commands/tools/systemPrompt/settings 面与准入无关，跳过。
     inject(deps, callback) {
       if (!Array.isArray(deps) || !deps.includes("webServer")) return undefined;
-      return callback(Object.assign({}, ctx, { settings, webServer }));
+      const scoped = Object.create(ctx);
+      Object.defineProperties(scoped, {
+        settings: { value: settings },
+        webServer: { value: webServer },
+      });
+      return callback(scoped);
     },
   };
+  if (options.strictWebServerInjection) {
+    // Cordis 对未注入服务的属性访问会抛 without inject。webServer 只应在
+    // inject 回调的子上下文可读，不能用父上下文的一次失败探测替代它。
+    Object.defineProperty(ctx, "webServer", {
+      get() { throw new Error("without inject: webServer"); },
+    });
+  }
   // 直接传同一个配置对象：apply 的 current() 每次重新读它，热生效测试才能改值。
   apply(ctx, options.config ?? {});
   const route = routes.find((entry) => entry.path === ROUTE);
@@ -97,9 +109,9 @@ function response() {
   };
 }
 
-async function call(route, loopback, method) {
+async function call(route, loopback, method, peer) {
   const res = response();
-  await route.handler(request(loopback, method), res);
+  await route.handler(request(loopback, method), res, peer);
   return res;
 }
 
@@ -140,15 +152,15 @@ const MODES = [
 for (const spec of MODES) {
   test(spec.mode + ": loopback request is admitted", async () => {
     const h = harness(spec.options);
-    const res = await call(h.route, true);
+    const res = await call(h.route, true, undefined, spec.expectsHostAuth ? { id: "authenticated-peer" } : undefined);
     assert.equal(res.statusCode, 200, spec.mode + " / loopback should pass");
-    // 只有 authorize 代次在路由上声明 auth:'required'（0.2.3+；0.2.2 及更早会静默忽略）
-    assert.equal(h.route.auth, spec.expectsHostAuth ? "required" : undefined, spec.mode + " / auth declaration");
+    // 新版与旧版都声明 required；0.2.2 及更早忽略该字段，在 handler 中继续鉴权。
+    assert.equal(h.route.auth, "required", spec.mode + " / auth declaration");
   });
 
   test(spec.mode + ": non-loopback request", async () => {
     const h = harness(spec.options);
-    const res = await call(h.route, false);
+    const res = await call(h.route, false, undefined, spec.expectsHostAuth ? { id: "authenticated-peer" } : undefined);
     assert.equal(res.statusCode, spec.nonLoopback, spec.mode + " / non-loopback status");
     if (spec.nonLoopback === 403) assert.match(res.body, /loopback requests only/);
   });
@@ -157,7 +169,8 @@ for (const spec of MODES) {
 // ── 安全底线 ────────────────────────────────────────────────────────────────
 test("宿主无鉴权能力时强制回环，且只 warn 一次", async () => {
   const h = harness({ config: { bridgeRestrictLoopback: false } });
-  assert.equal(h.route.auth, undefined);
+  // 模拟旧宿主忽略 auth 字段，直接调 handler 验证插件仍有安全底线。
+  assert.equal(h.route.auth, "required");
   const first = await call(h.route, false);
   const second = await call(h.route, false);
   assert.equal(first.statusCode, 403);
@@ -210,7 +223,7 @@ test("19 条路由全部经闸门（回环 + 非回环逐路对拍）", async ()
   }
 });
 
-test("探测只在 apply 期执行一次，不随请求重复", async () => {
+test("正向探测结果缓存后，不随请求重复执行 authorize 链", async () => {
   const h = harness({
     authorize: { kind: "deny", status: 401 },
     connection: { requestRejection: () => undefined },
@@ -219,4 +232,30 @@ test("探测只在 apply 期执行一次，不随请求重复", async () => {
   assert.ok(probesAfterApply <= 1, "apply must probe at most once, got " + probesAfterApply);
   for (let i = 0; i < 5; i++) await call(h.route, true);
   assert.equal(h.bailCalls.length, probesAfterApply, "requests must not re-probe");
+});
+
+test("首次探测受父上下文限制时，已认证 peer 仍可访问非回环设置桥", async () => {
+  const h = harness({
+    strictWebServerInjection: true,
+    authorize: { kind: "deny", status: 401 },
+  });
+  const res = await call(h.route, false, undefined, { id: "authenticated-peer" });
+  assert.equal(res.statusCode, 200, "a Peer admitted by the host must not fall back to loopback-only");
+  assert.equal(h.route.auth, "required", "host authentication must not depend on the startup probe result");
+  assert.equal(h.warns.filter((message) => message.includes("no request admission")).length, 0);
+});
+
+test("首次探测为 none 后可发现晚到的鉴权能力，随后恢复正缓存", async () => {
+  let verdict;
+  const h = harness({
+    strictWebServerInjection: true,
+    get authorize() { return verdict; },
+  });
+  assert.equal((await call(h.route, false)).statusCode, 403, "fail closed while the host has no admission");
+  verdict = { kind: "deny", status: 401 };
+  assert.equal((await call(h.route, false)).statusCode, 200, "late host admission must replace the initial unknown result");
+  assert.equal(h.route.auth, "required");
+  const probesAfterRecovery = h.bailCalls.length;
+  assert.equal((await call(h.route, false)).statusCode, 200);
+  assert.equal(h.bailCalls.length, probesAfterRecovery, "a positive result must remain cached");
 });
