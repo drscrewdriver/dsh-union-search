@@ -92,7 +92,7 @@ import { ADVANCE_FETCH_TIMEOUT_MS, ADVANCE_FETCH_MAX_CHARS_DEFAULT, ADVANCE_FETC
 import { providerTextFrom, browserUpgradeNeeded, browserTierFetch, shapeFetchResult, safeHost } from "./fetch-provider";
 import { Config, LEGACY_MIGRATABLE_KEYS, dshHomeDir, parseLegacyScalar, parseLegacyFreeSearchSection, readLegacyFreeSearchSection, resolveConfig } from "./settings";
 import { HELP_TOPICS, TOOL_TOPICS, GUIDANCE_SENT, firstTouchGuidance } from "./guidance";
-import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, BOT_WALL_COOLDOWN_MS, engineCooldowns, isCoolingDown, clearCooldown, setCooldown, applyFailureCooldown, FAILURE_CLASSES, DEFAULT_FALLBACK_ON, normalizeFallbackOn, classifyFailure, FAILURE_CLASS_LABELS, TIME_ENGINES, SEARCH_MODES, DEFAULT_FALLBACK_ORDER, normalizeDisabledEngines, SAME_BILLING_FAMILY, dedupeSameBilling, effectiveDisabledEngines, normalizeFallbackOrder, hasCustomFallbackOrder, enabledEngines, routeEngines, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "./engines/route";
+import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, BOT_WALL_COOLDOWN_MS, engineCooldowns, isCoolingDown, clearCooldown, setCooldown, applyFailureCooldown, FAILURE_CLASSES, DEFAULT_FALLBACK_ON, normalizeFallbackOn, classifyFailure, FAILURE_CLASS_LABELS, TIME_ENGINES, SEARCH_MODES, DEFAULT_FALLBACK_ORDER, normalizeDisabledEngines, SAME_BILLING_FAMILY, dedupeSameBilling, effectiveDisabledEngines, normalizeFallbackOrder, hasCustomFallbackOrder, enabledEngines, routeEngines, isEnglishTechnicalQuery, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "./engines/route";
 // 0.24.0-rc.1：browser-cdp 依赖四态探测（双通道：服务总线 + profile 落盘）
 import { probeBrowserDep, readDepVersion, readPatchDisabledFlag, resolveProfileDir, watchBrowserDep, writeProbeReport } from "./browser-dep";
 import { isBrowserTierEngine } from "./engines/route";
@@ -1486,11 +1486,16 @@ function apply(ctx, config) {
       const timeRange = parseTimeRange(request.timeRange);
       const timeRangeLabel = typeof request.timeRange === "string" ? request.timeRange : String(timeRange?.days ?? timeRange?.after ?? "");
 
+      // Only single-engine Auto can promote anonymous Parallel. Leave paid routes and user ordering alone.
+      const preferParallel = preferred === "auto" && !timeRange && !customFallbackOrder
+        && !disabledSet.has("parallel") && isEnglishTechnicalQuery(request.query)
+        && !(await resolveApiKey("PARALLEL_API_KEY", "parallelApiKey"));
+
       // 缓存 TTL（分钟，0-5 可配置）；cache=false 或 ttl<=0 时完全禁用
       const cacheTtlMs = (Math.min(Math.max(Number(cfg.cacheTtl) ?? 5, 0), 5)) * 60 * 1000;
       const cacheEnabled = cfg.cache !== false && cacheTtlMs > 0;
       const cacheKey = cacheEnabled
-        ? buildCacheKey(request.query, request.maxResults, timeRangeLabel, preferred, disabledEngines, fallbackOrder, request.page)
+        ? buildCacheKey(request.query, request.maxResults, timeRangeLabel, preferParallel ? "auto:parallel" : preferred, disabledEngines, fallbackOrder, request.page)
         : null;
       if (cacheKey !== null) {
         const hit = searchCache.get(cacheKey);
@@ -1529,6 +1534,7 @@ function apply(ctx, config) {
       let preferredSkippedReason = null;
       if (preferred === "auto") {
         chain = routeEngines(request.query, { timeRange: Boolean(timeRange), disabledEngines, fallbackOrder: customFallbackOrder ? fallbackOrder : [] });
+        if (preferParallel) chain.unshift("parallel"); // de-duplicated and checked for cooldown below
       } else {
         const enabledOrder = enabledEngines(disabledEngines, fallbackOrder);
         if (disabledSet.has(preferred)) preferredSkippedReason = "disabled";
@@ -1827,7 +1833,7 @@ function apply(ctx, config) {
             result = await searchFirecrawl(request.query, request.maxResults, key, timeRange, effSignal);
           } else if (engine === "parallel") {
             // parallel：有 key 走 REST（支持 after_date 精确过滤），无 key 走 keyless MCP（免费匿名额度）
-            const key = await resolveApiKey("PARALLEL_API_KEY", "parallelApiKey");
+            const key = preferParallel ? "" : await resolveApiKey("PARALLEL_API_KEY", "parallelApiKey");
             if (key) {
               result = await searchParallel(request.query, request.maxResults, key, timeRange, effSignal);
             } else {

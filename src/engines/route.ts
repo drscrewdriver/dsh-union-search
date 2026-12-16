@@ -224,6 +224,15 @@ export function enabledEngines(disabledEngines, fallbackOrder = []) {
   return normalizeFallbackOrder(fallbackOrder).filter((engine) => !disabled.has(engine));
 }
 
+// Narrow English developer intent. Leave mixed scripts and ambiguous names on the existing route.
+export function isEnglishTechnicalQuery(query: string) {
+  if (/[^\x00-\x7f]/.test(query)) return false;
+  const technology = /\b(?:api|cli|sdk|sql|http|tls|git|curl|ssh|npm|pnpm|pip|node\.js|python|javascript|typescript|java|golang|rust|react|vue|kubernetes|kubectl|docker|postgresql|mysql|redis|sqlite|linux|nginx|terraform|webpack|django|github)\b/i;
+  const intent = /\b(?:docs?|documentation|reference|specification|release notes?|changelog|tutorial|example[s]?|syntax|config(?:uration)?|install(?:ation)?|migration|upgrade|error|exception|debug|operator|index|transaction|query|ownership|borrowing|dependency|dependencies|cache|command|parameters?|functions?|default (?:value|port)|option[s]?|flags?)\b/i;
+  return /\bRFC \d{3,5}\b/i.test(query) || /\b(?:TypeError|ReferenceError|ModuleNotFoundError|SyntaxError):/.test(query)
+    || (technology.test(query) && (intent.test(query) || /(?:^|\s)--[a-z]|\b[a-z]+[A-Z]\w+\b|\b\w+\.\w+\(/.test(query)));
+}
+
 // 智能路由（provider=auto 时启用）：语言/时间规则决定分组；配置了 fallbackOrder 后，分组内按全局优先级排序。
 export function routeEngines(query, { timeRange, disabledEngines = [], fallbackOrder = [] }: any = {}) {
   const disabled = new Set(normalizeDisabledEngines(disabledEngines));
