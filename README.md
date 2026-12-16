@@ -244,7 +244,7 @@ dsh web
 
 本仓工具面是 6 个**单参注册**的工具、无 `when`、不用 `AgentToolRegistry`——0.2.3-alpha.3 的注册面换血（`register(tool)` + `include(registry)`）对它无影响，所以 0.3 线无需门控改造。
 
-代价明写：0.3 的 **client 半边（设置卡 / 引擎面板）本轮未实测**，因此 `dshReleases` 把 `0.3.0-alpha.1` / `0.3.0-rc.1` 标为 `experimental`；`@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` 五条 peer 仍是**逐版本枚举白名单**，尾部**已含 `0.3.0-rc.1`**（`0.4` 不枚举），这是有意留白而非疏漏。
+代价明写：0.3 的 **client 半边（设置卡 / 引擎面板）本轮未实测**，因此 `dshReleases` 把 `0.3.0-alpha.1` / `0.3.0-rc.1` / `0.3.0-rc.2` 标为 `experimental`；`@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` 五条 peer 仍是**逐版本枚举白名单**，尾部**已含 `0.3.0-rc.2`**（`0.4` 不枚举），这是有意留白而非疏漏。
 
 #### 接管行为与验证
 
@@ -677,7 +677,7 @@ Peak hours are 01:00–04:00 and 06:00–10:00 UTC Monday–Friday (excluding Ch
 
 This package's tool face is six tools registered through the single-argument `register(tool)`, with no `when` and no `AgentToolRegistry`, so the 0.2.3-alpha.3 registration-surface change (`register(tool)` + `include(registry)`) does not affect it — the 0.3 line needs no gating fix here.
 
-The cost, stated plainly: the **client half** (settings card, engine panel) is untested on 0.3, so `dshReleases` marks `0.3.0-alpha.1` / `0.3.0-rc.1` as `experimental`; the five `@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` peers remain an **enumerated per-version whitelist** whose tail **already includes `0.3.0-rc.1`** (`0.4` is not enumerated) by design.
+The cost, stated plainly: the **client half** (settings card, engine panel) is untested on 0.3, so `dshReleases` marks `0.3.0-alpha.1` / `0.3.0-rc.1` / `0.3.0-rc.2` as `experimental`; the five `@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` peers remain an **enumerated per-version whitelist** whose tail **already includes `0.3.0-rc.2`** (`0.4` is not enumerated) by design.
 
 ```sh
 # npm (recommended, 0.10.15+ — unified unscoped name)

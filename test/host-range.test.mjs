@@ -68,19 +68,21 @@ test("真实语义：rc.1 拒；0.1.0-rc.2 / 0.2.x / 0.3.x 放行；0.4 全拒",
   assert.equal(admits(r, "0.2.2-rc.5"), true);
   assert.equal(admits(r, "0.3.0-alpha.1"), true);
   assert.equal(admits(r, "0.3.0-rc.1"), true);
+  assert.equal(admits(r, "0.3.0-rc.2"), true);
   assert.equal(admits(r, "0.3.0"), true);
   assert.equal(admits(r, "0.4.0-alpha.1"), false);
   assert.equal(admits(r, "0.4.0"), false);
 });
 
-test("dshReleases 显式登记 0.3 的两条（experimental）", () => {
+test("dshReleases 显式登记 0.3 的三条（experimental）", () => {
   const rel = pkg.dsh.compatibility.dshReleases;
   assert.equal(rel["0.3.0-alpha.1"], "experimental");
   assert.equal(rel["0.3.0-rc.1"], "experimental");
+  assert.equal(rel["0.3.0-rc.2"], "experimental");
   assert.equal(rel["0.2.2-rc.5"], "compatible");
 });
 
-test("枚举式 peer 已补 0.3.0-rc.1、未越到 0.4（见 CHANGELOG）", () => {
+test("枚举式 peer 已补 0.3.0-rc.2、未越到 0.4（见 CHANGELOG）", () => {
   const peers = pkg.peerDependencies;
   for (const name of [
     "@deepseek-ai/dsh-client-ui-commands",
@@ -92,6 +94,7 @@ test("枚举式 peer 已补 0.3.0-rc.1、未越到 0.4（见 CHANGELOG）", () =
     assert.ok(typeof peers[name] === "string", `缺少 peer: ${name}`);
     assert.ok(peers[name].includes("0.2.2-rc.5"), `${name} 丢了 0.2.2-rc.5`);
     assert.ok(peers[name].includes("0.3.0-rc.1"), `${name} 未枚举 0.3.0-rc.1`);
+    assert.ok(peers[name].includes("0.3.0-rc.2"), `${name} 未枚举 0.3.0-rc.2`);
     assert.ok(!peers[name].includes("0.4.0"), `${name} 不应枚举 0.4（未验证）`);
   }
 });

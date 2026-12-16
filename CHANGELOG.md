@@ -1,3 +1,7 @@
+## 0.41.82 (2026-12-16)
+
+- 宿主 0.3.0-rc.2：5 条 host peer 枚举尾部补 `0.3.0-rc.2`（dsh-client-ui-commands / -plugin-manager / -renderer、dsh-settings、dsh-tools）；`dsh.compatibility.dshReleases` 同步登记 `0.3.0-rc.2: experimental`；host-range 测试追加 rc.2 三条断言。
+
 ## 0.41.81 (2026-12-14)
 
 - A 切片：BDD 镜像 `bdd/util/time.feature` 对应 `src/util/time.ts`；本版无额外内容提交。
