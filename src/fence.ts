@@ -51,16 +51,6 @@ export function isLoopbackRequest(request) {
 }
 
 /**
- * 五态解析：开关只决定「是否额外加回环」，不决定「是否有闸」。
- * admission === "none" 时无论开关如何都是 "loopback"——宁可反代不可用，不可裸奔。
- */
-export function fenceMode(admission: HostAdmission, restrictLoopback: boolean): FenceMode {
-  if (admission === "authorize") return restrictLoopback ? "authorize+loopback" : "authorize";
-  if (admission === "rejection") return restrictLoopback ? "rejection+loopback" : "rejection";
-  return "loopback";
-}
-
-/**
  * 读一个服务，**不依赖 inject 声明**（0.19.1 修）。
  *
  * 0.19.0 用 `ctx.get("connection")` 取连接服务，但 `get` 走的是 Proxy 的
