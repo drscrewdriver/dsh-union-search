@@ -1,3 +1,7 @@
+## 0.41.83-rc.0 (2026-12-18)
+
+- 修复台阶 1/3：宿主准入能力探测改在注入 `webServer`/`settings` 的子上下文执行（父上下文只注入 `web`，探测此前必然落空）——对应 `dc15c62`。
+
 ## 0.41.82 (2026-12-16)
 
 - 宿主 0.3.0-rc.2：5 条 host peer 枚举尾部补 `0.3.0-rc.2`（dsh-client-ui-commands / -plugin-manager / -renderer、dsh-settings、dsh-tools）；`dsh.compatibility.dshReleases` 同步登记 `0.3.0-rc.2: experimental`；host-range 测试追加 rc.2 三条断言。
