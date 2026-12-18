@@ -2253,6 +2253,16 @@ function apply(ctx, config) {
       };
       const gate = createBridgeGate({
         admission: hostAdmission,
+        resolveAdmission: () => {
+          if (hostAdmission === "none") {
+            try {
+              hostAdmission = probeHostAdmission(sctx);
+            } catch {
+              // 保持 none；createBridgeGate 会 fail closed 到宿拒绝器或回环。
+            }
+          }
+          return hostAdmission;
+        },
         // 热生效：每请求读一次开关，不重注册路由（task_7）。
         restrictLoopback: () => current().bridgeRestrictLoopback === true,
         isLoopback: isLoopbackRequest,

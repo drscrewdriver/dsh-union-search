@@ -24,7 +24,7 @@ export type FenceMode =
 /** 探测用的合成请求路径（只为构造合法 WebAuthRequest，不真的发请求）。 */
 const PROBE_PATH = "/api/dsh-union-search-settings/describe";
 
-/** 一次 apply 只探一次：宿主能力在进程生命周期内不变，按请求重复探测会反复跑鉴权链。 */
+/** 只缓存确认存在的宿主能力。none 也可能是启动过早或探测上下文错误，不能永久判死刑。 */
 const admissionCache = new WeakMap<object, HostAdmission>();
 
 /** 字面回环判定（0.17.0 逐字搬移，行为不变）：地址 + Host + Sec-Fetch-Site + Origin。 */
@@ -111,7 +111,7 @@ function detectHostAdmission(ctx): HostAdmission {
   return "none";
 }
 
-/** 能力探测（带进程内缓存），返回本宿主走哪一代准入。 */
+/** 能力探测：缓存正向结果；none 留待后续重探，兼容鉴权监听器晚到。 */
 export function probeHostAdmission(ctx): HostAdmission {
   const key = ctx !== null && typeof ctx === "object" ? ctx : null;
   if (key !== null) {
@@ -119,7 +119,9 @@ export function probeHostAdmission(ctx): HostAdmission {
     if (hit !== undefined) return hit;
   }
   const verdict = detectHostAdmission(ctx);
-  if (key !== null) admissionCache.set(key, verdict);
+  // 无监听器时的 undefined bail 不涉及重复鉴权。正向结果一旦确认则不再
+  // 按请求跑合成鉴权；已认证的 peer 由路由包装器直接作为宿主准入凭据。
+  if (key !== null && verdict !== "none") admissionCache.set(key, verdict);
   return verdict;
 }
 
@@ -138,6 +140,8 @@ export function getRequestRejection(ctx) {
 export interface BridgeGateOptions {
   /** 宿主准入代次（apply 期探测一次的结果）。 */
   admission: HostAdmission;
+  /** 每请求读取最新结果；仅未确认能力时才需要重新探测。 */
+  resolveAdmission?: () => HostAdmission;
   /** 每请求读一次设置（热生效，不重注册路由）。 */
   restrictLoopback: () => boolean;
   isLoopback: (request) => boolean;
@@ -157,14 +161,18 @@ export interface BridgeGateOptions {
  * fail closed：宿主拒绝器抛错按 403 处理，绝不因为异常放行。
  */
 export function createBridgeGate(options: BridgeGateOptions) {
-  const { admission, restrictLoopback, isLoopback, resolveRejection, writeJson } = options;
+  const { restrictLoopback, isLoopback, resolveRejection, writeJson } = options;
   let warnedFallback = false;
   return (req, res) => {
-    let hostGated = false;
-    if (admission === "authorize") {
-      // 宿主在路由层按 auth:'required' 判（0.2.3+ 无钩子时默认 503，fail closed）。
-      hostGated = true;
-    } else {
+    let admission = options.admission;
+    try {
+      admission = options.resolveAdmission?.() ?? admission;
+    } catch {
+      // 未知能力只能进入 rejection / 回环兜底，不能因探测异常放行。
+    }
+    // authorize 代次在路由层按 auth:'required' 鉴权（无钩子时 503，fail closed）。
+    let hostGated = admission === "authorize";
+    if (!hostGated) {
       // rejection 代次：每请求解析一次拒绝器。
       // 同时承担「探测时为 none、connection 后挂载」的自愈：apply 期 connection 常常
       // 还没 provide（本插件 apply 早于它），一次探测就永久判 none 会把可用宿主降级成

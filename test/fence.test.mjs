@@ -243,3 +243,17 @@ test("宿主能力探测走注入上下文：父上下文读不到 webServer 时
   assert.equal(h.route.auth, "required", "authorize generation routes must declare auth:'required'");
   assert.equal(h.warns.filter((message) => message.includes("no request admission")).length, 0);
 });
+
+test("首次探测为 none 后可发现晚到的鉴权能力，随后恢复正缓存", async () => {
+  let verdict;
+  const h = harness({
+    strictWebServerInjection: true,
+    get authorize() { return verdict; },
+  });
+  assert.equal((await call(h.route, false)).statusCode, 403, "fail closed while the host has no admission");
+  verdict = { kind: "deny", status: 401 };
+  assert.equal((await call(h.route, false)).statusCode, 200, "late host admission must replace the initial unknown result");
+  const probesAfterRecovery = h.bailCalls.length;
+  assert.equal((await call(h.route, false)).statusCode, 200);
+  assert.equal(h.bailCalls.length, probesAfterRecovery, "a positive result must remain cached");
+});
