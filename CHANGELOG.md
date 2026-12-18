@@ -1,3 +1,7 @@
+## 0.41.83 (2026-12-18)
+
+- 设置桥准入：能力探测改在注入 `webServer`/`settings` 的子上下文执行（父上下文只注入 `web`，此前探测必然落空并被缓存成 `none`）；`none` 不再永久缓存，未确认时按请求重探；19 条设置桥路由统一声明 `auth: 'required'`，并消费宿主传入的已认证 `peer` 作为权威准入凭据，修复反代 / 私有 SD-WAN（如 easytier）下已登录用户仍被回环兜底 403 `loopback requests only` 的问题。旧宿主（≤0.2.2）忽略该字段，继续走 `requestRejection` / 回环兜底；显式开关 `bridgeRestrictLoopback` 开启时仍叠加回环限制。
+
 ## 0.41.82 (2026-12-16)
 
 - 宿主 0.3.0-rc.2：5 条 host peer 枚举尾部补 `0.3.0-rc.2`（dsh-client-ui-commands / -plugin-manager / -renderer、dsh-settings、dsh-tools）；`dsh.compatibility.dshReleases` 同步登记 `0.3.0-rc.2: experimental`；host-range 测试追加 rc.2 三条断言。
