@@ -10,7 +10,7 @@ import http from "node:http";
 import zlib from "node:zlib";
 import { exec } from "node:child_process";
 import { mcpCall, mcpContentText } from "./mcp_adapter.js";
-import { createBridgeGate, fenceMode, getRequestRejection, isLoopbackRequest, probeHostAdmission, readService, type HostAdmission } from "./fence";
+import { createBridgeGate, getRequestRejection, isLoopbackRequest, probeHostAdmission, readService, type HostAdmission } from "./fence";
 import TurndownService from "turndown";
 import { gfm } from "@joplin/turndown-plugin-gfm";
 import * as cheerio from "cheerio";
@@ -710,8 +710,8 @@ function makeBridgeRoutes(settings, search, testEngine, runEngineTests, getCrede
     },
   };
 
-  // 0.18.0：13 条路由的准入统一由 createBridgeGate 产出（宿主鉴权优先、回环可选加固），
-  // 由注册点按宿主代次注入，路由本身保持裸 route（不带 auth 字段）。
+  // 路由的准入统一由 createBridgeGate 产出（宿主鉴权优先、回环可选加固）。
+  // 注册点再适配 auth:'required' 与已认证 peer，不在每个业务 handler 重复实现。
   return [
     {
       kind: "exact",
@@ -2201,7 +2201,7 @@ function apply(ctx, config) {
   });
 
   // ── 设置桥准入（0.18.0）─────────────────────────────────────────────────
-  // 宿主代次在 apply 期探测一次并缓存（探测会真实跑一遍 authorize 瀑布）。
+  // 探测结果仅作初始能力线索；auth:'required' 和宿主传入的 peer 最终掌控准入。
   let hostAdmission: HostAdmission = "none";
   let admissionProbed = false;
   let warnedLoopbackFallback = false;
@@ -2238,8 +2238,6 @@ function apply(ctx, config) {
         }
         sctx.logger.debug("union-search: initial host admission probe result: " + hostAdmission);
       }
-      // 结构模式（不含开关态）：决定路由是否声明 auth:'required'。
-      const structuralMode = fenceMode(hostAdmission, false);
       // 无宿主鉴权能力 → 强制回环，与 bridgeRestrictLoopback 取值无关（安全底线）。
       // 判词推迟到首个「无宿主闸」的请求（见 createBridgeGate.onLoopbackFallback）：
       // apply 期 connection 往往还没 provide，在那里 warn 会误报。
@@ -2248,7 +2246,7 @@ function apply(ctx, config) {
         warnedLoopbackFallback = true;
         sctx.logger.warn(
           "union-search: host exposes no request admission (no webserver/authorize hook, no connection.requestRejection); " +
-          "settings bridge stays loopback-only and reverse-proxy deployments will get 403"
+          "settings bridge is using the loopback fallback; reverse-proxy deployments will get 403 until host admission becomes available"
         );
       };
       const gate = createBridgeGate({
@@ -2304,10 +2302,22 @@ function apply(ctx, config) {
           },
         })
       ).map((route) =>
-        // 0.2.3+ 的 auth 由宿主执行；0.2.2 及更早不认该字段（静默忽略），闸门在 gate 里。
-        structuralMode === "authorize"
-          ? sctx.webServer.register({ ...route, auth: "required" })
-          : sctx.webServer.register(route)
+        sctx.webServer.register({
+          ...route,
+          // 新版默认就是 required，且在鉴权监听器未注册时 fail closed（503）。
+          // 0.2.2 及更早静默忽略这个字段，其 requestRejection / 回环闸门不变。
+          auth: "required",
+          handler: (req, res, peer) => {
+            // 宿主已完成 required 鉴权，才会把有效 Peer 作为第三个参数传入。
+            // 它是权威的准入证据，不能再被一次过期的 none 探测降级成回环。
+            if (peer !== undefined && hostAdmission !== "authorize") {
+              hostAdmission = "authorize";
+              sctx.logger.info("union-search: received an authenticated peer; host admission enabled for the settings bridge");
+            }
+            // 适配器消费 peer，内部业务 handler 继续保持现有的两参数签名。
+            return route.handler(req, res);
+          },
+        })
       );
       return () => {
         for (const dispose of disposers) dispose();
