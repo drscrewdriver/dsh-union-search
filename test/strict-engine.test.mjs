@@ -2,7 +2,10 @@
 // 覆盖：点名引擎失败不静默换引擎 / allowFallback:true 才换 / auto 不受影响
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { routeEngines, EXPLICIT_ONLY_ENGINES } from '../lib/index.js'
+import https from 'node:https'
+import { EventEmitter } from 'node:events'
+import { Readable } from 'node:stream'
+import { apply, clearCooldown, routeEngines, EXPLICIT_ONLY_ENGINES } from '../lib/index.js'
 
 // 直接测路由层：显式引擎在 chain 里是否独占
 test('路由层：显式引擎不带 fallback 时链里只有它自己（strict 语义的地基）', () => {
@@ -162,4 +165,63 @@ test('TIME_ENGINES 不含任何 browser 系引擎（这就是漏的成因，防�
   for (const id of ['baidu_browser', 'so360_browser', 'sogou_browser']) {
     assert.ok(!TIME_ENGINES.includes(id), `${id} 不该进 TIME_ENGINES（browser SERP 不支持时间过滤）`)
   }
+})
+
+test('Auto prefers keyless Parallel only for English developer lookups and falls back to Bing', async t => {
+  const calls = []
+  const config = { provider: 'auto', cache: false, cacheTtl: 5 }
+  const saved = process.env.PARALLEL_API_KEY
+  delete process.env.PARALLEL_API_KEY
+  t.after(() => {
+    if (saved !== undefined) process.env.PARALLEL_API_KEY = saved
+    clearCooldown('parallel')
+  })
+  let limited = false
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(new URL(url).hostname)
+    const text = JSON.stringify({ results: [{ url: 'https://example.org/doc' }] })
+    return limited ? new Response('', { status: 429 }) : Response.json({ result: { content: [{ type: 'text', text }] } })
+  })
+  t.mock.method(https, 'request', (url, opts, cb) => {
+    calls.push(url.hostname)
+    const query = url.searchParams.get('q')
+    const html = '<li class="b_algo"><h2><a href="https://example.org/">' + query + '</a></h2></li>' + ' '.repeat(600)
+    return Object.assign(new EventEmitter(), { setTimeout() {}, end() {
+      cb(Object.assign(Readable.from([Buffer.from(html)]), { statusCode: 200, headers: {} }))
+    } })
+  })
+  let provider
+  const web = { registerSearchProvider(p) { provider = p }, registerFetchProvider() {}, searchProviderId: 'ddg', fetchProviderId: 'existing' }
+  apply({ web, get() {}, inject() {}, effect() {}, logger: { info() {}, warn() {}, debug() {}, error() {} } }, config)
+  const query = 'Python asyncio TaskGroup documentation'
+  const check = async (args, ...hosts) => {
+    calls.length = 0
+    await provider.search({ query, maxResults: 5, ...args })
+    assert.deepEqual(calls, hosts)
+  }
+  const bing = 'www.bing.com', parallel = 'search.parallel.ai'
+  await check({}, parallel)
+  await check({ query: 'Python API 文档' }, bing)
+  await check({ query: 'Rust removal from a bicycle' }, bing)
+  await check({ engine: 'bing' }, bing)
+  config.provider = 'bing'
+  await check({}, bing)
+  config.provider = 'auto'
+  config.disabledEngines = ['parallel']
+  await check({}, bing)
+  config.disabledEngines = []
+  config.fallbackOrder = ['bing', 'exa']
+  await check({}, bing)
+  config.fallbackOrder = []
+  config.cache = true
+  await check({}, parallel)
+  await check({})
+  await check({ engine: 'bing' }, bing)
+  config.parallelApiKey = 'fixture'
+  await check({}, bing)
+  config.cache = false
+  delete config.parallelApiKey
+  limited = true
+  await check({}, parallel, bing)
+  await check({}, bing)
 })
