@@ -54,9 +54,21 @@ function harness(options = {}) {
     // 只放行 webServer 注入；commands/tools/systemPrompt/settings 面与准入无关，跳过。
     inject(deps, callback) {
       if (!Array.isArray(deps) || !deps.includes("webServer")) return undefined;
-      return callback(Object.assign({}, ctx, { settings, webServer }));
+      const scoped = Object.create(ctx);
+      Object.defineProperties(scoped, {
+        settings: { value: settings },
+        webServer: { value: webServer },
+      });
+      return callback(scoped);
     },
   };
+  if (options.strictWebServerInjection) {
+    // Cordis 对未注入服务的属性访问会抛 without inject。webServer 只应在
+    // inject 回调的子上下文可读，不能用父上下文的一次失败探测替代它。
+    Object.defineProperty(ctx, "webServer", {
+      get() { throw new Error("without inject: webServer"); },
+    });
+  }
   // 直接传同一个配置对象：apply 的 current() 每次重新读它，热生效测试才能改值。
   apply(ctx, options.config ?? {});
   const route = routes.find((entry) => entry.path === ROUTE);
@@ -97,9 +109,9 @@ function response() {
   };
 }
 
-async function call(route, loopback, method) {
+async function call(route, loopback, method, peer) {
   const res = response();
-  await route.handler(request(loopback, method), res);
+  await route.handler(request(loopback, method), res, peer);
   return res;
 }
 
@@ -219,4 +231,15 @@ test("探测只在 apply 期执行一次，不随请求重复", async () => {
   assert.ok(probesAfterApply <= 1, "apply must probe at most once, got " + probesAfterApply);
   for (let i = 0; i < 5; i++) await call(h.route, true);
   assert.equal(h.bailCalls.length, probesAfterApply, "requests must not re-probe");
+});
+
+test("宿主能力探测走注入上下文：父上下文读不到 webServer 时仍能识别 authorize 代次", async () => {
+  const h = harness({
+    strictWebServerInjection: true,
+    authorize: { kind: "deny", status: 401 },
+  });
+  const res = await call(h.route, false);
+  assert.equal(res.statusCode, 200, "a host with webserver/authorize must admit non-loopback requests");
+  assert.equal(h.route.auth, "required", "authorize generation routes must declare auth:'required'");
+  assert.equal(h.warns.filter((message) => message.includes("no request admission")).length, 0);
 });

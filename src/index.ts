@@ -2230,11 +2230,13 @@ function apply(ctx, config) {
         // 安全底线不变），绝不能因探测抛错而让整段 effect 在注册路由前中断（否则桥静默不挂载
         // → 全路由 404，且随启动时序非确定性地复现）。
         try {
-          hostAdmission = probeHostAdmission(ctx);
+          // 父上下文只注入 web，webServer 属于这里的子上下文。
+          hostAdmission = probeHostAdmission(sctx);
         } catch (e) {
           hostAdmission = "none";
-          sctx.logger.warn("union-search: host admission probe failed, defaulting to loopback-only: " + (e && e.message || e));
+          sctx.logger.warn("union-search: initial host admission probe failed, keeping the loopback fallback: " + (e && e.message || e));
         }
+        sctx.logger.debug("union-search: initial host admission probe result: " + hostAdmission);
       }
       // 结构模式（不含开关态）：决定路由是否声明 auth:'required'。
       const structuralMode = fenceMode(hostAdmission, false);
@@ -2254,7 +2256,7 @@ function apply(ctx, config) {
         // 热生效：每请求读一次开关，不重注册路由（task_7）。
         restrictLoopback: () => current().bridgeRestrictLoopback === true,
         isLoopback: isLoopbackRequest,
-        resolveRejection: () => getRequestRejection(ctx),
+        resolveRejection: () => getRequestRejection(sctx),
         writeJson,
         onLoopbackFallback: warnLoopbackFallback,
       });
