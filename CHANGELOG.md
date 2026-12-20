@@ -1,3 +1,7 @@
+## 0.41.84 (2026-12-20)
+
+- 文档（README 中英双语）：新增「Parallel 引擎性质」简短说明（两条接入路径、质量取向、大陆出口局限、当前回退链定位），并在「为什么免费引擎不需要 key？」补上 Parallel 一条。不改动路由逻辑，不提升 Parallel 在 Auto 中的默认优先级。
+
 ## 0.41.83 (2026-12-18)
 
 - 设置桥准入：能力探测改在注入 `webServer`/`settings` 的子上下文执行（父上下文只注入 `web`，此前探测必然落空并被缓存成 `none`）；`none` 不再永久缓存，未确认时按请求重探；19 条设置桥路由统一声明 `auth: 'required'`，并消费宿主传入的已认证 `peer` 作为权威准入凭据，修复反代 / 私有 SD-WAN（如 easytier）下已登录用户仍被回环兜底 403 `loopback requests only` 的问题。旧宿主（≤0.2.2）忽略该字段，继续走 `requestRejection` / 回环兜底；显式开关 `bridgeRestrictLoopback` 开启时仍叠加回环限制。
