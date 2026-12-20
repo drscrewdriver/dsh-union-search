@@ -196,6 +196,14 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 - **Tavily**：通过 `x-tavily-access-mode: keyless` 头走 keyless 匿名额度，不配 key 即可用；配置 `TAVILY_API_KEY` 后走账号档，额度更高、结果质量更稳定。
 - **Keenable**：无 key 时走其公开 MCP 端点（`api.keenable.ai/mcp`）匿名调用；配置 `KEENABLE_API_KEY` 后走 REST API（`api.keenable.ai/v1/search`），额度更高、按组织限流。
 - **Firecrawl**：其 `/v2/search` 端点**无需 key** 即可使用（官方文档明确说明，有匿名限流）；配置 `FIRECRAWL_API_KEY` 后可提高限额。支持 `tbs` 时间过滤（`qdr:h/d/w/m/y` 与自定义日期区间）。
+- **Parallel**：无 key 时走官方 MCP 匿名额度，不配 key 即可用；配置 `PARALLEL_API_KEY` 后走官方 Search API，额度更高、支持精确时间过滤。
+
+#### 关于 Parallel 引擎的性质
+
+- **两条接入路径**：免 key → 官方 MCP 匿名额度（无日期参数，时间窗写进查询目标作软过滤）；配 `PARALLEL_API_KEY` → 官方 Search API（`source_policy.after_date` 精确过滤、额度更高）。
+- **质量取向**：面向 AI/开发者的搜索 API，英文技术/开发者查询（API 文档、技术资料）召回质量较好；上游 dsh-free-search 维护者曾独立复现确认，可作为参考。
+- **局限**：端点对网络出口敏感，中国大陆直连容易超时，通常需可用代理。
+- **当前定位**：Auto 默认路由英文仍以 Bing/Exa/Tavily 为先，Parallel 作为回退链成员参与（免 key 也会被尝试），不默认前置；想固定使用可显式选 `parallel` 或 `/union-search-engine parallel`。
 
 #### DeepSeek 官方定价（2026-10，以官方定价页为准）
 
@@ -648,6 +656,14 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 - **Tavily**: offers keyless anonymous quota via the `x-tavily-access-mode: keyless` header — it works without a key; configuring `TAVILY_API_KEY` switches to the account tier for higher quota and more stable results.
 - **Keenable**: without a key it is called via its public MCP endpoint (`api.keenable.ai/mcp`); configuring `KEENABLE_API_KEY` switches to the REST API (`api.keenable.ai/v1/search`) for higher quota and organization-scoped rate limits.
 - **Firecrawl**: its `/v2/search` endpoint works **without a key** out of the box (the official docs state "No API key needed to get started", with anonymous rate limits); configuring `FIRECRAWL_API_KEY` raises the limits. Supports `tbs` time filtering (`qdr:h/d/w/m/y` and custom date ranges).
+- **Parallel**: works without a key via its official MCP anonymous quota; configuring `PARALLEL_API_KEY` switches to the official Search API for higher quota and precise time filtering.
+
+#### About the Parallel engine
+
+- **Two access paths**: keyless → official MCP anonymous quota (no date parameter; the time window is written into the objective as a soft freshness hint); with `PARALLEL_API_KEY` → official Search API (`source_policy.after_date` precise filtering, higher quota).
+- **Quality profile**: a search API aimed at AI/developer use, with good recall on English technical/developer queries (API docs, technical references) — the maintainer of upstream dsh-free-search independently reproduced and confirmed this; treat it as a reference point.
+- **Limitation**: its endpoint is sensitive to network egress — direct connections from mainland China tend to time out, so a working proxy is usually required.
+- **Current positioning**: Auto's default English route still prefers Bing/Exa/Tavily; Parallel participates as a fallback-chain member (tried even without a key) and is not moved to the front by default. To pin it, select `parallel` explicitly or use `/union-search-engine parallel`.
 
 #### DeepSeek official pricing (2026-10, per the official pricing page)
 
