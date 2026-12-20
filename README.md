@@ -65,7 +65,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 
 | id | 引擎 | 费用 | 说明 |
 |---|---|---|---|
-| `auto` | Auto 智能路由 | 动态 | **非真实引擎**：按查询语言/时间条件自动选路（中文优先 Bing/Baidu/Aliyun/AnySearch，英文优先 Bing/Exa/Tavily；时间过滤优先支持引擎），末尾全量回退 |
+| `auto` | Auto 智能路由 | 动态 | **非真实引擎**：按查询语言/时间条件自动选路（中文优先 Bing/Baidu/Aliyun/AnySearch；部分英文开发查询在无时间过滤、无自定义回退顺序且未配置 Parallel Key 时优先试用免 Key 的 Parallel，失败后仍按原顺序回退；其他英文查询优先 Bing/Exa/Tavily；时间过滤优先支持引擎），末尾全量回退 |
 
 **免费开箱即用 · 网页档（免 key）**
 
