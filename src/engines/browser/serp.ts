@@ -23,7 +23,7 @@ import {
   type RowSpec,
 } from "./row-extract";
 import { extractBaiduImageRows } from "./vertical-extract";
-import { extractGoogleVideoRows, extractGoogleShortsRows, extractGoogleImageRows } from "./vertical-extract";
+import { extractGoogleVideoRows, extractGoogleShortsRows, extractGoogleImageRows, extractGoogleNewsRows } from "./vertical-extract";
 
 /**
  * 浏览器实例的窗口形态（dsh-browser-cdp ≥1.22.0 的可选三态）。
@@ -1033,7 +1033,9 @@ async function resolveTrackingRows(
     const final = String(res.url ?? "").trim();
     const host = hostOfUrl(final);
     // 校验落地地址：必须是可用的外部结果（不能再是壳、不能是 brave 自己的域名）。
-    if (!isUsableResultUrl(final) || host === "search.brave.com" || host.endsWith(".brave.com")) {
+    // 谷歌资讯的 /goto 壳若没跳到发布方而是落回谷歌搜索页，也不算真链。
+    const googleSearchHost = host === "www.google.com" || /^www\.google\.[a-z.]+$/.test(host);
+    if (!isUsableResultUrl(final) || host === "search.brave.com" || host.endsWith(".brave.com") || googleSearchHost) {
       failures.push(`unusable: ${final || "(empty)"}`);
       continue;
     }
@@ -1113,7 +1115,8 @@ export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_
   // 且需要 external/proxy 出口（network=global）；不进普通 web 自动回退链。
   "google_video_browser", "google_shorts_browser",
   // 0.41.89（2026-12-21 真机落盘 udm=2）：谷歌图片垂直浏览器档——同上，显式专用 + 需外部出口。
-  "google_image_browser"];
+  // 0.41.90（2026-12-21 真机落盘 tbm=nws）：谷歌资讯垂直浏览器档——同上，显式专用 + 需外部出口；真链靠 resolveLinks 逐条跟随 /goto 壳。
+  "google_image_browser", "google_news_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];
@@ -1339,7 +1342,25 @@ export const SLOT_SERP: Record<string, Partial<Record<SerpSlot, SlotSerpSpec>>> 
     },
   },
   google: {
-    // news 已由 googlenews(RSS) HTTP 覆盖；wiki 由 wikipedia HTTP 覆盖。
+    // news 2026-12-21 真机落盘 tbm=nws（headless Edge 经代理 30987，424,156 字节）：10 张 div[data-news-cluster-id][data-news-doc-id] 卡，
+    //   每卡一个 a.aJWbwf，href = /goto?url=<密文>&gsessionid=… 壳（同页 About 锚 a.Fx4vi 不是结果）→ 抽取器交绝对壳地址，
+    //   resolveLinks 逐条跟随（同一出口 curl 该地址实测 302 → finance.biggo.com/news/<uuid> 真发布方 URL）→ E1。
+    // wiki 由 wikipedia HTTP 覆盖。
+    news: {
+      provider: "google", slot: "news", engineId: "google_news_browser", label: "谷歌资讯（浏览器）",
+      status: "ready", evidence: "E1", minRows: 5,
+      buildUrl: (q, page) => g(q, "tbm=nws&hl=en", page),
+      rowSel: "div[data-news-cluster-id][data-news-doc-id] a.aJWbwf", titleSel: "div.n0jPhd", linkSel: "a.aJWbwf",
+      rowSpec: {
+        row: "div[data-news-cluster-id][data-news-doc-id]",
+        url: { from: "child", sel: "a.aJWbwf", attr: "href" },
+        title: "div.n0jPhd",
+        baseUrl: "https://www.google.com/",
+      },
+      extract: extractGoogleNewsRows,
+      resolveLinks: true, resolveLinksDefault: 5,
+      note: "2026-12-21 真机落盘 tbm=nws（headless Edge 经本地 HTTP 代理 30987；424,156 字节）：10 张结果卡 div[data-news-cluster-id][data-news-doc-id]，卡内 a.aJWbwf href 为 /goto?url=<密文>&gsessionid=…（不透明壳）；来源 div.MgUUmf、标题 div.n0jPhd、摘要 div.UqSP2b、时间 div.OSrXXb；真链由 resolveLinks 逐条跟随（302 到发布方；解不出的行丢弃、不交壳），默认展开 5 条",
+    },
     // 2026-12-21 二轮：ego 浏览器切到外部代理出口后，image/video/shorts 三档全部正常加载、无 /sorry、DOM 可读（G8 解除）。
     // video / shorts 的真链直接写在卡片属性里（data-curl/data-surl/data-vid）→ E1，已接线为 live 引擎（task_4.11）。
     // image 2026-12-21 真机落盘（udm=2）：100 张 div.vEWxFf 的 data-lpage 直接是源页地址、alt 是标题 → E1，走 extractGoogleImageRows（不点预览）。

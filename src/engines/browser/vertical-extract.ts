@@ -178,3 +178,53 @@ export function extractGoogleShortsRows(html: string): RowResult[] {
   return out;
 }
 
+
+// ───────────────────── 谷歌资讯（0.41.90 开发线 · task_4.11 · 2026-12-21 八十一轮真机落盘 tbm=nws） ─────────────────────
+// 真机证据：headless Edge 经本地 HTTP 代理 30987 抓 google.com/search?q=DeepSeek+Harness&tbm=nws&hl=en，424,156 字节：
+//   · 10 张结果卡 = div[data-news-cluster-id][data-news-doc-id]，每张卡内恰好一个 a.aJWbwf（同页另有 1 个「About」锚 a.Fx4vi，不是结果，排除）；
+//   · 卡内字段：来源 div.MgUUmf、标题 div.n0jPhd、摘要 div.UqSP2b（以「<标题> ... 」开头，这里剥掉重复标题只留摘录）、时间 div.OSrXXb；
+//   · href = /goto?url=<不透明密文>&gsessionid=<会话>（HTML 里是 &amp;）。真链无法从 DOM 直接读出：同一代理出口 curl 该地址得
+//     302 Location: https://finance.biggo.com/news/<uuid>（真发布方 URL）。所以抽取器只交出「绝对化的壳地址」，由引擎的
+//     resolveLinks 让浏览器逐条跟随换成真链；解析不出来的行由 resolveTrackingRows 丢弃，壳永远不进入结果。
+export function extractGoogleNewsRows(html: string): RowResult[] {
+  if (!html) return [];
+  const $ = cheerio.load(html);
+  $("script, style, noscript, template").remove();
+  const out: RowResult[] = [];
+  const seen = new Set<string>();
+  $("div[data-news-cluster-id][data-news-doc-id]").each((_, el) => {
+    const $card = $(el);
+    const $a = $card.find("a.aJWbwf").first();
+    if ($a.length === 0) return;
+    const rawHref = String($a.attr("href") ?? "").trim();
+    let shell = "";
+    try {
+      const abs = new URL(rawHref, "https://www.google.com/");
+      const host = abs.hostname.toLowerCase();
+      // 只认谷歌自己的 /goto?url=… 壳；其它形态（直链、别家域名、无 url 参数）不是本抽取器的数据形态。
+      if (host !== "www.google.com" || abs.pathname !== "/goto" || !abs.searchParams.get("url")) return;
+      shell = abs.toString();
+    } catch {
+      return;
+    }
+    if (seen.has(shell)) return;
+    const title = String($card.find("div.n0jPhd").first().text() ?? "").replace(/\s+/g, " ").trim();
+    if (!title) return;
+    const source = String($card.find("div.MgUUmf").first().text() ?? "").replace(/\s+/g, " ").trim();
+    const time = String($card.find("div.OSrXXb").first().text() ?? "").replace(/\s+/g, " ").trim();
+    const rawSnippet = String($card.find("div.UqSP2b").first().text() ?? "").replace(/\s+/g, " ").trim();
+    const excerpt = rawSnippet.startsWith(title)
+      ? rawSnippet.slice(title.length).replace(/^[\s.·…]+/, "").trim()
+      : rawSnippet;
+    const meta = [source, time].filter(Boolean).join(" · ");
+    const snippet = [meta, excerpt].filter(Boolean).join(" — ");
+    seen.add(shell);
+    out.push({
+      url: shell,
+      kind: "web",
+      title: title.slice(0, 200),
+      ...(snippet ? { snippet: snippet.slice(0, 300) } : {}),
+    });
+  });
+  return out;
+}

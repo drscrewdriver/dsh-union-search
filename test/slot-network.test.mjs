@@ -117,7 +117,7 @@ test('PREFERRED_SOURCES：每个条目都带依据/命中率/验证码风险/时
       }
     }
   }
-  // 0.41.88（task_4.11）：+video·global（google_video_browser）与 shorts·global（google_shorts_browser）→ 10 格；0.41.89：+image·global（google_image_browser）→ 11 格
+  // 0.41.88（task_4.11）：+video·global（google_video_browser）与 shorts·global（google_shorts_browser）→ 10 格；0.41.89：+image·global（google_image_browser）→ 11 格；0.41.90：news·global 格从 1 条增至 2 条（+google_news_browser，googlenews 仍第一）——格数仍 11，条目数 +1
   assert.equal(cells, 11, `filled cells: ${cells} (web cn+global, news cn+global, baike cn, wiki global, image cn+global, video cn+global, shorts global)`)
   assert.ok(entries >= 20, `only ${entries} entries filled`)
 })
@@ -127,7 +127,8 @@ test('PREFERRED_SOURCES：顺序取自 spec R8 初版（不是 ALL_ENGINES 的�
   assert.deepEqual(ids('web', 'cn').slice(0, 2), ['bing', 'baidu_browser'])
   assert.deepEqual(ids('web', 'global').slice(0, 4), ['exa', 'tavily', 'searxng', 'ddg'])
   assert.deepEqual(ids('news', 'cn'), ['so360-news', 'sogou_news_browser', 'baidu_news_browser'])
-  assert.deepEqual(ids('news', 'global'), ['googlenews'])
+  // 0.41.90：googlenews（RSS）仍第一，google_news_browser（浏览器档，/goto 壳 resolveLinks）第二顺位
+  assert.deepEqual(ids('news', 'global'), ['googlenews', 'google_news_browser'])
   assert.deepEqual(ids('baike', 'cn'), ['so360-baike', 'baidu_baike_browser'])
   assert.deepEqual(ids('wiki', 'global'), ['wikipedia'])
   assert.deepEqual(ids('image', 'cn'), ['so360-image', 'baidu_image_browser'])
@@ -184,7 +185,7 @@ test('resolveSelection：链序=首选表顺序在前、其后按 ALL_ENGINES �
   assert.ok(!cnWeb.includes('exa'), 'exa 是 global，不得混入 cn')
   // auto：cn 在前、global 在后
   const autoNews = resolveSelection({ slots: ['news'], network: 'auto' }).chain
-  assert.deepEqual(autoNews, ['so360-news', 'sogou_news_browser', 'baidu_news_browser', 'googlenews'])
+  assert.deepEqual(autoNews, ['so360-news', 'sogou_news_browser', 'baidu_news_browser', 'googlenews', 'google_news_browser'])
   // 多值 slot：槽的给定顺序就是优先顺序
   const multi = resolveSelection({ slots: ['baike', 'news'], network: 'cn' }).chain
   assert.deepEqual(multi, ['so360-baike', 'baidu_baike_browser', 'so360-news', 'sogou_news_browser', 'baidu_news_browser'])

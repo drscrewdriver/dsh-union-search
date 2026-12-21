@@ -59,7 +59,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 
 ### 引擎列表
 
-> **共 79 个引擎条目**（由 `ENGINE_TAGS` / `ALL_ENGINES` 同源计数；另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，虚拟路由模式 `auto` 不计入）。按计费标签：**免费 45 · 送额度 freemium 17 · 纯付费 paid 17**；按形态：**免浏览器 HTTP 档 60 个 · browser-free 浏览器档 19 个**（后者借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）；其中**显式声明垂直槽的 19 个**（news/baike/wiki/image/video/shorts/dev，其余缺省 web）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
+> **共 80 个引擎条目**（由 `ENGINE_TAGS` / `ALL_ENGINES` 同源计数；另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，虚拟路由模式 `auto` 不计入）。按计费标签：**免费 46 · 送额度 freemium 17 · 纯付费 paid 17**；按形态：**免浏览器 HTTP 档 60 个 · browser-free 浏览器档 20 个**（后者借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）；其中**显式声明垂直槽的 20 个**（news/baike/wiki/image/video/shorts/dev，其余缺省 web）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
 
 **虚拟模式**
 
@@ -133,6 +133,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 | `google_hk_browser` | Google HK（浏览器档） | 免费 | 显式落 HK 域，区别于被重定向 |
 | `google_video_browser` | Google 视频（浏览器档） | 免费 | `udm=vids`；2026-12-21 二轮 ego 代理出口实测 E1（h3 标题卡 `div.PmEWq.wHYlTd`，真链在 `data-curl`/`data-surl`，`/goto?url=…` 壳不外泄）；**需外部代理出口**；显式专用 `video` 槽 |
 | `google_image_browser` | Google 图片（浏览器档） | 免费 | `udm=2`；2026-12-21 真机落盘（headless Edge 经本地代理 30987）：100 张 `div.vEWxFf[data-lpage]`，`data-lpage` 100/100 为绝对源页 URL（0 google 域），标题 `img.HsbbGb[alt]` 100/100 非空，`a[href]` 是 `/goto` 壳不取；用户补代理后 ego 真机复验同页 100 卡 / 90 唯一源页；**需外部代理出口（network=global）**，频繁抓取会遇 `/sorry` |
+| `google_news_browser` | Google 资讯（浏览器档） | 免费 | `tbm=nws`；2026-12-21 真机落盘（headless Edge 经本地代理 30987，424,156 字节）：10 张 `div[data-news-cluster-id][data-news-doc-id]` 卡 + `a.aJWbwf`，来源 `div.MgUUmf` / 标题 `div.n0jPhd` / 摘要 `div.UqSP2b`；href 是 `/goto?url=…&gsessionid=…` 不透明壳 → `resolveLinks` 逐条跟随 302 到发布方真链（默认 5 条，解不出即丢）；需外部代理出口 |
 | `google_shorts_browser` | Google 短视频（浏览器档） | 免费 | `udm=39`；2026-12-21 二轮 ego 代理出口实测 E1（`div.WVV5ke[data-vid]` 无 h3，真链 `youtube.com/shorts/<vid>`）；**需外部代理出口**；显式专用 `shorts` 槽 |
 
 **付费专业搜索 API（需 key）**
@@ -604,7 +605,7 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 | `stackoverflow` / `csdn` | dev | Stack Exchange API / CSDN JSON（剥追踪参） | E1 |
 | `so_51cto` | dev | 反爬壳 → 只登记不发请求 | E3 `blocked` |
 
-**浏览器槽矩阵**（`SLOT_SERP`）：按 R7 证据门禁——无 E1 的格只写骨架与 `blocked`/`pending` 文案、**不写选择器、不注册引擎**（避免幽灵引擎）；拿到 E1 的 ready 格才实例化为 live 引擎并进入 `ALL_ENGINES`（全部显式专用、不进普通 web 自动链）。截至 0.41.89 开发线：**ready 9 格** —— 百度 news/baike/image/video、搜狗 news、360 video（`tv.360kan.com`）、谷歌 video（`udm=vids`）/ shorts（`udm=39`）/ **image（`udm=2`：真机落盘发现 `div.vEWxFf[data-lpage]` 即源页 URL、`img.HsbbGb[alt]` 即标题 → `extractGoogleImageRows`，取源页无需预览点击）**；**pending**：无；**blocked**：搜狗 baike（只聚合百度百科）与 image（占位/无关图）；**covered-by-http**：搜狗 video（已由 `sogou-video` HTTP 档承接）。谷歌 video/shorts 的 DOM 证据来自 2026-12-21 二轮 ego 代理出口实测（findings；shorts 另经三十轮真机落盘校准）；谷歌 image 档为七十九轮 headless Edge 经本地代理 HTTP 落盘（udm2.html）并经用户补代理后的 ego 真机复验（findings 七十九轮），用真机摘录 fixture 做离线回归。摸底快照见 `docs/verticals-probe.md`（`pnpm run probe:verticals` 生成）。
+**浏览器槽矩阵**（`SLOT_SERP`）：按 R7 证据门禁——无 E1 的格只写骨架与 `blocked`/`pending` 文案、**不写选择器、不注册引擎**（避免幽灵引擎）；拿到 E1 的 ready 格才实例化为 live 引擎并进入 `ALL_ENGINES`（全部显式专用、不进普通 web 自动链）。截至 0.41.90 开发线：**ready 10 格** —— 百度 news/baike/image/video、搜狗 news、360 video（`tv.360kan.com`）、谷歌 video（`udm=vids`）/ shorts（`udm=39`）/ **image（`udm=2`：真机落盘发现 `div.vEWxFf[data-lpage]` 即源页 URL、`img.HsbbGb[alt]` 即标题 → `extractGoogleImageRows`，取源页无需预览点击）** / **news（`tbm=nws`：10 张卡 `div[data-news-cluster-id][data-news-doc-id]`，`a.aJWbwf` 的 `/goto?url=…&gsessionid=…` 壳由 `resolveLinks` 逐条跟随（302 → 发布方真链，默认 5 条）→ `extractGoogleNewsRows`）**；**pending**：无；**blocked**：搜狗 baike（只聚合百度百科）与 image（占位/无关图）；**covered-by-http**：搜狗 video（已由 `sogou-video` HTTP 档承接）。谷歌 video/shorts 的 DOM 证据来自 2026-12-21 二轮 ego 代理出口实测（findings；shorts 另经三十轮真机落盘校准）；谷歌 image 档为七十九轮 headless Edge 经本地代理 HTTP 落盘（udm2.html）并经用户补代理后的 ego 真机复验（findings 七十九轮），用真机摘录 fixture 做离线回归。谷歌 news 档为八十一轮 headless Edge 经本地代理抓到 424,156 字节 `tbm=nws` 页（10 卡），同出口 curl 实测该壳 302 → `https://finance.biggo.com/news/<uuid>` 发布方 URL，同样用真机摘录 fixture 做离线回归。摸底快照见 `docs/verticals-probe.md`（`pnpm run probe:verticals` 生成）。
 
 **跳转壳分类（`classifyResultShell` / `acceptShellKinds`，task_4.13）**：`row-extract` 把结果 URL 归为五类壳——`baidu-link`（`baidu.com/link?url=…`）、`so360-eclk`（`e.so.com/search/eclk?p=…`，广告/统计点击壳）、`sogou-vc-play`（`/vc/np?type=play&link=…`，HTTP 档 `sogou-video` 自己解 base32）、`google-goto`（`/goto?url=…`，不透明）、`google-url`（`/url?q=…`）——默认全部拒收；只有声明 `acceptShellKinds: ["baidu-link", "google-goto"]` 的调用方才会收下对应壳、交给 `resolveLinks` 逐条换真链（解析失败的行仍丢弃，壳绝不外泄）。`so360-eclk` / `sogou-vc-play` / `google-url` 没有浏览器跟随实现，声明了也不收。旧的 `acceptShellPatterns` 正则口保持兼容。
 
@@ -626,7 +627,7 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 | web · cn | bing → baidu_browser → so360 → 其余 cn web（非显式专用档） |
 | web · global | exa → tavily → searxng → ddg → …（显式 `network:global` 时只保留有代理出口通路的引擎，见下） |
 | news · cn | so360-news → sogou_news_browser（验证码风险高） → baidu_news_browser |
-| news · global | googlenews（RSS 2.0；经代理可用，需已有代理候选） |
+| news · global | googlenews（RSS 2.0；经代理可用，需已有代理候选）→ google_news_browser（`tbm=nws` 浏览器档；`/goto` 壳由 resolveLinks 逐条跟随换真链，默认 5 条；需代理出口） |
 | baike · cn | so360-baike → baidu_baike_browser |
 | wiki · global | wikipedia（按查询语种选 zh/en） |
 | image · cn | so360-image → baidu_image_browser |
@@ -677,7 +678,7 @@ Omitting both, or passing only `network:auto`, keeps the previous routing byte-f
 | web · cn | bing → baidu_browser → so360 → remaining cn web engines (non-explicit-only) |
 | web · global | exa → tavily → searxng → ddg → … (an explicit `network:global` only keeps engines with a proxy egress path, see below) |
 | news · cn | so360-news → sogou_news_browser (high captcha risk) → baidu_news_browser |
-| news · global | googlenews (RSS 2.0; works through a proxy, needs a proxy candidate) |
+| news · global | googlenews (RSS 2.0; works through a proxy, needs a proxy candidate) → google_news_browser (`tbm=nws` browser tier; `/goto` shells resolved one by one through resolveLinks, 5 by default; needs a proxy egress) |
 | baike · cn | so360-baike → baidu_baike_browser |
 | wiki · global | wikipedia (zh/en chosen by query language) |
 | image · cn | so360-image → baidu_image_browser |

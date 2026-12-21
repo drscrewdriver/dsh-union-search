@@ -27,11 +27,11 @@ test("R7 / spec §6 硬门禁：非 E1 格禁写选择器（rowSel/titleSel/link
   }
 });
 
-test("四家矩阵完备：百度四格 / 搜狗四格 / 360 video / 谷歌 image|video|shorts", () => {
+test("四家矩阵完备：百度四格 / 搜狗四格 / 360 video / 谷歌 news|image|video|shorts", () => {
   assert.deepEqual(Object.keys(SLOT_SERP.baidu).sort(), ["baike", "image", "news", "video"]);
   assert.deepEqual(Object.keys(SLOT_SERP.sogou).sort(), ["baike", "image", "news", "video"]);
   assert.deepEqual(Object.keys(SLOT_SERP.so360), ["video"]);
-  assert.deepEqual(Object.keys(SLOT_SERP.google).sort(), ["image", "shorts", "video"]);
+  assert.deepEqual(Object.keys(SLOT_SERP.google).sort(), ["image", "news", "shorts", "video"]);
 });
 
 test("sogou video = covered-by-http（sogou-video HTTP 档），不重复建浏览器 live 引擎", () => {
@@ -51,6 +51,8 @@ test("0.41.85：2026-12-21 真机 E1 解锁的 6 格已接线为 live 引擎；b
     ["google", "video", "google_video_browser"], ["google", "shorts", "google_shorts_browser"],
     // 0.41.89：2026-12-21 真机落盘 udm=2（卡上 data-lpage 即源页 URL）
     ["google", "image", "google_image_browser"],
+    // 0.41.90：2026-12-21 真机落盘 tbm=nws（/goto 壳由 resolveLinks 逐条跟随）
+    ["google", "news", "google_news_browser"],
   ];
   for (const [provider, slot, engineId] of ready) {
     const spec = SLOT_SERP[provider][slot];
@@ -70,6 +72,11 @@ test("0.41.85：2026-12-21 真机 E1 解锁的 6 格已接线为 live 引擎；b
   assert.equal(SLOT_SERP.google.image.status, "ready");
   assert.equal(SLOT_SERP.google.image.evidence, "E1");
   assert.ok(SLOT_SERP.google.image.rowSpec && typeof SLOT_SERP.google.image.extract === "function");
+  // 0.41.90：谷歌资讯真机落盘 tbm=nws —— 10 卡 + /goto 壳 → ready/E1，走 extractGoogleNewsRows + resolveLinks
+  assert.equal(SLOT_SERP.google.news.status, "ready");
+  assert.equal(SLOT_SERP.google.news.evidence, "E1");
+  assert.ok(SLOT_SERP.google.news.rowSpec && typeof SLOT_SERP.google.news.extract === "function");
+  assert.equal(SLOT_SERP.google.news.resolveLinks, true);
   // so360 video 真入口 = tv.360kan.com（不是 so.com src=video）
   assert.match(SLOT_SERP.so360.video.buildUrl("x"), /^https:\/\/tv\.360kan\.com\/s\?q=/);
   // baidu_video 的壳链必须由 resolveLinks 解析

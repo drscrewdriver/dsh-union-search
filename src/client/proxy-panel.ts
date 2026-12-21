@@ -198,7 +198,7 @@ export const EGRESS_BROWSER_HARD_GATE: string[] = ["baidu_browser", "so360_brows
   "sogou_news_browser", "so360_video_browser"]
 
 /** 浏览器层缺省走代理的引擎（与 `DEFAULT_BROWSER_EGRESS` 的 proxy 项一致）；它们同时是外网档 = 恒有头。 */
-export const EGRESS_BROWSER_DEFAULT_PROXY: string[] = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser", "google_hk_browser", "google_video_browser", "google_shorts_browser", "google_image_browser"]
+export const EGRESS_BROWSER_DEFAULT_PROXY: string[] = ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser", "google_hk_browser", "google_video_browser", "google_shorts_browser", "google_image_browser", "google_news_browser"]
 
 
 

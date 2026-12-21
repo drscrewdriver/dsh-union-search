@@ -36,7 +36,8 @@ test("§1 标签覆盖：ENGINE_TAGS 恰好覆盖 ALL_ENGINES，无多无缺", (
   // 0.41.85：+6（2026-12-21 真机复验解锁的国内垂直浏览器档）→ 76 条。改表必须同步改这里。
   // 0.41.88（task_4.11）：+2（谷歌视频 / 短视频垂直浏览器档）→ 78 条。
   // 0.41.89：+1（google_image_browser）→ 79 条。
-  assert.equal(keyed.length, 79, "引擎矩阵应恰好 79 条（0.41.4 的 70 + 0.41.85 国内垂直浏览器档 6 + 0.41.88 谷歌视频/短视频 2 + 0.41.89 谷歌图片 1）");
+  // 0.41.90：+1（google_news_browser）→ 80 条。
+  assert.equal(keyed.length, 80, "引擎矩阵应恰好 80 条（0.41.4 的 70 + 0.41.85 国内垂直浏览器档 6 + 0.41.88 谷歌视频/短视频 2 + 0.41.89 谷歌图片 1 + 0.41.90 谷歌资讯 1）");
 });
 
 test("§2 枚举闭合：四轴取值全部落在闭集内，每条 evidence 非空", () => {
@@ -75,7 +76,7 @@ test("§6 客户端 ENGINES（去 auto/multi）= host ALL_ENGINES", () => {
   assert.equal(new Set(ids).size, ids.length, "客户端表有重复 id");
   assert.deepEqual([...ids].sort(), [...new Set(ALL_ENGINES)].sort());
   // 2026-12-05：+8 外源对齐档 → 64；2026-12-03：+sogou-video → 65；+Phase 3b 4 档 → 69。这个数字必须跟着 ALL_ENGINES 走。
-  assert.equal(ids.length, 79);
+  assert.equal(ids.length, 80);
 });
 
 test("§7 纯函数行为：tagsForEngine / filterEnginesByTags / tagCounts", () => {
@@ -105,7 +106,7 @@ test("§7 纯函数行为：tagsForEngine / filterEnginesByTags / tagCounts", ()
 // 0.40.0：第五轴 slot（结果槽）。垂直档必须显式声明，其余缺省 web。
 test("§8 slot 轴：垂直档显式声明，其余缺省 web，闭集内", () => {
   const declared = Object.entries(ENGINE_TAGS).filter(([, t]) => t.slot !== undefined).map(([id]) => id).sort();
-  assert.deepEqual(declared, ["baidu_baike_browser", "baidu_image_browser", "baidu_news_browser", "baidu_video_browser", "bilibili", "csdn", "google_image_browser", "google_shorts_browser", "google_video_browser", "googlenews", "so360-baike", "so360-image", "so360-news", "so360_video_browser", "so_51cto", "sogou-video", "sogou_news_browser", "stackoverflow", "wikipedia"], "垂直档清单漂移");
+  assert.deepEqual(declared, ["baidu_baike_browser", "baidu_image_browser", "baidu_news_browser", "baidu_video_browser", "bilibili", "csdn", "google_image_browser", "google_news_browser", "google_shorts_browser", "google_video_browser", "googlenews", "so360-baike", "so360-image", "so360-news", "so360_video_browser", "so_51cto", "sogou-video", "sogou_news_browser", "stackoverflow", "wikipedia"], "垂直档清单漂移");
   assert.equal(axisTagValue(ENGINE_TAGS["so360-news"], "slot"), "news");
   assert.equal(axisTagValue(ENGINE_TAGS["so360-image"], "slot"), "image");
   assert.equal(axisTagValue(ENGINE_TAGS["so360-baike"], "slot"), "baike");
@@ -121,7 +122,7 @@ test("§8 slot 轴：垂直档显式声明，其余缺省 web，闭集内", () =
   const slotAxis = TAG_AXES.find((a) => a.id === "slot");
   assert.deepEqual(slotAxis.values, ["web", "news", "baike", "wiki", "image", "video", "shorts", "dev"]);
   const list = ALL_ENGINES.map((id) => ({ id }));
-  assert.deepEqual(filterEnginesByTags(list, { slot: ["news"] }).map((e) => e.id).sort(), ["baidu_news_browser", "googlenews", "so360-news", "sogou_news_browser"]);
+  assert.deepEqual(filterEnginesByTags(list, { slot: ["news"] }).map((e) => e.id).sort(), ["baidu_news_browser", "google_news_browser", "googlenews", "so360-news", "sogou_news_browser"]);
   assert.deepEqual(filterEnginesByTags(list, { slot: ["video"] }).map((e) => e.id).sort(), ["baidu_video_browser", "bilibili", "google_video_browser", "so360_video_browser", "sogou-video"]);
   assert.deepEqual(filterEnginesByTags(list, { slot: ["shorts"] }).map((e) => e.id), ["google_shorts_browser"]);
   assert.deepEqual(filterEnginesByTags(list, { slot: ["wiki"] }).map((e) => e.id), ["wikipedia"]);

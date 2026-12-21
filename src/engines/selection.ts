@@ -157,7 +157,8 @@ const PREFERRED_SEEDS: Record<Slot, Partial<Record<NetworkTag, PreferredSeed[]>>
       { engine: "baidu_news_browser", evidence: "2026-12-21 真机 live 10 行 4062ms，无滑块（findings 2026-12-21 REPORT）", latencyMs: 4062 },
     ],
     global: [
-      { engine: "googlenews", evidence: "RSS 2.0 外源移植；2026-12-21 经代理 200/100 条且 extractGoogleNews 可解；同日修复 fetchRaw 未解包 withProxyFallback.value 的 P0（测试 test/fetch-raw-proxy.test.mjs：经代理返回真实 status/html），经代理路径可用；Google News HTML（tbm=nws）浏览器档未注册" },
+      { engine: "googlenews", evidence: "RSS 2.0 外源移植；2026-12-21 经代理 200/100 条且 extractGoogleNews 可解；同日修复 fetchRaw 未解包 withProxyFallback.value 的 P0（测试 test/fetch-raw-proxy.test.mjs：经代理返回真实 status/html），经代理路径可用" },
+      { engine: "google_news_browser", evidence: "2026-12-21 真机落盘 tbm=nws（headless Edge 经代理 30987，424,156 字节）：10 张卡 div[data-news-cluster-id][data-news-doc-id] + a.aJWbwf，/goto?url=…&gsessionid=… 壳由 resolveLinks 逐条跟随（同出口 curl 实测 302 → 发布方真链），默认展开 5 条；需代理出口", latencyMs: null },
     ],
   },
   baike: {
@@ -217,7 +218,6 @@ export const SELECTION_GAP_NOTES: Record<string, string> = {
   "shorts|cn": "no cn-network shorts engine is registered",
   "baike|global": "no global-network baike engine is registered (baike.so.com / baidu baike are tagged cn)",
   "wiki|cn": "wikipedia is tagged network=global (it is reached through a proxy); nothing is tagged wiki+cn",
-  "news|global": "googlenews is the only registered news+global engine (its proxy path works since the fetchRaw unwrap fix; it still needs a proxy candidate for network=global); google_news_browser is not registered",
   "dev|cn": "csdn and so_51cto are tagged dev+cn but stay explicit-only (name engine:csdn or engine:so_51cto); so_51cto is blocked (E3 anti-bot shell)",
   "dev|global": "stackoverflow is tagged dev+global but stays explicit-only (name engine:stackoverflow); R8 keeps dev sources opt-in",
   "web|cn": "no registered cn web engine",
@@ -259,7 +259,8 @@ export const EGRESS_ROUTED_ENGINES: readonly string[] = [
   "brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser", "google_hk_browser",
   // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直浏览器档（外网档，需代理出口）
   // 0.41.89：+ 谷歌图片垂直浏览器档（外网档，需代理出口）
-  "google_video_browser", "google_shorts_browser", "google_image_browser",
+  // 0.41.90：+ 谷歌资讯垂直浏览器档（外网档，需代理出口）
+  "google_video_browser", "google_shorts_browser", "google_image_browser", "google_news_browser",
 ];
 
 export interface SelectionResolution {

@@ -27,10 +27,11 @@ test("审计 §1：浏览器档全部注册进 ALL_ENGINES / FREE_ENGINES", () =
   // 0.41.85（2026-12-21 真机复验解锁）：+6 国内垂直浏览器档 → 16 家。改表必须同步改这里。
   // 0.41.88（task_4.11）：+google_video_browser / google_shorts_browser → 18 家。改表必须同步改这里。
   // 0.41.89：+google_image_browser → 19 家。改表必须同步改这里。
-  assert.equal(TIER.length, 19, "档位表应恰好 19 家（10 家既有 + 6 国内垂直浏览器档 + 2 谷歌视频/短视频 + 1 谷歌图片）");
+  // 0.41.90：+google_news_browser → 20 家。改表必须同步改这里。
+  assert.equal(TIER.length, 20, "档位表应恰好 20 家（10 家既有 + 6 国内垂直浏览器档 + 2 谷歌视频/短视频 + 1 谷歌图片 + 1 谷歌资讯）");
   // 2026-12-04：+google_hk_browser → 6 家。改表必须同步改这里。
   // 0.41.88：+谷歌视频/短视频 → 8 家外网档。
-  assert.equal(OFFSHORE_TIER.length, 9, "外网档应恰好 9 家：yandex / mojeek / ecosia / brave / google / google_hk / google_video / google_shorts / google_image");
+  assert.equal(OFFSHORE_TIER.length, 10, "外网档应恰好 10 家：yandex / mojeek / ecosia / brave / google / google_hk / google_video / google_shorts / google_image / google_news");
   for (const id of TIER) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 不在 ALL_ENGINES：点名时会 "unknown engine"`);
     assert.ok(FREE_ENGINES.includes(id), `${id} 不在 FREE_ENGINES：会被当成计费引擎`);
@@ -67,7 +68,8 @@ test("审计 §3：UNSUPPORTED 与已实装不重叠；brave 已转正（rc.11�
   // 由 resolveLinks 逐条跟随成真链（acceptShellPatterns 只收下壳，解析失败的行丢弃）。
   assert.equal(SERP_ENGINES.baidu_video.resolveLinks, true, "baidu_video 的 href 是 baidu.com/link 壳，必须声明 resolveLinks");
   for (const [id, eng] of Object.entries(SERP_ENGINES)) {
-    if (id === "brave" || id === "baidu_video") continue;
+    // 0.41.90：google_news 的 /goto?url= 壳也只能逐条跟随（resolveLinksDefault 5）。
+    if (id === "brave" || id === "baidu_video" || id === "google_news") continue;
     assert.equal(eng.resolveLinks, undefined, `${id} 不需要解析跳转壳`);
   }
 });

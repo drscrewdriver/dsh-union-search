@@ -1,3 +1,12 @@
+## 0.41.90 (2026-12-21)
+
+- 谷歌资讯垂直浏览器档 `google_news_browser`（`tbm=nws`；0.41.90 开发线，2026-12-21 八十一轮真机落盘 + 同出口 302 归因）：
+  - 真机证据：headless Edge 经本地 HTTP 代理 30987 抓 `google.com/search?q=DeepSeek+Harness&tbm=nws&hl=en`（424,156 字节）：10 张 `div[data-news-cluster-id][data-news-doc-id]` 卡，每卡一个 `a.aJWbwf`（同页 About 锚 `a.Fx4vi` 不是结果）；卡内来源 `div.MgUUmf` / 标题 `div.n0jPhd` / 摘要 `div.UqSP2b` / 时间 `div.OSrXXb`。href 是 `/goto?url=<密文>&gsessionid=…` 不透明壳；同出口 curl 该地址实测 `302 Location: https://finance.biggo.com/news/<uuid>` → 真链可经逐条跟随得到。
+  - `src/engines/browser/vertical-extract.ts` 新增 `extractGoogleNewsRows`：按 10 卡取字段，url = 绝对化的 `/goto` 壳地址（只认 `www.google.com/goto?url=`），snippet = 来源 · 时间 — 摘录（剥掉重复标题）；无标题/非谷歌域/无密文跳过、按壳去重。
+  - 接线：`serp.ts` 的 `SLOT_SERP.google.news` 升 `ready/E1` 并带 `resolveLinks: true, resolveLinksDefault: 5`（`SLOT_READY_ENGINE_IDS` 自动派生 `google_news_browser` → SERP `google_news`）；`resolveTrackingRows` 拒收落回 `www.google.*` 的「假解析」；`route.ts`（FREE / BROWSER_TIER / EXPLICIT_ONLY）、`common.ts`（外网档默认 proxy+有头）、`tags.ts`（news/global、browser-free、free、captcha high）、`selection.ts`（`news·global` 第 2 顺位；`EGRESS_ROUTED_ENGINES`；删过时的 `news|global` 缺口注记）、`client/ui.ts`、`client/proxy-panel.ts` 同步。
+  - 测试：真机摘录 fixture `test/fixtures/engines/vertical-google-news.html`（10 卡 + About 锚，密文/会话改成占位）；`test/google-vertical.test.mjs` +5 项（抽取器真机 fixture / 边界与去重、`browserSearch` + 假 `resolveUrl` 逐条换发布方真链且默认只展开 5 条、解不出的行丢弃 + 全部失败 `resolve-failed`、R8 `news·global` 选择）；计数 pin 更新（ENGINE_TAGS 79→80、ENGINES 79→80、browser tier 19→20、外网档 9→10、垂直槽声明 19→20）。
+  - 验证：全量 `npm test` **729 tests / 729 pass / 0 fail**（EXIT=0，无跳过）；`npm run typecheck` 通过；README 中英同步；发布走 npm dist-tag `next`（`latest` 保持 0.41.84 不动）。
+
 ## 0.41.89 (2026-12-21)
 
 - 谷歌图片垂直浏览器档 `google_image_browser`（`udm=2`；0.41.89 开发线，2026-12-21 七十九轮真机落盘 + 用户补代理后 ego 真机复验）：
