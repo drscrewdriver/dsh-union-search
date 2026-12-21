@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractSo360Web, extractSo360Image, extractSo360News, detectDomesticBotWall, classifyFailure, routeEngines, normalizeDisabledEngines, requiresBrowser, REQUIRES_BROWSER_ENGINES, ALL_ENGINES, FREE_ENGINES, so360SearchUrl } from "../lib/index.js";
+import { extractSo360Web, extractSo360Image, extractSo360News, detectDomesticBotWall, classifyFailure, routeEngines, normalizeDisabledEngines, requiresBrowser, REQUIRES_BROWSER_ENGINES, ALL_ENGINES, FREE_ENGINES, so360SearchUrl, so360ImageUrl } from "../lib/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fix = (f) => readFileSync(path.join(here, "fixtures", "engines", f), "utf8");
@@ -45,6 +45,17 @@ test("rc.3 so360 image: JSON 通道解析 >=3 项，字段无 undefined", () => 
     assert.ok(s.url && s.title, `字段缺失: ${JSON.stringify(s)}`);
     assert.ok(!Object.values(s).some((v) => v === undefined), "存在 undefined 字段");
   }
+});
+
+test("2026-12-21 回归：so360 image 首屏不再发 pn=0（现在只回 1 条），改发 sn=0", () => {
+  // 真机：image.so.com/j?q=…&pn=0&rn=10 → list=1（total=699,end=false）；
+  //       去掉 pn、改 sn=0&rn=10 → list=18。URL 拼装是纯函数，钉在这里。
+  const u = new URL(so360ImageUrl("DeepSeek Harness", 10));
+  assert.equal(u.searchParams.get("pn"), null, "不应再带 pn（pn=0 会触发单条降级页）");
+  assert.equal(u.searchParams.get("sn"), "0");
+  assert.equal(u.searchParams.get("rn"), "10");
+  assert.equal(u.searchParams.get("q"), "DeepSeek Harness");
+  assert.equal(new URL(so360ImageUrl("x", 99)).searchParams.get("rn"), "30", "rn 上限 30");
 });
 
 test("rc.4 so360 news: 专用选择器后达标 ≥5；稀疏页 <5 → invalid-response", () => {

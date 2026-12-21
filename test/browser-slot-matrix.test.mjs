@@ -39,8 +39,39 @@ test("sogou video = covered-by-http（sogou-video HTTP 档），不重复建浏�
   assert.equal(sv.status, "covered-by-http");
   assert.equal(sv.coveredBy, "sogou-video");
   assert.ok(ALL_ENGINES.includes("sogou-video"), "HTTP 档 sogou-video 应已注册");
-  // 浏览器档 id 不应进 ALL_ENGINES（避免幽灵引擎）
-  assert.ok(!ALL_ENGINES.includes("baidu_news_browser"), "blocked 浏览器格不应被注册成 live 引擎");
+});
+
+test("0.41.85：2026-12-21 真机 E1 解锁的 6 格已接线为 live 引擎；blocked/pending 格仍不注册", () => {
+  // ready 的 6 格（baidu news/baike/image/video、sogou news、so360 video）
+  const ready = [
+    ["baidu", "news", "baidu_news_browser"], ["baidu", "baike", "baidu_baike_browser"],
+    ["baidu", "image", "baidu_image_browser"], ["baidu", "video", "baidu_video_browser"],
+    ["sogou", "news", "sogou_news_browser"], ["so360", "video", "so360_video_browser"],
+    // 0.41.88（task_4.11）：2026-12-21 二轮 ego 代理出口实测 E1-ready 的谷歌视频/短视频
+    ["google", "video", "google_video_browser"], ["google", "shorts", "google_shorts_browser"],
+  ];
+  for (const [provider, slot, engineId] of ready) {
+    const spec = SLOT_SERP[provider][slot];
+    assert.equal(spec.status, "ready", `${engineId} status`);
+    assert.equal(spec.evidence, "E1", `${engineId} evidence`);
+    assert.ok(spec.buildUrl && spec.buildUrl("x"), `${engineId} 缺 buildUrl`);
+    assert.ok(spec.rowSpec && spec.rowSpec.row, `${engineId} 缺 rowSpec`);
+    assert.ok(ALL_ENGINES.includes(engineId), `${engineId} 未注册进 ALL_ENGINES`);
+    assert.ok(host.BROWSER_PROVIDER_IDS[engineId], `${engineId} 缺 BROWSER_PROVIDER_IDS 映射`);
+    assert.ok(host.SERP_ENGINES[host.BROWSER_PROVIDER_IDS[engineId]], `${engineId} 缺可跑的 SERP engine`);
+  }
+  // 真机仍 blocked/pending 的格：绝不能进 ALL_ENGINES（避免幽灵引擎）
+  for (const engineId of ["sogou_baike_browser", "sogou_image_browser", "sogou_video_browser",
+    "google_image_browser"]) {
+    assert.ok(!ALL_ENGINES.includes(engineId), `${engineId} 仍是 blocked/pending，不应被注册成 live 引擎`);
+  }
+  // 0.41.88：谷歌图片仍需逐张点开预览取真链 → 保持 pending-evidence，不写选择器、不注册
+  assert.equal(SLOT_SERP.google.image.status, "pending-evidence");
+  assert.equal(SLOT_SERP.google.image.rowSpec, undefined);
+  // so360 video 真入口 = tv.360kan.com（不是 so.com src=video）
+  assert.match(SLOT_SERP.so360.video.buildUrl("x"), /^https:\/\/tv\.360kan\.com\/s\?q=/);
+  // baidu_video 的壳链必须由 resolveLinks 解析
+  assert.equal(host.SERP_ENGINES.baidu_video.resolveLinks, true);
 });
 
 test("buildSlotUrl：入口已知格返回正确 URL，墙后未知格返回 null", () => {

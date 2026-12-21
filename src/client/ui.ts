@@ -4,6 +4,8 @@ import * as react from "react";
 import * as react_jsx_runtime from "react/jsx-runtime";
 import { mountStarRow } from "./star-row-copy";
 import { PROXY_COPY, proxySectionChildren } from "./proxy-panel";
+import { SLOT_ORDER_COPY, slotOrderSectionChildren } from "./slot-order-panel";
+import { moveCellEngine, resetCellOrder } from "../engines/selection";
 // 0.24.0 feature.1：标签矩阵与 host 半同源（tsdown 会把纯数据模块打进 client.js）。
 import { TAG_AXES, ENGINE_TAGS, tagsForEngine, filterEnginesByTags, tagCounts } from "../engines/tags";
 // 0.24.1：批量启用/禁用的纯计算抽到 host/client 同源模块，批量动作算完即落盘。
@@ -466,10 +468,13 @@ export const I18N = {
 // test/proxy-panel-audit 守着）；这里一次性并入两个字典，tt() 取词路径不变。
 Object.assign(I18N.zh, PROXY_COPY.zh);
 Object.assign(I18N.en, PROXY_COPY.en);
+// 0.41.85（R8 / task_8.5）：类型 × 地区默认顺序面板文案（zh/en 两份）。
+Object.assign(I18N.zh, SLOT_ORDER_COPY.zh);
+Object.assign(I18N.en, SLOT_ORDER_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.41.84";
+export const PLUGIN_VERSION = "0.41.88";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -552,6 +557,16 @@ export const ENGINES = [
   { id: "stackoverflow", label: "Stack Overflow · 开发者", badge: "FREE", link: "https://stackoverflow.com", price: "免费", noteZh: "免费可用：是；无需 key；api.stackexchange 直连；配额在 body；与 platform_search 同 URL 去重；**dev 槽 · 仅显式点名**", noteEn: "Free: yes; no key; api.stackexchange direct; quota in body; deduped with platform_search by URL; dev slot, explicit selection only" },
   { id: "csdn", label: "CSDN · 开发者", badge: "FREE", link: "https://so.csdn.net", price: "免费", noteZh: "免费可用：是；无需 key；国内直连；走 JSON API（页面是 SPA 壳）；剥追踪参；**dev 槽 · 仅显式点名**", noteEn: "Free: yes; no key; CN direct; JSON API (page is an SPA shell); tracking params stripped; dev slot, explicit selection only" },
   { id: "so_51cto", label: "51CTO · 开发者", badge: "FREE", link: "https://so.51cto.com", price: "免费", noteZh: "仅登记（blocked）：so.51cto.com 反爬壳（_0x + EO_Bot_Ssid），不发请求；**dev 槽 · 仅显式点名**", noteEn: "Registered only (blocked): so.51cto.com anti-bot shell (_0x + EO_Bot_Ssid), no request; dev slot, explicit selection only" },
+  // 0.41.85（2026-12-21 真机复验解锁）：国内浏览器垂直档（E1）。仅显式点名，走 dsh-browser-cdp 浏览器档。
+  { id: "baidu_news_browser", label: "百度资讯 · 浏览器档", badge: "FREE", link: "https://www.baidu.com", price: "免费", noteZh: "免费可用：是；无需 key；百度资讯垂直（浏览器档）；2026-12-21 真机 10 卡、标题 h3、href 直链；**news 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Baidu News vertical (browser tier); 2026-12-21 real capture: 10 cards, h3 titles, direct hrefs; news slot, explicit selection only" },
+  { id: "baidu_baike_browser", label: "百度百科 · 浏览器档", badge: "FREE", link: "https://baike.baidu.com", price: "免费", noteZh: "免费可用：是；无需 key；百度百科词条搜索（浏览器档）；2026-12-21 真机 10 张词条卡（a.result-title + .result-content）；**baike 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Baidu Baike entry search (browser tier); 2026-12-21 real capture: 10 lemma cards (a.result-title + .result-content); baike slot, explicit selection only" },
+  { id: "baidu_image_browser", label: "百度图片 · 浏览器档", badge: "FREE", link: "https://image.baidu.com", price: "免费", noteZh: "免费可用：是；无需 key；百度图片（浏览器档）；2026-12-21 真机 30 cell / 20 图带 alt；url 取 detail href 的 fromurl（源页）→ objurl 兜底；**image 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Baidu Images (browser tier); 2026-12-21 real capture: 30 cells / 20 with alt; url = fromurl (source page) from the detail href, objurl fallback; image slot, explicit selection only" },
+  { id: "baidu_video_browser", label: "百度视频 · 浏览器档", badge: "FREE", link: "https://www.baidu.com", price: "免费", noteZh: "免费可用：是；无需 key；百度视频（浏览器档）；2026-12-21 真机 10 卡（div.video_list.video_short）；href 是 baidu.com/link 壳 → 逐条解析真链（默认 10 条）；**video 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Baidu Video (browser tier); 2026-12-21 real capture: 10 cards (div.video_list.video_short); hrefs are baidu.com/link shells -> resolved one by one (default 10); video slot, explicit selection only" },
+  { id: "sogou_news_browser", label: "搜狗资讯 · 浏览器档", badge: "FREE", link: "https://www.sogou.com", price: "免费", noteZh: "免费可用：是；无需 key；搜狗资讯 zixun 入口（浏览器档）；2026-12-21 ego-lite 真机 9 卡（li.result-card-wrap / .news-title）；⚠️ 新 Chrome profile 可能被 302 到 /captcha 需人工过验证；**news 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Sogou News zixun entry (browser tier); 2026-12-21 ego-lite real capture: 9 cards (li.result-card-wrap / .news-title); a fresh Chrome profile may still 302 to /captcha and need a human pass; news slot, explicit selection only" },
+  { id: "so360_video_browser", label: "360 视频 · 浏览器档", badge: "FREE", link: "https://tv.360kan.com", price: "免费", noteZh: "免费可用：是；无需 key；360 视频真入口 tv.360kan.com/s?q=（不是 so.com src=video）；2026-12-21 真机 20 张 a.v-item 视频卡（标题/时长/来源·日期）；**video 槽 · 仅显式点名**", noteEn: "Free: yes; no key; 360 Video real entry tv.360kan.com/s?q= (not so.com src=video); 2026-12-21 real capture: 20 a.v-item video cards (title/duration/source/date); video slot, explicit selection only" },
+  // 0.41.88（task_4.11 · 2026-12-21 二轮 ego 代理出口实测）：谷歌视频 / 短视频垂直浏览器档（E1-ready）。仅显式点名或 slot+network 选择；需外部代理出口。
+  { id: "google_video_browser", label: "谷歌视频 · 浏览器档", badge: "FREE", link: "https://www.google.com", price: "免费", noteZh: "免费可用：是；无需 key；谷歌视频 udm=vids（浏览器档）；2026-12-21 二轮 ego 代理出口实测 10 张 h3 卡，真链在卡片 data-curl/data-surl；⚠️ 需外部代理出口（network=global），直连常被判 /sorry；**video 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Google Video udm=vids (browser tier); 2026-12-21 second-round ego proxy capture: 10 h3 cards with real links in card data-curl/data-surl; needs an external proxy egress (network=global); video slot, explicit selection only" },
+  { id: "google_shorts_browser", label: "谷歌短视频 · 浏览器档", badge: "FREE", link: "https://www.google.com", price: "免费", noteZh: "免费可用：是；无需 key；谷歌短视频 udm=39（浏览器档）；2026-12-21 二轮 ego 代理出口实测 9 张 Shorts 卡 div.WVV5ke[data-vid]，真链 youtube.com/shorts/<vid>；⚠️ 需外部代理出口（network=global）；**shorts 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Google Shorts udm=39 (browser tier); 2026-12-21 second-round ego proxy capture: 9 Shorts cards div.WVV5ke[data-vid], real links youtube.com/shorts/<vid>; needs an external proxy egress (network=global); shorts slot, explicit selection only" },
 ];
 export const ENGINE_IDS = ENGINES.filter((engine) => engine.id !== "auto" && engine.id !== "multi").map((engine) => engine.id);
 export const DEFAULT_FALLBACK_ORDER = ["exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhipu", "bocha", "metaso", "zhihu_global", "zhihu_site", "bing", "anysearch", "ddg", "ddg-lite", "searxng"];
@@ -1220,6 +1235,8 @@ export function UnionSearchCard(props) {
   const [browserEgress, setBrowserEgress] = react.useState({});
   // 0.24.11：按引擎的窗口形态（空表 = 全按档位默认）
   const [browserWindowMode, setBrowserWindowMode] = react.useState({});
+  // 0.41.85（R8 / task_8.5）：类型 × 地区默认顺序覆盖（空 = 默认 PREFERRED_SOURCES 顺序）。
+  const [preferredSources, setPreferredSources] = react.useState({});
   // 实例池视图（rc.13）：`null` = 还没拿到；拿不到时是 { available:false, reason }
   // 而不是空池——「服务没提供」必须与「池里没槽」画成两句话。
   const [pool, setPool] = react.useState(null);
@@ -1351,6 +1368,7 @@ export function UnionSearchCard(props) {
       engineEgress: engineEgress ?? {},
       browserEgress: browserEgress ?? {},
       browserWindowMode: browserWindowMode ?? {},
+      preferredSources: preferredSources ?? {},
     };
     if (searxngMode === "local") snapshot.searxngLocalUrl = (searxngLocalUrl || "").trim() || "http://localhost:8080";
     if (searxngMode === "custom") {
@@ -1440,6 +1458,7 @@ export function UnionSearchCard(props) {
           setEngineEgress(v.engineEgress && typeof v.engineEgress === "object" && !Array.isArray(v.engineEgress) ? { ...v.engineEgress } : {});
           setBrowserEgress(v.browserEgress && typeof v.browserEgress === "object" && !Array.isArray(v.browserEgress) ? { ...v.browserEgress } : {});
           setBrowserWindowMode(v.browserWindowMode && typeof v.browserWindowMode === "object" && !Array.isArray(v.browserWindowMode) ? { ...v.browserWindowMode } : {});
+          setPreferredSources(v.preferredSources && typeof v.preferredSources === "object" && !Array.isArray(v.preferredSources) ? { ...v.preferredSources } : {});
           setSearxngLang(typeof v.searxngLanguage === "string" && v.searxngLanguage ? v.searxngLanguage : "auto");
           // secrets 字段标记哪些 key 已配置（值被脱敏，仅显示"已配置"）
           const configured: any = {};
@@ -1732,6 +1751,7 @@ export function UnionSearchCard(props) {
       ops.push({ op: "set", path: ["engineEgress"], value: engineEgress ?? {} });
       ops.push({ op: "set", path: ["browserEgress"], value: browserEgress ?? {} });
       ops.push({ op: "set", path: ["browserWindowMode"], value: browserWindowMode ?? {} });
+      ops.push({ op: "set", path: ["preferredSources"], value: preferredSources ?? {} });
       ops.push({ op: "set", path: ["searxngLanguage"], value: searxngLang });
       const result = await bridgeMutate({ ns: NS, ops });
       if (!result || !result.ok) {
@@ -2506,6 +2526,29 @@ react_jsx_runtime.jsx(Section, { id: "proxy", title: (t as any).sec_proxy, defau
                 onPoolRefresh: () => { void refreshPool(); },
                 onPoolHeaded: (slotKey) => { void escalateSlot(slotKey); },
               }) }),
+react_jsx_runtime.jsx(Section, { id: "slotOrder", title: (t as any).sec_slotOrder, defaultOpen: false, children: slotOrderSectionChildren({
+  t,
+  disabled: !ready || saving,
+  slotLabels: { web: t.tagValue.tag_slot_web, news: t.tagValue.tag_slot_news, baike: t.tagValue.tag_slot_baike, wiki: t.tagValue.tag_slot_wiki, image: t.tagValue.tag_slot_image, video: t.tagValue.tag_slot_video, shorts: t.tagValue.tag_slot_shorts, dev: t.tagValue.tag_slot_dev },
+  engineLabel: (id) => {
+    const hit = ENGINES.find((engine) => engine.id === id);
+    return hit ? hit.label : id;
+  },
+  preferredSources,
+  onMove: (slot, net, engine, delta) => {
+    // 0.41.85（R8 / task_8.5）：相邻交换只重排该格候选池；顺序回到默认时自动删掉该格覆盖。
+    setPreferredSources((prev) => moveCellEngine(prev, slot, net, engine, delta));
+    setDirty(true);
+    setFailed(false);
+    setSaveError("");
+  },
+  onReset: (slot, net) => {
+    setPreferredSources((prev) => resetCellOrder(prev, slot, net));
+    setDirty(true);
+    setFailed(false);
+    setSaveError("");
+  },
+}) }),
 react_jsx_runtime.jsx(Section, { id: "behavior", title: t.sec_behavior, defaultOpen: false, children: [
               react_jsx_runtime.jsx("div", {
                 className: "dshfs-field",
@@ -3813,6 +3856,4 @@ react_jsx_runtime.jsx(Section, { id: "update", title: t.sec_update, defaultOpen:
     ],
   });
 }
-
-
 

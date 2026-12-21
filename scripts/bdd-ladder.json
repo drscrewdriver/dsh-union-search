@@ -7,8 +7,8 @@
   "baseVersion": "0.41.5-compat.3",
   "rcSuffix": "-rc.1",
   "from": "0.41.6",
-  "to": "0.41.81",
-  "totalSlices": 76,
+  "to": "0.41.87",
+  "totalSlices": 79,
   "versionFiles": [
     "package.json",
     "CHANGELOG.md"
@@ -930,6 +930,42 @@
       "published": {
         "rc": true,
         "release": true
+      }
+    },
+    {
+      "index": 77,
+      "src": "src/engines/browser/vertical-extract.ts",
+      "mirror": "bdd/engines/browser/vertical-extract.feature",
+      "version": "0.41.85",
+      "rcVersion": "0.41.85-rc.1",
+      "type": "A",
+      "published": {
+        "rc": false,
+        "release": false
+      }
+    },
+    {
+      "index": 78,
+      "src": "src/engines/selection.ts",
+      "mirror": "bdd/engines/selection.feature",
+      "version": "0.41.86",
+      "rcVersion": "0.41.86-rc.1",
+      "type": "A",
+      "published": {
+        "rc": false,
+        "release": false
+      }
+    },
+    {
+      "index": 79,
+      "src": "src/client/slot-order-panel.ts",
+      "mirror": "bdd/client/slot-order-panel.feature",
+      "version": "0.41.87",
+      "rcVersion": "0.41.87-rc.1",
+      "type": "A",
+      "published": {
+        "rc": false,
+        "release": false
       }
     }
   ]

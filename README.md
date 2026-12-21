@@ -59,7 +59,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 
 ### 引擎列表
 
-> **共 68 个可用引擎**（另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，以及 1 个虚拟路由模式 `auto`，均不计入可用数）。按计费：**免费免 key 35 · 送额度 freemium 17 · 纯付费 paid 17**；其中 **51 个免 API Key 即可用**、**9 个为浏览器升级档**（借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）、**10 个为垂直槽引擎**（news/baike/wiki/image/video/dev）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
+> **共 78 个引擎条目**（由 `ENGINE_TAGS` / `ALL_ENGINES` 同源计数；另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，虚拟路由模式 `auto` 不计入）。按计费标签：**免费 44 · 送额度 freemium 17 · 纯付费 paid 17**；按形态：**免浏览器 HTTP 档 60 个 · browser-free 浏览器档 18 个**（后者借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）；其中**显式声明垂直槽的 18 个**（news/baike/wiki/image/video/shorts/dev，其余缺省 web）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
 
 **虚拟模式**
 
@@ -103,7 +103,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 | `naver` | Naver | 免费 | 本机实测 200；正文含 `h-captcha` 须走 fetchRaw |
 | `daum` | Daum | 免费 | 外源移植；立方卡 + 经典列表兜底 |
 
-**垂直槽引擎（news / baike / wiki / image / video / dev）**
+**垂直槽引擎（news / baike / wiki / image / video / shorts / dev）**
 
 | id | 引擎 | 槽 | 费用 | 说明 |
 |---|---|---|---|---|
@@ -131,6 +131,8 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 | `brave_browser` | Brave（浏览器档） | 免费 | 主结果为 `/go/v1` 跟踪壳，仅 cluster 卡带真 href |
 | `google_browser` | Google（浏览器档） | 免费 | `udm=14` Web 档；无头命中 reCAPTCHA 明确报 bot-wall，显式点名才跑 |
 | `google_hk_browser` | Google HK（浏览器档） | 免费 | 显式落 HK 域，区别于被重定向 |
+| `google_video_browser` | Google 视频（浏览器档） | 免费 | `udm=vids`；2026-12-21 二轮 ego 代理出口实测 E1（h3 标题卡 `div.PmEWq.wHYlTd`，真链在 `data-curl`/`data-surl`，`/goto?url=…` 壳不外泄）；**需外部代理出口**；显式专用 `video` 槽 |
+| `google_shorts_browser` | Google 短视频（浏览器档） | 免费 | `udm=39`；2026-12-21 二轮 ego 代理出口实测 E1（`div.WVV5ke[data-vid]` 无 h3，真链 `youtube.com/shorts/<vid>`）；**需外部代理出口**；显式专用 `shorts` 槽 |
 
 **付费专业搜索 API（需 key）**
 
@@ -601,7 +603,111 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 | `stackoverflow` / `csdn` | dev | Stack Exchange API / CSDN JSON（剥追踪参） | E1 |
 | `so_51cto` | dev | 反爬壳 → 只登记不发请求 | E3 `blocked` |
 
-**浏览器槽矩阵**（`SLOT_SERP`，声明式，不入 `ALL_ENGINES`）：按 R7 证据门禁——无 E1 的格只写骨架与 `blocked`/`pending` 文案、**不写选择器、不注册引擎**（避免幽灵引擎）。当前 blocked：百度 news/video、搜狗 news/baike/image、360 video；pending（E2，仅 `buildUrl`）：百度 baike/image、谷歌 image/video/shorts；covered-by-http：搜狗 video（已由 `sogou-video` HTTP 档承接）。摸底快照见 `docs/verticals-probe.md`（`pnpm run probe:verticals` 生成）。
+**浏览器槽矩阵**（`SLOT_SERP`）：按 R7 证据门禁——无 E1 的格只写骨架与 `blocked`/`pending` 文案、**不写选择器、不注册引擎**（避免幽灵引擎）；拿到 E1 的 ready 格才实例化为 live 引擎并进入 `ALL_ENGINES`（全部显式专用、不进普通 web 自动链）。截至 0.41.88 开发线：**ready 8 格** —— 百度 news/baike/image/video、搜狗 news、360 video（`tv.360kan.com`）、**谷歌 video（`udm=vids`）/ shorts（`udm=39`）**；**pending**（E2，仅 `buildUrl`，不写选择器）：谷歌 image（`udm=2` 的缩略图是 `data:image`，真链需逐张点开预览，纯 DOM 抽不到）；**blocked**：搜狗 baike（只聚合百度百科）与 image（占位/无关图）；**covered-by-http**：搜狗 video（已由 `sogou-video` HTTP 档承接）。谷歌两档的 DOM 证据来自 2026-12-21 二轮 ego 代理出口实测（findings），本轮按其结构实现并用构造的形态样本 fixture 做离线回归，未重新真机抓 DOM。摸底快照见 `docs/verticals-probe.md`（`pnpm run probe:verticals` 生成）。
+
+**跳转壳分类（`classifyResultShell` / `acceptShellKinds`，task_4.13）**：`row-extract` 把结果 URL 归为五类壳——`baidu-link`（`baidu.com/link?url=…`）、`so360-eclk`（`e.so.com/search/eclk?p=…`，广告/统计点击壳）、`sogou-vc-play`（`/vc/np?type=play&link=…`，HTTP 档 `sogou-video` 自己解 base32）、`google-goto`（`/goto?url=…`，不透明）、`google-url`（`/url?q=…`）——默认全部拒收；只有声明 `acceptShellKinds: ["baidu-link", "google-goto"]` 的调用方才会收下对应壳、交给 `resolveLinks` 逐条换真链（解析失败的行仍丢弃，壳绝不外泄）。`so360-eclk` / `sogou-vc-play` / `google-url` 没有浏览器跟随实现，声明了也不收。旧的 `acceptShellPatterns` 正则口保持兼容。
+
+#### 运行时按「类型 × 地区」指定搜索（R8 · 0.41.85）
+
+`advanced_search` 新增两个可选参数，与设置页的标签筛选（`TagFilterBar`，只负责展示）**互相独立**：
+
+- `slot`：一个或多个结果槽，逗号分隔，多个时按给定顺序优先（`web|news|baike|wiki|image|video|shorts|dev`）。
+- `network`：`cn`（标签为 `cn` 的引擎，强制直连出口）/ `global`（标签为 `global` 的引擎，强制代理出口）/ `auto`（缺省：两地区都收，cn 候选在前）。
+
+两个都不传（或只传 `network:auto`）时逐字走旧路由，`web_search` 零回归；只传 `network` 等价于 `slot:web`。
+
+**候选解析**：`enabled ∩ ENGINE_TAGS.slot ∈ 请求槽 ∩ ENGINE_TAGS.network ∈ 请求地区`，再依次排除：设置里禁用（`disabledEngines` / `blockSystemSearch` / `browserTierEnabled=false`）、浏览器档未就绪（开关关闭 / trip / `dsh-browser-cdp` 不在位）、缺前置（API key / CLI / 实例池）。
+
+**首选顺序 `PREFERRED_SOURCES[slot][network]`**（纯数据表，导出可测；每条带依据 / 命中率 / 验证码风险 / 时延，`captchaRisk` 直接取 `ENGINE_TAGS.captcha`；没有系统采样的一律写 `unmeasured` / `null`，不编数字）：
+
+| 格 | 顺序（前 → 后） |
+|---|---|
+| web · cn | bing → baidu_browser → so360 → 其余 cn web（非显式专用档） |
+| web · global | exa → tavily → searxng → ddg → …（显式 `network:global` 时只保留有代理出口通路的引擎，见下） |
+| news · cn | so360-news → sogou_news_browser（验证码风险高） → baidu_news_browser |
+| news · global | googlenews（RSS 2.0；经代理可用，需已有代理候选） |
+| baike · cn | so360-baike → baidu_baike_browser |
+| wiki · global | wikipedia（按查询语种选 zh/en） |
+| image · cn | so360-image → baidu_image_browser |
+| video · cn | sogou-video → bilibili → so360_video_browser → baidu_video_browser |
+| video · global | google_video_browser（`udm=vids`；需代理出口，无代理候选时以 `egress-unavailable` 排除，不直连） |
+| shorts · global | google_shorts_browser（`udm=39`；需代理出口，无代理候选时以 `egress-unavailable` 排除，不直连） |
+| dev | 无首选表：dev 三档按 R8 决策保持显式点名（`shorts · cn` 与 `image · global` 也无首选表） |
+
+`PREFERRED_SOURCES` 里列出的垂直档（多数原属 `EXPLICIT_ONLY`）**只在明确选择了该格时**才进入自动候选；未列入的 `EXPLICIT_ONLY` 与 `CONTINUATION_ONLY`（`bing_browser`）永不进入自动候选。正常网页搜索的默认链不变。
+
+**自定义默认顺序（`preferredSources`，0.41.85 / task_8.5）**：设置页新增「类型 × 地区 默认顺序」区块（独立于引擎卡片的 `TagFilterBar` 展示筛选），每格可上移 / 下移 / 恢复默认。配置字段为 `preferredSources: Record<"slot|network", string[]>`（如 `"image|cn": ["baidu_image_browser", "so360-image"]`），缺省空表 = 用上表的 `PREFERRED_SOURCES` 顺序。**覆盖只能重排该格默认候选池**：池外的引擎（别的槽 / 别的地区 / 未注册 / 显式专用档 / 非字符串 id）一律忽略，未列出的池内引擎按默认顺序追加；禁用、缺 key、浏览器门控与 `network:global` 出口预检仍逐引擎生效。被覆盖格子在 `no-engine-for-selection` 的 blocked 列表里按生效顺序出现；只有生效顺序与默认不同的格才进入缓存键的 `#ov:` 片段，普通 `web_search` 不受影响。纯函数 `defaultCellCandidates` / `effectiveCellCandidates` / `normalizePreferredOverrides` / `moveCellEngine` / `resetCellOrder` 已导出，单测见 `test/slot-order.test.mjs`。
+
+**地区 = 出口**（`regionEgress`，只作用于本次请求的配置副本，不改全局设置）：
+
+- `cn`：HTTP 层 `resolveEgress` 与浏览器层 `resolveBrowserEgress` 均强制 `direct`，即使 `engineEgress`/`browserEgress` 显式写了 `proxy`；平台层（wikipedia / stackoverflow）同样直连。
+- `global`：两层均强制 `proxy`（`NEVER_PROXY_` 硬闸仍优先，但国内档都标 `cn`，不会进 global 候选）；代理候选来自跟随的 cdp 代理 / `httpsProxy` / `browserProxy`。候选为空时浏览器层由 `browserEgressVerdict` 判 `proxy-required`，会话预检直接 `no-engine-for-selection` / `egress-unavailable`，**绝不落回直连**。
+- **诚实口径**：只有请求层真正接了出口表的引擎（ddg / ddg-lite / yahoo / yahoojp / naver / seznam / daum / bilibili / googlenews / mwmbl / csdn / sogou-video / wikipedia / stackoverflow 以及海外浏览器档）能作为 `network:global` 候选。API 与 keyless 引擎（exa / tavily / searxng / anysearch / keenable / firecrawl / parallel 等）当前走进程全局 `fetch`（Node 22 不读 `HTTPS_PROXY`），无法保证流量走外部出口——它们被**排除并写明原因 `no-proxy-path`**，而不是假装经过了代理。因此显式 `network:global` 的 web 槽目前候选是 ddg / ddg-lite（+ mwmbl）；exa / tavily 等仍是 `network:auto`（缺省）或显式 `engine:` 点名时的可用引擎，待其抓取层接入代理后再进 global 候选。宿主 browser-fetch 服务的出口问题（task_7.7）另记，本轮未动。
+
+**显式 `engine` 仍 strict 最高优先**，但只在本选择内生效：引擎自身的标签必须与所请求的 `slot`/`network` 相容，否则报 `engine-selection-conflict`（不替换）；`engine:multi` 不能与 `slot`/`network` 同用（`invalid-selection`）；非法值报 `invalid-selection` 并列出合法闭集。
+
+**报错（机器可读 `error.code`）**：
+
+| code | 何时 |
+|---|---|
+| `invalid-selection` | slot / network 不是闭集内的值，或 `engine:multi` 与选择同用 |
+| `engine-selection-conflict` | 显式 engine 的标签与请求的 slot / network 不相容 |
+| `no-engine-for-selection` | 该格没有可用候选：文案列出每个被排除引擎及原因（`disabled` / `browser-tier-unavailable` / `missing-prerequisite` / `egress-unavailable` / `no-proxy-path`）+ 该格已知未接线缺口（如 `image · global` 的 `google_image_browser` 仍因预览取链未做而未注册；`video · global` / `shorts · global` 已有 live 引擎，缺的是代理出口时写 `egress-unavailable`）。**不回退到 web 或另一地区** |
+| `egress-unavailable` | 显式 engine + `network:global`，但没有代理候选或该引擎的请求层无法强制走代理 |
+
+**结果说明**：选择驱动的成功结果会在 `content` 末尾附 `Selection: slot=… network=…; engine used …; candidates a -> b -> c. Excluded: x [reason], …`，实际用了哪家、哪些被拦一目了然。缓存键包含选择，换选择不会撞旧缓存。细则手册主题：`search_fetch_tool_manual("slot-network")`。单测：`test/slot-network.test.mjs`（22 项）+ `test/slot-order.test.mjs`（14 项）+ `test/google-vertical.test.mjs`（9 项：8 项形态样本 + 1 项真机落盘 DOM）。
+
+#### Runtime selection by type × region (R8 · 0.41.85)
+
+`advanced_search` accepts two new optional arguments. They are independent of the settings-page tag filter (`TagFilterBar`), which is display-only:
+
+- `slot`: one or more result slots, comma-separated; several slots are tried in the order given (`web|news|baike|wiki|image|video|shorts|dev`).
+- `network`: `cn` (engines tagged `cn`, forced direct egress) | `global` (engines tagged `global`, forced proxy egress) | `auto` (default: both regions, cn candidates first).
+
+Omitting both, or passing only `network:auto`, keeps the previous routing byte-for-byte (`web_search` zero regression). Passing `network` alone means `slot:web`.
+
+**Candidates**: `enabled ∩ ENGINE_TAGS.slot ∈ requested slots ∩ ENGINE_TAGS.network ∈ requested region`, minus engines disabled in settings (`disabledEngines` / `blockSystemSearch` / `browserTierEnabled=false`), minus browser-tier engines when the browser gate is closed or `dsh-browser-cdp` is unavailable, minus engines missing an API key / CLI / instance prerequisite.
+
+**Preferred order `PREFERRED_SOURCES[slot][network]`** (exported pure data table; every entry carries evidence / hit rate / captcha risk / latency; `captchaRisk` is taken from `ENGINE_TAGS.captcha`; anything not systematically sampled is reported as `unmeasured` / `null` instead of invented numbers):
+
+| Cell | Order (first → last) |
+|---|---|
+| web · cn | bing → baidu_browser → so360 → remaining cn web engines (non-explicit-only) |
+| web · global | exa → tavily → searxng → ddg → … (an explicit `network:global` only keeps engines with a proxy egress path, see below) |
+| news · cn | so360-news → sogou_news_browser (high captcha risk) → baidu_news_browser |
+| news · global | googlenews (RSS 2.0; works through a proxy, needs a proxy candidate) |
+| baike · cn | so360-baike → baidu_baike_browser |
+| wiki · global | wikipedia (zh/en chosen by query language) |
+| image · cn | so360-image → baidu_image_browser |
+| video · cn | sogou-video → bilibili → so360_video_browser → baidu_video_browser |
+| video · global | google_video_browser (`udm=vids`; needs a proxy egress; without a proxy candidate it is excluded as `egress-unavailable` and never sent direct) |
+| shorts · global | google_shorts_browser (`udm=39`; needs a proxy egress; without a proxy candidate it is excluded as `egress-unavailable` and never sent direct) |
+| dev | no preferred list: the three dev engines stay explicit-only by R8 decision (`shorts · cn` and `image · global` have no preferred list either) |
+
+Vertical engines listed in `PREFERRED_SOURCES` (most were `EXPLICIT_ONLY`) become automatic candidates **only when that cell is explicitly selected**. Unlisted `EXPLICIT_ONLY` engines and `CONTINUATION_ONLY` (`bing_browser`) never enter automatic candidates. The default chain of ordinary web search is unchanged.
+
+**Redirect-shell classification (`classifyResultShell` / `acceptShellKinds`, task_4.13)**: `row-extract` classifies result URLs into five shell kinds - `baidu-link` (`baidu.com/link?url=…`), `so360-eclk` (`e.so.com/search/eclk?p=…`, ad/click tracker), `sogou-vc-play` (`/vc/np?type=play&link=…`, decoded by the HTTP `sogou-video` engine itself via base32), `google-goto` (`/goto?url=…`, opaque) and `google-url` (`/url?q=…`) - and rejects all of them by default. Only callers declaring `acceptShellKinds: ["baidu-link", "google-goto"]` accept the matching shells for `resolveLinks` to resolve one by one (rows whose resolution fails are dropped; a shell is never handed out). `so360-eclk` / `sogou-vc-play` / `google-url` have no browser-follow implementation and are never accepted even when declared. The older `acceptShellPatterns` regex hook stays compatible.
+
+**Custom default order (`preferredSources`, 0.41.85 / task_8.5)**: the settings page has a "Slot × network default order" section (separate from the display-only `TagFilterBar` on engine cards) where each cell can be moved up/down or reset. The config field is `preferredSources: Record<"slot|network", string[]>` (e.g. `"image|cn": ["baidu_image_browser", "so360-image"]`); an empty map (default) means the `PREFERRED_SOURCES` order above. **An override only reorders that cell's default candidate pool**: ids outside the pool (other slot / other region / unregistered / explicit-only / non-string) are ignored, and pool engines not listed are appended in default order. Disabled engines, missing keys, the browser-tier gate and the `network:global` egress pre-check are still applied engine by engine. Overridden cells appear in that order in the `no-engine-for-selection` blocked list; only cells whose effective order differs from the default enter the cache key's `#ov:` fragment, so plain `web_search` is unaffected. Pure helpers `defaultCellCandidates` / `effectiveCellCandidates` / `normalizePreferredOverrides` / `moveCellEngine` / `resetCellOrder` are exported; tests live in `test/slot-order.test.mjs`.
+
+**Region = egress** (`regionEgress`, applied only to the per-request config copy, never written back to settings):
+
+- `cn`: both the HTTP layer (`resolveEgress`) and the browser layer (`resolveBrowserEgress`) are forced to `direct`, even if `engineEgress`/`browserEgress` explicitly say `proxy`; the platform layer (wikipedia / stackoverflow) also goes direct.
+- `global`: both layers are forced to `proxy` (the `NEVER_PROXY_` hard gates still win, but domestic engines are tagged `cn` and never enter global candidates). Proxy candidates come from the followed cdp proxy / `httpsProxy` / `browserProxy`. When none exists, the browser layer reports `proxy-required` and the request pre-check fails with `no-engine-for-selection` / `egress-unavailable`; it **never falls back to a direct connection**.
+- **Honest scope**: only engines whose request layer is wired to the egress table (ddg / ddg-lite / yahoo / yahoojp / naver / seznam / daum / bilibili / googlenews / mwmbl / csdn / sogou-video / wikipedia / stackoverflow and the offshore browser engines) can be `network:global` candidates. API and keyless engines (exa / tavily / searxng / anysearch / keenable / firecrawl / parallel, …) currently use the process-global `fetch` (Node 22 does not read `HTTPS_PROXY`), so their traffic cannot be forced onto an external egress; they are excluded with reason `no-proxy-path` instead of pretending they went through a proxy. Therefore the explicit `network:global` web cell currently lists ddg / ddg-lite (+ mwmbl); exa / tavily stay available under `network:auto` (default) or by naming them with `engine:`, and will enter the global candidates once their fetch layer is proxy-aware. The host browser-fetch egress gap (task_7.7) is tracked separately and was not touched here.
+
+**An explicit `engine` is still strict and highest priority**, but only inside the selection: the engine's own tags must match the requested `slot`/`network`, otherwise the call fails with `engine-selection-conflict` (nothing is substituted); `engine:multi` cannot be combined with `slot`/`network` (`invalid-selection`); invalid values fail with `invalid-selection` and list the valid closed sets.
+
+**Errors (machine-readable `error.code`)**:
+
+| code | When |
+|---|---|
+| `invalid-selection` | slot / network outside the closed sets, or `engine:multi` combined with a selection |
+| `engine-selection-conflict` | the explicit engine's tags do not match the requested slot / network |
+| `no-engine-for-selection` | no usable candidate in that cell: the message names every blocked engine with its reason (`disabled` / `browser-tier-unavailable` / `missing-prerequisite` / `egress-unavailable` / `no-proxy-path`) plus the known unwired gaps for the cell (e.g. `google_shorts_browser` / `google_image_browser` / `google_video_browser` not registered). **No fallback to web or to the other region** |
+| `egress-unavailable` | explicit engine + `network:global`, but there is no proxy candidate or that engine's request layer cannot be forced onto a proxy |
+
+**Result note**: a selection-driven success appends `Selection: slot=… network=…; engine used …; candidates a -> b -> c. Excluded: x [reason], …` to `content`, so the engine actually used and every exclusion are visible. The cache key includes the selection. Details: manual topic `search_fetch_tool_manual("slot-network")`. Tests: `test/slot-network.test.mjs` (22 cases).
 
 ### Supported Engines
 

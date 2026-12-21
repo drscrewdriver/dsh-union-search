@@ -28,6 +28,11 @@ export const PLATFORM_DEFAULT_EGRESS: Record<string, string> = { wikipedia: "pro
 // 按平台与 cfg 解析代理：cfg.platformEgress 显式项优先 → PLATFORM_DEFAULT_EGRESS 兜底 → 否则 direct；
 // 只有判定为 proxy 且 httpsProxy 已配才返回 {host,port}，否则 null（走 global fetch）。
 export function resolvePlatformEgress(cfg: any, platform: string): { host: string; port: number } | null {
+  // 0.41.85（R8 / task_8.2）：地区=出口。cn（direct）→ 平台请求不走代理；global（proxy）→ 必须代理，
+  // 候选只有 httpsProxy（平台层沿用原口径）；缺了由 platformFetch 抛 egress-unavailable，不落回直连。
+  const region = cfg?.regionEgress === "proxy" ? "proxy" : cfg?.regionEgress === "direct" ? "direct" : "";
+  if (region === "direct") return null;
+  if (region === "proxy") return parseProxy(cfg?.httpsProxy);
   const table = cfg?.platformEgress;
   const explicit = table && typeof table === "object" && platform in table ? String(table[platform]) : "";
   const mode = explicit || PLATFORM_DEFAULT_EGRESS[platform] || "direct";
@@ -38,6 +43,10 @@ export function resolvePlatformEgress(cfg: any, platform: string): { host: strin
 // 平台取数封装：有代理→ httpsViaProxy（包装成 fetch-like 保留 .ok/.status/.json()/.text()）；无→ global fetch。
 async function platformFetch(url: string, init: any, cfg: any, platform: string): Promise<any> {
   const proxy = resolvePlatformEgress(cfg, platform);
+  if (cfg?.regionEgress === "proxy" && !proxy) {
+    // R8：network=global 必须走外部出口；平台层拿不到代理就报错，绝不静默直连。
+    throw new Error(`egress-unavailable: network=global requires a proxy for platform "${platform}" but httpsProxy is not configured`);
+  }
   if (proxy) {
     const r = await httpsViaProxy(url, proxy, { headers: init?.headers, signal: init?.signal, timeoutMs: 14000 });
     return {

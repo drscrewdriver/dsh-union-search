@@ -12,12 +12,14 @@ export const HELP_TOPICS = {
     "Failure shapes you can rely on: an anti-bot challenge page served with HTTP 200 (captcha or verification wording on a body under 1500 characters) is reported as an error rather than returned as content. A login-walled or client-rendered page returns only the server shell plus a note saying the content needs rendering - advance_fetch never executes scripts, so anything built by client-side hydration is simply absent. A selector that matched 0 nodes falls back to whole-page output with a note, so probe once without a selector when unsure. An engine turned off in plugin settings throws a message naming the settings path. Non-2xx responses throw with the HTTP status and final host, and more than 5 redirect hops abort.",
   "time-filters":
     "advanced_search timeRange accepts fixed tiers (day, week, month, year), a relative span such as 12h, 3d, 2w, 2mo or 1y, or an absolute date YYYY-MM-DD meaning published after that date. Engines that only expose fixed tiers (Tavily, SearXNG, DuckDuckGo) get your window mapped to the nearest one: up to 2 days -> day, up to 14 -> week, up to 90 -> month, otherwise year; engines with exact support honour the real count. A value that does not parse is ignored rather than rejected, so the search still runs unfiltered - check the note in the result when freshness matters.",
+  "slot-network":
+    "advanced_search slot and network pick engines at call time by the same ENGINE_TAGS (slot / network axes) the settings page shows. slot is one of web, news, baike, wiki, image, video, shorts, dev, or several separated by commas in priority order. network is cn (engines tagged cn, direct egress), global (engines tagged global, proxy egress) or auto (the default: both regions, cn candidates first). Omitting both, or passing only network:auto, keeps the default web routing; passing network alone means slot=web. Candidates are the enabled engines whose slot and network tags match, minus engines disabled in settings, minus browser-tier engines when the browser tier is switched off, tripped or unavailable, minus engines whose API key, CLI or instance prerequisite is missing. Inside each (slot, network) cell the order comes from the PREFERRED_SOURCES table, not from the global fallback order. An explicit engine stays strict and must itself carry the requested slot and network: a mismatch fails with engine-selection-conflict instead of substituting another engine. When no candidate is left the call fails with no-engine-for-selection and names every blocked candidate with its reason plus the known unwired gaps for that cell; it never falls back to web or to the other region. A successful selection result appends a Selection note naming the engine used, the ordered candidates and the exclusions.",
 };
 
 // 按工具名的入口：本手册只说这两个工具
 export const TOOL_TOPICS = {
   advance_fetch: ["fetch-types", "fields-syntax", "identity", "troubleshooting"],
-  advanced_search: ["time-filters", "engines"],
+  advanced_search: ["time-filters", "slot-network", "engines"],
 };
 // 会话首触去重：指导类文字只在同一会话里附一次。
 // 理由：工具返回值进的是会话历史，每次调用都附等于把同一段说明复制 N 份进上下文；

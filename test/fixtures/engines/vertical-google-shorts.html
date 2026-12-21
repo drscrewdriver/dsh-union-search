@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<!-- 形态样本（0.41.88 · task_4.11）：按 2026-12-21 二轮 findings 记录的 Google udm=39 DOM 事实构造：
+     div.WVV5ke[data-curl][data-surl][data-vid]，无 h3；innerText = 时长 + 标题 + 来源·作者；真链 youtube.com/shorts/<vid>。
+     不是真机抓取的原始 HTML（本轮未重新连网）；域名为示例。 -->
+<html lang="en"><head><meta charset="utf-8"><title>google shorts fixture</title></head><body>
+<div id="rso">
+  <div class="MjjYud"><div class="WVV5ke" data-curl="https://www.youtube.com/shorts/abc123XYZ_-" data-surl="https://www.youtube.com/shorts/abc123XYZ_-?feature=share" data-vid="abc123XYZ_-" data-pubr="YouTube">0:57 DeepSeek Harness Explained in 50 Seconds YouTube · Mehedi Hasan</div></div>
+  <div class="MjjYud"><div class="WVV5ke" data-curl="https://www.youtube.com/shorts/XdGk6P4YcEo" data-surl="https://www.youtube.com/shorts/XdGk6P4YcEo" data-vid="XdGk6P4YcEo" data-pubr="YouTube">1:12 智能体演示短视频 哔哩哔哩 · 某作者</div></div>
+  <div class="MjjYud"><div class="WVV5ke" data-curl="https://www.youtube.com/shorts/fallbackVid1" data-surl="https://www.youtube.com/shorts/fallbackVid1" data-vid="" data-pubr="YouTube">0:31 无 data-vid 时取 data-curl 回退</div></div>
+  <div class="MjjYud"><div class="WVV5ke" data-curl="https://www.google.com/url?q=https://example.test/x" data-surl="" data-vid="bad id!" data-pubr="Google">0:10 只有 Google 自域壳 → 丢弃</div></div>
+  <div class="MjjYud"><div class="WVV5ke" data-curl="https://www.youtube.com/shorts/abc123XYZ_-" data-vid="abc123XYZ_-" data-pubr="YouTube">0:57 重复卡 · 别人</div></div>
+</div>
+</body></html>

@@ -22,6 +22,8 @@ import {
   type RowResult,
   type RowSpec,
 } from "./row-extract";
+import { extractBaiduImageRows } from "./vertical-extract";
+import { extractGoogleVideoRows, extractGoogleShortsRows } from "./vertical-extract";
 
 /**
  * 浏览器实例的窗口形态（dsh-browser-cdp ≥1.22.0 的可选三态）。
@@ -104,6 +106,13 @@ export interface SerpEngine {
   buildUrl(query: string, page: number): string;
   /** 容器抽取规格。 */
   spec: RowSpec;
+  /**
+   * 自定义行抽取（0.41.85 浏览器垂直档）。给了它就用它代替 `extractRows(engine.spec)`：
+   * 百度图片的真图地址/源页地址藏在详情链接的 `objurl` / `fromurl` 查询参数里（且二次编码），
+   * 不是 DOM 文本，RowSpec 的「选一个子节点取文本/属性」表达不了，故单开一个钩子。
+   * `spec` 仍保留（文档 / 排障 / 兜底一致性），但本引擎不靠它抽行。
+   */
+  extract?: (html: string) => RowResult[];
   /** 真机备注（写进返回体的 note，方便排查）。 */
   note?: string;
   /**
@@ -114,6 +123,8 @@ export interface SerpEngine {
    * 必须经 `svc.resolveUrl` 换成真链——**解析不出来的行会被丢弃**，绝不把壳当结果交出。
    */
   resolveLinks?: boolean;
+  /** 需要解析跳转壳的引擎默认展开多少条（缺省 5；百度视频用 10）。 */
+  resolveLinksDefault?: number;
   /**
    * 抽取到 0 张卡时的**额外提示**（0.23.0-rc.11）。
    *
@@ -797,7 +808,7 @@ export async function browserSearch(
   }
 
   // ② 抽取
-  let all = extractRows(html, engine.spec);
+  let all = typeof engine.extract === "function" ? engine.extract(html) : extractRows(html, engine.spec);
 
   // ②-b 百度 AI 摘要（0.39.0-rc.5 · Phase G）。
   //
@@ -844,7 +855,7 @@ export async function browserSearch(
   // ③ 跳转壳解析（0.23.0-rc.11）：brave 的 href 只是中间态，真链要让浏览器逐条跟随。
   if (engine.resolveLinks === true && all.length > 0) {
     const limit = Math.min(
-      Math.max(Math.floor(Number(request.resolveLinks ?? DEFAULT_RESOLVE_LINKS)) || 0, 0),
+      Math.max(Math.floor(Number(request.resolveLinks ?? engine.resolveLinksDefault ?? DEFAULT_RESOLVE_LINKS)) || 0, 0),
       MAX_RESOLVE_LINKS,
     );
     // 1.22.0：同 browserSearch 的主抓取——形态三态整条透传，别在这里退化成只认 `false`
@@ -1093,7 +1104,14 @@ export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_
   // 0.24.10：Google 同样只显式点名——自动回退链里跑外网浏览器等于「用户什么都没点就开窗」。
   "google_browser",
   // 2026-12-04：HK 域同理，且它是「明确要 HK 结果」的意图，更不该被自动链带出来。
-  "google_hk_browser"];
+  "google_hk_browser",
+  // 0.41.85（2026-12-21）：6 个国内垂直浏览器档 —— 垂直结果不进普通 web 自动回退链（会污染通用搜索），
+  // 且搜狗资讯/百度视频在新 profile 下可能需人工过一次墙；统一只显式点名。
+  "baidu_news_browser", "baidu_baike_browser", "baidu_image_browser", "baidu_video_browser",
+  "sogou_news_browser", "so360_video_browser",
+  // 0.41.88（2026-12-21 二轮 E1-ready，task_4.11）：谷歌视频/短视频垂直浏览器档——同样是显式专用垂直档，
+  // 且需要 external/proxy 出口（network=global）；不进普通 web 自动回退链。
+  "google_video_browser", "google_shorts_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];
@@ -1188,6 +1206,21 @@ export interface SlotSerpSpec {
   blockedReason?: string;
   /** 该格已由哪个 HTTP 垂直档覆盖（避免重复建浏览器档）。 */
   coveredBy?: string;
+  /**
+   * 0.41.85（2026-12-21 真机复验解锁）：E1 格的**可执行**抽取规格。
+   * 只有 status="ready" 的格才填；模块末尾会用它们实例化真正的 SERP engine。
+   */
+  rowSpec?: RowSpec;
+  /** E1 格的自定义行抽取（百度图片：真链在 detail href 的 objurl/fromurl 参数里）。 */
+  extract?: (html: string) => RowResult[];
+  /** E1 格需要逐条解析跳转壳（百度视频的 baidu.com/link?url=…）。 */
+  resolveLinks?: boolean;
+  /** E1 格解析跳转壳的默认条数（缺省 5）。 */
+  resolveLinksDefault?: number;
+  /** engine label（仅 ready 格用；`<provider>_<slot>` 引擎的展示名）。 */
+  label?: string;
+  /** E1 真机备注（写进浏览器搜索返回的 notes）。 */
+  note?: string;
 }
 
 const g = (q: string, udm: string, page: number) =>
@@ -1196,26 +1229,147 @@ const g = (q: string, udm: string, page: number) =>
 /** 四家 × 槽 的浏览器档矩阵（Phase 4 主体，逐格带证据等级与结论）。 */
 export const SLOT_SERP: Record<string, Partial<Record<SerpSlot, SlotSerpSpec>>> = {
   baidu: {
-    news: { provider: "baidu", slot: "news", engineId: "baidu_news_browser", status: "blocked", evidence: "E3", minRows: 5, wallMarkers: ["wappass.baidu.com", "verify.baidu.com", "bioc-static", "ds_svcp.html"], blockedReason: "headless 真机 news 落滑块墙（bioc-static/ds_svcp）；G1 未过人工验证码 → 只记墙特征，不写选择器（findings §1.1）" },
-    baike: { provider: "baidu", slot: "baike", engineId: "baidu_baike_browser", status: "pending-evidence", evidence: "E2", minRows: 3, buildUrl: (q) => `https://baike.baidu.com/searchword/?word=${encodeURIComponent(q)}`, blockedReason: "词条直达入口已知，但 MARK_MODULE 段落抽取器未真机 E1 复核 → 待 G2 类补探后写选择器（findings §1.2）" },
-    image: { provider: "baidu", slot: "image", engineId: "baidu_image_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => `https://image.baidu.com/search/index?tn=baiduimage&word=${encodeURIComponent(q)}${page > 1 ? `&pn=${(page - 1) * 30}` : ""}`, blockedReason: "32 卡容器已知（cos-masonry），但真链是 detail 页 objURL 双重编码，G2 未定稿 → 不写选择器（findings §1.3）" },
-    video: { provider: "baidu", slot: "video", engineId: "baidu_video_browser", status: "blocked", evidence: "E3", minRows: 8, wallMarkers: ["wappass.baidu.com", "seccaptcha", "bioc-static"], blockedReason: "headless 真机 video 落滑块墙；G1 未过 → 只记墙特征（findings §1.4）" },
+    // 2026-12-21 真机复验（ego-lite Chrome 与本机 headless Chrome 均无滑块）：G1 解除，结构入 E1。
+    news: {
+      provider: "baidu", slot: "news", engineId: "baidu_news_browser", label: "百度资讯（浏览器）",
+      status: "ready", evidence: "E1", minRows: 5,
+      buildUrl: (q) => `https://www.baidu.com/s?tn=news&wd=${encodeURIComponent(q)}`,
+      rowSel: "#content_left > .result-op.c-container, #content_left > .result.old-pmd",
+      titleSel: "h3", linkSel: "h3 a",
+      rowSpec: {
+        row: "#content_left > .result-op.c-container, #content_left > .result.old-pmd",
+        url: { from: "child", sel: "h3 a", attr: "href" },
+        title: "h3",
+        baseUrl: "https://www.baidu.com/",
+      },
+      note: "2026-12-21 真机 10 卡（9 .result-op.c-container + 1 .result.old-pmd）；标题 h3 10/10；href 发布方直链；无滑块（旧记录 12-03 的滑块未复现）",
+    },
+    baike: {
+      provider: "baidu", slot: "baike", engineId: "baidu_baike_browser", label: "百度百科（浏览器）",
+      status: "ready", evidence: "E1", minRows: 3,
+      buildUrl: (q) => `https://baike.baidu.com/searchword/?word=${encodeURIComponent(q)}`,
+      rowSel: ".search-list-item.J-search-list-item",
+      titleSel: "a.result-title", linkSel: "a.result-title",
+      rowSpec: {
+        row: ".search-list-item.J-search-list-item",
+        url: { from: "child", sel: "a.result-title", attr: "href" },
+        title: "a.result-title",
+        snippet: ".result-content",
+        baseUrl: "https://baike.baidu.com/",
+      },
+      note: "2026-12-21 真机 10 张词条卡（.search-list-item.J-search-list-item）；标题 a.result-title、摘要 .result-content；href baike.baidu.com/item 直链",
+    },
+    image: {
+      provider: "baidu", slot: "image", engineId: "baidu_image_browser", label: "百度图片（浏览器）",
+      status: "ready", evidence: "E1", minRows: 8,
+      buildUrl: (q) => `https://image.baidu.com/search/index?tn=baiduimage&word=${encodeURIComponent(q)}`,
+      rowSel: "div[class*=\"img-cell-\"]", titleSel: "img[alt]", linkSel: "a[class*=\"img-container-\"]",
+      rowSpec: {
+        row: "div[class*=\"img-cell-\"]",
+        url: { from: "child", sel: "a[class*=\"img-container-\"]", attr: "href" },
+        title: "img[alt]",
+        baseUrl: "https://image.baidu.com/",
+      },
+      extract: extractBaiduImageRows,
+      note: "2026-12-21 真机 30 个 cell / 20 张带 alt 的图；旧类名 cos-masonry-container-item 已不在卡片上。行抽取走 extractBaiduImageRows：url=detail href 里二次编码的 fromurl（源页）→ 缺则 objurl（真图 URL）",
+    },
+    video: {
+      provider: "baidu", slot: "video", engineId: "baidu_video_browser", label: "百度视频（浏览器）",
+      status: "ready", evidence: "E1", minRows: 8,
+      buildUrl: (q) => `https://www.baidu.com/sf/vsearch?pd=video&tn=vsearch&ie=utf-8&wd=${encodeURIComponent(q)}`,
+      rowSel: "div.video_list.video_short", titleSel: ".video-title", linkSel: "a.small_img_con",
+      rowSpec: {
+        row: "div.video_list.video_short",
+        url: { from: "child", sel: "a.small_img_con", attr: "href" },
+        title: ".video-title",
+        baseUrl: "https://www.baidu.com/",
+        acceptShellPatterns: [/^https?:\/\/(?:www\.)?baidu\.com\/link\?url=/i],
+      },
+      resolveLinks: true, resolveLinksDefault: 10,
+      note: "2026-12-21 真机 10 张视频卡（div.video_list.video_short）；标题 .video-title；时长 .video_play_timer；href 是 baidu.com/link?url=… 跳转壳 → resolveLinks 逐条解析真链（默认 10 条），解析失败的行丢弃、绝不退回壳",
+    },
   },
   sogou: {
-    news: { provider: "sogou", slot: "news", engineId: "sogou_news_browser", status: "blocked", evidence: "E3", minRows: 5, wallMarkers: ["/captcha/", "antip="], blockedReason: "搜狗 news 入口需过 /captcha/?antip=（G5 未做）→ blocked（findings §1.1）" },
-    baike: { provider: "sogou", slot: "baike", engineId: "sogou_baike_browser", status: "blocked", evidence: "E3", minRows: 3, blockedReason: "搜狗百科五个检索入口全 404（G3/§5.6 已验，task_0.6）→ blocked，等真人复核" },
-    image: { provider: "sogou", slot: "image", engineId: "sogou_image_browser", status: "blocked", evidence: "E3", minRows: 8, blockedReason: "搜狗图片带 Referer+Cookie 仍 forbid（G4/§5.7，task_0.7）→ blocked" },
+    // 2026-12-21：zixun 入口在 ego-lite profile 下出过 9 张真新闻卡（无 captcha）；但同一入口在
+    // 全新 headless/headed Chrome profile 下仍被 302 到 /captcha/?antip=new_hd。→ 墙是"按 profile/出口"的，
+    // 引擎可上线（真机结构 E1），但必须如实按 bot-wall 报错并允许人工过验证（auto 形态会升级可见窗口）。
+    news: {
+      provider: "sogou", slot: "news", engineId: "sogou_news_browser", label: "搜狗资讯（浏览器）",
+      status: "ready", evidence: "E1", minRows: 5,
+      buildUrl: (q) => `https://www.sogou.com/zixun?tab=news&query=${encodeURIComponent(q)}`,
+      rowSel: "li.result-card-wrap", titleSel: ".news-title", linkSel: "a[href]",
+      rowSpec: {
+        row: "li.result-card-wrap",
+        url: { from: "child", sel: "a[href]", attr: "href" },
+        title: ".news-title",
+        baseUrl: "https://www.sogou.com/",
+      },
+      note: "2026-12-21 真机（ego-lite profile）9 张新闻卡：li.js-result-card-data.result-card-wrap > article.result-card；标题 span.news-title；发布方直链。⚠️ 新 Chrome profile 同一入口可能被 302 到 /captcha/?antip=new_hd（需人工过验证）；入口是 zixun 而非 web?type=2（后者只混 2 条新闻）",
+    },
+    baike: {
+      provider: "sogou", slot: "baike", engineId: "sogou_baike_browser",
+      status: "blocked", evidence: "E3", minRows: 3,
+      blockedReason: "2026-12-21 真机复核：sogou.com/baike?tab=baike 入口活着，但 5 张卡 / 12 个链接全部指向 baike.baidu.com、baike.sogou.com/item 为 0 → 无原生搜狗百科内容（聚合百度百科）→ 不单列引擎（避免与百度百科重复）",
+    },
+    image: {
+      provider: "sogou", slot: "image", engineId: "sogou_image_browser",
+      status: "blocked", evidence: "E3", minRows: 8,
+      blockedReason: "2026-12-21 真机复核：pic.sogou.com 无验证码但 37 个 .img-layout 全是与 query 无关的占位/诱饵图（古装男子/栅栏肖像 8192×5469，query 完全不相关）→ G4 未闭合，需登录态或真人复核，不接",
+    },
     video: { provider: "sogou", slot: "video", engineId: "sogou_video_browser", status: "covered-by-http", evidence: "E1", coveredBy: "sogou-video", blockedReason: "列表结构 E1 且 /vc/np 小写 base32 可解真链（G6 消解）→ 已做成 HTTP 档 sogou-video，无需浏览器档" },
   },
   so360: {
     // 其余三槽（news/baike/image）已由 HTTP 档覆盖，不重复建。
-    video: { provider: "so360", slot: "video", engineId: "so360_video_browser", status: "blocked", evidence: "E3", minRows: 8, buildUrl: (q, page) => `https://www.so.com/s?q=${encodeURIComponent(q)}&src=video${page > 1 ? `&pn=${page}` : ""}`, blockedReason: "直连 res-list 7 块全官方站/下载/广告（§5.5，task_0.10）；G7 未定 tv.360kan 落点 → 入口已知但结果卡容器未知，禁写选择器" },
+    // 2026-12-21 真机：so.com/s?src=video 仍是 7 块下载/官网/广告混排（旧结论成立）；真入口是 tv.360kan.com/s?q=。
+    video: {
+      provider: "so360", slot: "video", engineId: "so360_video_browser", label: "360 视频（浏览器）",
+      status: "ready", evidence: "E1", minRows: 8,
+      buildUrl: (q) => `https://tv.360kan.com/s?q=${encodeURIComponent(q)}`,
+      rowSel: "li.v-list-item", titleSel: ".v-item__title", linkSel: "a.v-item",
+      rowSpec: {
+        row: "li.v-list-item",
+        url: { from: "child", sel: "a.v-item", attr: "href" },
+        title: ".v-item__title",
+        snippet: ".v-item__extra",
+        baseUrl: "https://tv.360kan.com/",
+      },
+      note: "2026-12-21 真机：真入口 tv.360kan.com/s?q=（so.com src=video 仍是下载/官网/广告混排，已弃用）；20 张 a.v-item 视频卡（爱奇艺/众播新闻/量子位/哔哩哔哩），标题 .v-item__title、时长 .v-item__time、来源·日期 .v-item__extra；li.v-list-item 里无 a.v-item 的广告/相关搜索会被自然跳过",
+    },
   },
   google: {
     // news 已由 googlenews(RSS) HTTP 覆盖；wiki 由 wikipedia HTTP 覆盖。
-    image: { provider: "google", slot: "image", engineId: "google_image_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => g(q, "udm=2&hl=en", page), blockedReason: "udm=2 参数已知，但出口 IP 被判异常（/sorry），DOM 未抓（G8）→ 不写选择器；不入主线（spec 决策）" },
-    video: { provider: "google", slot: "video", engineId: "google_video_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => g(q, "udm=vids&hl=en", page), blockedReason: "udm=vids 参数已知（不复用 udm=14），DOM 未真机验证（G8）→ 不写选择器" },
-    shorts: { provider: "google", slot: "shorts", engineId: "google_shorts_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => g(q, "udm=39&hl=en", page), blockedReason: "短视频独立 tab udm=39（与 udm=vids 不同构），DOM 未抓（G8）→ 不写选择器" },
+    // 2026-12-21 二轮：ego 浏览器切到外部代理出口后，image/video/shorts 三档全部正常加载、无 /sorry、DOM 可读（G8 解除）。
+    // video / shorts 的真链直接写在卡片属性里（data-curl/data-surl/data-vid）→ E1，已接线为 live 引擎（task_4.11）。
+    // image 的 DOM 只有 data:image 缩略图，真链要逐张点开预览（click）才能拿来源/大图 → 仍 pending-evidence，不写选择器。
+    image: { provider: "google", slot: "image", engineId: "google_image_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => g(q, "udm=2&hl=en", page), blockedReason: "2026-12-21 二轮：ego 代理出口下 udm=2 正常加载（33 张 data:image 缩略图、G8 已解除），但真链需逐张点开预览（click/preview 取来源与大图）→ 纯 DOM 选择器抽不到真链，不写选择器、暂不注册" },
+    video: {
+      provider: "google", slot: "video", engineId: "google_video_browser", label: "谷歌视频（浏览器）",
+      status: "ready", evidence: "E1", minRows: 5,
+      buildUrl: (q, page) => g(q, "udm=vids&hl=en", page),
+      rowSel: "div.PmEWq.wHYlTd[data-curl], div.PmEWq.wHYlTd[data-surl]", titleSel: "h3", linkSel: "div.PmEWq.wHYlTd[data-curl]",
+      rowSpec: {
+        row: "div.PmEWq.wHYlTd[data-curl], div.PmEWq.wHYlTd[data-surl]",
+        url: { from: "self", attr: "data-curl" },
+        title: "h3",
+        snippet: "div.PmEWq.wHYlTd[data-pubr]",
+        baseUrl: "https://www.google.com/",
+      },
+      extract: extractGoogleVideoRows,
+      note: "2026-12-21 二轮 ego 代理出口实测（findings）：udm=vids 真实视频结果 h3 ×10；卡片 div.PmEWq.wHYlTd 带 data-curl / data-surl / data-pubr，a[href] 是 /goto?url=… 壳 → 行抽取走 extractGoogleVideoRows 直取卡片属性（只收绝对 http(s) 且非 google 域），壳链绝不交给模型；本条代码按 findings 记录的结构实现，本轮未重新真机抓 DOM",
+    },
+    shorts: {
+      provider: "google", slot: "shorts", engineId: "google_shorts_browser", label: "谷歌短视频（浏览器）",
+      status: "ready", evidence: "E1", minRows: 5,
+      buildUrl: (q, page) => g(q, "udm=39&hl=en", page),
+      rowSel: "div.WVV5ke[data-vid]", linkSel: "div.WVV5ke[data-vid]",
+      rowSpec: {
+        row: "div.WVV5ke[data-vid], div[data-vid][data-curl], div[data-vid][data-surl]",
+        url: { from: "self", attr: "data-surl" },
+        baseUrl: "https://www.google.com/",
+      },
+      extract: extractGoogleShortsRows,
+      note: "2026-12-21 三十轮真机校准（headless Edge 经本地 HTTP 代理抓 udm=39 = DeepSeek Harness 落盘 8 张 div.WVV5ke）：真链 = https://www.youtube.com/shorts/<data-vid>（data-curl/data-surl 同值）；标题在 [role=heading] span.Yt787（整卡 innerText 会粘「0:57…YouTube · 作者…日期」，不再用整卡拼接）；发布信息在 span.E51IV（如「YouTube · Mehedi Hasan」），可回退 data-pubr + aria-label",
+    },
   },
 };
 
@@ -1237,5 +1391,31 @@ export function buildSlotUrl(provider: string, slot: SerpSlot, query: string, pa
  */
 export function slotSerpMayHaveSelectors(spec: SlotSerpSpec): boolean {
   return spec.evidence === "E1";
+}
+
+/**
+ * 0.41.85（2026-12-21 真机复验解锁）：把 E1 的垂直格实例化成真正可跑的 SERP engine。
+ *
+ * 现状：8 格 ready —— baidu news/baike/image/video、sogou news、so360 video（tv.360kan.com）、google video（udm=vids）、google shorts（udm=39）。
+ * 其余仍 blocked / pending-evidence / covered-by-http，**不注册**（不会出现点了必失败的幽灵引擎）。
+ * engine key = engineId 去掉 `_browser`（如 `baidu_news`）；`BROWSER_PROVIDER_IDS[engineId] → key`
+ * 让既有 `isBrowserProvider(engine)` / `BROWSER_PROVIDER_IDS[engine]` 分派路径零改动可用。
+ */
+export const SLOT_READY_ENGINE_IDS: string[] = [];
+for (const spec of listSlotSerp()) {
+  if (spec.status !== "ready" || typeof spec.buildUrl !== "function" || !spec.rowSpec) continue;
+  const key = spec.engineId.replace(/_browser$/i, "");
+  const rowSpec = spec.rowSpec;
+  SERP_ENGINES[key] = {
+    id: key,
+    label: spec.label ?? `${spec.provider} · ${spec.slot}`,
+    buildUrl: spec.buildUrl,
+    spec: rowSpec,
+    ...(spec.extract ? { extract: spec.extract } : {}),
+    ...(spec.resolveLinks ? { resolveLinks: true, resolveLinksDefault: spec.resolveLinksDefault ?? 5 } : {}),
+    ...(spec.note ? { note: spec.note } : {}),
+  };
+  BROWSER_PROVIDER_IDS[spec.engineId] = key;
+  SLOT_READY_ENGINE_IDS.push(spec.engineId);
 }
 //#endregion

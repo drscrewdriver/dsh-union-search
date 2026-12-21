@@ -106,6 +106,18 @@ export const ENGINE_TAGS: Record<string, EngineTags> = {
   // 0.41.4（改动 3c）：bing 浏览器接续档 —— 必须与 BROWSER_TIER_ENGINES 的**顺序**一致
   // （test/engine-tags §3 要求逐字相等）。captcha 记 low：真机取证 10/10 行、零验证码。
   bing_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "low", evidence: "0.41.4 真机 10/10 行（h2/h2 a/.b_caption p 各 10/10）；接续档，仅 bing 降级时插入一次" },
+  // 0.41.85（2026-12-21 真机复验解锁）：6 个国内垂直浏览器档（E1）。插入顺序必须与
+  // route.ts 的 BROWSER_TIER_ENGINES 一致（engine-tags §3 逐字比对 browser-free 列表）。
+  baidu_news_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "low", slot: "news", evidence: "2026-12-21 真机 10 卡（.result-op.c-container×9 + .result.old-pmd×1），标题 h3，href 直链，无滑块" },
+  baidu_baike_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "low", slot: "baike", evidence: "2026-12-21 真机 10 卡（.search-list-item.J-search-list-item），标题 a.result-title，摘要 .result-content，item 直链" },
+  baidu_image_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "low", slot: "image", evidence: "2026-12-21 真机 30 cell / 20 张带 alt 图；url=detail href 的 fromurl（源页）→ objurl 兜底" },
+  baidu_video_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "low", slot: "video", evidence: "2026-12-21 真机 10 卡（div.video_list.video_short），标题 .video-title；href 是 baidu.com/link 壳 → resolveLinks 解析" },
+  sogou_news_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "high", slot: "news", evidence: "2026-12-21 真机 ego-lite 9 张新闻卡（li.result-card-wrap，.news-title）；新 Chrome profile 仍会 302 /captcha → 需人工过验证" },
+  so360_video_browser: { browser: "browser-free", billing: "free", network: "cn", captcha: "none", slot: "video", evidence: "2026-12-21 真机 tv.360kan.com/s?q= 20 张 a.v-item 视频卡（.v-item__title/.v-item__extra），来源+日期+时长" },
+  // 0.41.88（task_4.11 · 2026-12-21 二轮 ego 代理出口实测，G8 解除）：谷歌视频 / 短视频浏览器垂直档。
+  // 顺序须与 route.ts BROWSER_TIER_ENGINES 末尾两条一致（engine-tags §3 逐字比对 browser-free 列表）。
+  google_video_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", slot: "video", evidence: "2026-12-21 二轮 ego 代理出口实测 udm=vids：h3 ×10，卡片 div.PmEWq.wHYlTd 带 data-curl/data-surl/data-pubr（真链如 youtube.com/watch?v=…）；需外部代理出口，否则 /sorry" },
+  google_shorts_browser: { browser: "browser-free", billing: "free", network: "global", captcha: "high", slot: "shorts", evidence: "2026-12-21 二轮 ego 代理出口实测 udm=39：9 张 Shorts 卡 div.WVV5ke[data-curl][data-surl][data-vid]（无 h3），真链 youtube.com/shorts/<vid>；三十轮 headless Edge 经本地代理真机落盘 8 卡（vertical-google-shorts-live.html）验证行抽取；需外部代理出口，否则 /sorry" },
   // 0.25.0-0.38.0 阶梯：14 个新引擎四轴档位（evidence 记发布版本与判定依据）
   degoog: { browser: "no-browser", billing: "free", network: "global", captcha: "none", evidence: "0.25.0：自建实例池（需自己部署）；实例级冷却，无实例=不可用" },
   brave_api: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "0.26.0：官方 API $5/1000 次；与 brave_browser 同名不同 id（避开 egress 拒发表）" },

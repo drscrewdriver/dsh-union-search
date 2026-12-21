@@ -225,3 +225,73 @@ test("站内检索路径判定为 aggregate（真机百度 rel_base_realtime 实
   // 但站内检索 URL 本身仍是「可用」的（数据层保留），只是 kind=aggregate
   assert.equal(isUsableResultUrl("https://www.baidu.com/s?tn=news"), true);
 });
+
+// ───────────────── 跳转壳分类（0.41.88 · task_4.13） ─────────────────
+test("classifyResultShell：五类已知壳逐类识别；非壳/相对/畸形输入返回 null", async () => {
+  const { classifyResultShell } = await import("../lib/index.js");
+  assert.equal(classifyResultShell("http://www.baidu.com/link?url=AAA"), "baidu-link");
+  assert.equal(classifyResultShell("https://www.baidu.com/link?url="), "baidu-link", "空 url 值仍是百度壳形态");
+  assert.equal(classifyResultShell("https://e.so.com/search/eclk?p=abc&k=1"), "so360-eclk");
+  assert.equal(classifyResultShell("https://v.sogou.com/vc/np?type=play&link=NB2W45DF"), "sogou-vc-play");
+  assert.equal(classifyResultShell("https://www.sogou.com/vc/np?type=play&link=xyz"), "sogou-vc-play");
+  assert.equal(classifyResultShell("https://www.google.com/goto?url=opaque"), "google-goto");
+  assert.equal(classifyResultShell("https://www.google.com.tw/goto?url=opaque"), "google-goto", "地区域名同样识别");
+  assert.equal(classifyResultShell("https://www.google.com/url?q=https%3A%2F%2Fexample.com&sa=U"), "google-url");
+  assert.equal(classifyResultShell("https://www.google.com/url?url=https://example.com"), "google-url");
+  // 不是壳：普通结果页、搜索引擎自身别的路径、明文无查询参数的 /url、相对路径、畸形/非字符串
+  assert.equal(classifyResultShell("https://www.deepseek.com/harness/"), null);
+  assert.equal(classifyResultShell("https://www.baidu.com/s?wd=x"), null, "百度检索页不是 /link 壳");
+  assert.equal(classifyResultShell("https://e.so.com/search/other?p=1"), null);
+  assert.equal(classifyResultShell("https://v.sogou.com/vc/np?type=other&link=x"), null, "非 type=play 不算视频壳");
+  assert.equal(classifyResultShell("https://www.google.com/search?q=x"), null);
+  assert.equal(classifyResultShell("https://www.google.com/url"), null, "无 q/url 参数不算壳");
+  assert.equal(classifyResultShell("https://www.google.com/url?sa=U"), null);
+  assert.equal(classifyResultShell("https://notgoogle.com/goto?url=x"), null, "域名后缀伪造不算 google 壳");
+  assert.equal(classifyResultShell("/link?url=rel"), null, "相对路径不算（requireAbsolute 先拦）");
+  assert.equal(classifyResultShell("not a url"), null);
+  assert.equal(classifyResultShell(""), null);
+  assert.equal(classifyResultShell(null), null);
+  assert.equal(classifyResultShell(undefined), null);
+});
+
+test("isAcceptedShell：只有有跟随实现的种类能被收下；其余壳声明了也不放行", async () => {
+  const { isAcceptedShell } = await import("../lib/index.js");
+  assert.equal(isAcceptedShell("http://www.baidu.com/link?url=AAA", ["baidu-link"]), true);
+  assert.equal(isAcceptedShell("https://www.google.com/goto?url=x", ["google-goto"]), true);
+  assert.equal(isAcceptedShell("http://www.baidu.com/link?url=AAA", ["google-goto"]), false, "声明的种类必须与壳种类匹配");
+  // 无跟随实现的壳：即便调用方声明其种类也不收下
+  assert.equal(isAcceptedShell("https://e.so.com/search/eclk?p=abc", ["so360-eclk"]), false);
+  assert.equal(isAcceptedShell("https://v.sogou.com/vc/np?type=play&link=xyz", ["sogou-vc-play"]), false);
+  assert.equal(isAcceptedShell("https://www.google.com/url?q=https://example.com", ["google-url"]), false);
+  assert.equal(isAcceptedShell("http://www.baidu.com/link?url=AAA", []), false, "空声明 = 不收壳");
+  assert.equal(isAcceptedShell("http://www.baidu.com/link?url=AAA", undefined), false);
+  assert.equal(isAcceptedShell("https://www.deepseek.com/harness/", ["baidu-link"]), false, "真链不是壳");
+});
+
+test("extractRows(acceptShellKinds)：收下声明的壳供 resolveLinks 跟随；未声明的壳/无跟随实现的壳仍被丢弃", async () => {
+  const { classifyResultShell } = await import("../lib/index.js");
+  const html = `<div id="content_left">
+    <div class="result c-container"><h3><a href="http://www.baidu.com/link?url=AAA">百度视频壳卡</a></h3></div>
+    <div class="result c-container"><h3><a href="https://www.google.com/goto?url=opaque">谷歌新闻壳卡</a></h3></div>
+    <div class="result c-container"><h3><a href="https://e.so.com/search/eclk?p=ad">360 广告壳卡</a></h3></div>
+    <div class="result c-container"><h3><a href="https://v.sogou.com/vc/np?type=play&link=LOWER">搜狗播放壳卡</a></h3></div>
+    <div class="result c-container"><h3><a href="https://www.deepseek.com/harness/">直链真结果</a></h3></div>
+  </div>`;
+  const spec = { row: ".c-container", url: { from: "href", sel: "h3 a" }, title: "h3" };
+  // 无声明：所有壳被默认拒绝表挡住，只剩直链
+  assert.deepEqual(extractRows(html, spec).map((r) => r.url), ["https://www.deepseek.com/harness/"]);
+  // 只声明百度壳：只多出百度壳卡；谷歌 /goto 仍被拒
+  assert.deepEqual(extractRows(html, { ...spec, acceptShellKinds: ["baidu-link"] }).map((r) => r.url).sort(),
+    ["http://www.baidu.com/link?url=AAA", "https://www.deepseek.com/harness/"].sort());
+  // 声明百度 + 谷歌 /goto：两类壳被收下；360 eclk、搜狗 /vc/np 声明了也不收（无跟随实现）
+  const rows = extractRows(html, { ...spec, acceptShellKinds: ["baidu-link", "google-goto", "so360-eclk", "sogou-vc-play"] });
+  assert.deepEqual(rows.map((r) => r.url).sort(),
+    ["http://www.baidu.com/link?url=AAA", "https://www.google.com/goto?url=opaque", "https://www.deepseek.com/harness/"].sort());
+  // 收下的都是可分类的壳（调用方据此走 resolveLinks），且直链自带 kind=web
+  assert.equal(classifyResultShell(rows.find((r) => r.url.includes("baidu.com/link")).url), "baidu-link");
+  assert.equal(classifyResultShell(rows.find((r) => r.url.includes("google.com/goto")).url), "google-goto");
+  assert.equal(rows.find((r) => r.url.includes("deepseek.com")).kind, "web");
+  // acceptShellPatterns 旧接口保持可用（向后兼容）
+  const old = extractRows(html, { ...spec, acceptShellPatterns: [/baidu\.com\/link/i] });
+  assert.deepEqual(old.map((r) => r.url).sort(), ["http://www.baidu.com/link?url=AAA", "https://www.deepseek.com/harness/"].sort());
+});

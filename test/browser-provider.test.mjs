@@ -27,7 +27,8 @@ test("全部 _browser 引擎都进了 ALL_ENGINES，且 id 与 SERP 引擎表一
   const ids = Object.keys(BROWSER_PROVIDER_IDS);
   // rc.11：brave_browser 转正后是第 7 个
   // 0.41.4：+bing_browser（接续档，只在 bing 降级时定向插入）→ 10 个
-  assert.deepEqual(ids.sort(), ["baidu_browser", "bing_browser", "brave_browser", "ecosia_browser", "google_browser", "google_hk_browser", "mojeek_browser", "so360_browser", "sogou_browser", "yandex_browser"]);
+  // 0.41.85：+6 国内垂直浏览器档 → 16 个；0.41.88（task_4.11）：+google_video_browser / google_shorts_browser → 18 个
+  assert.deepEqual(ids.sort(), ["baidu_baike_browser", "baidu_browser", "baidu_image_browser", "baidu_news_browser", "baidu_video_browser", "bing_browser", "brave_browser", "ecosia_browser", "google_browser", "google_hk_browser", "google_shorts_browser", "google_video_browser", "mojeek_browser", "so360_browser", "so360_video_browser", "sogou_browser", "sogou_news_browser", "yandex_browser"]);
   for (const id of ids) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 未进 ALL_ENGINES`);
     const serpId = BROWSER_PROVIDER_IDS[id];

@@ -169,6 +169,33 @@ export const DEFAULT_EGRESS = { ddg: "proxy", "ddg-lite": "proxy",
 // 依 engineEgress（显式）→ DEFAULT_EGRESS（兜底）+ 代理候选决定某引擎出口。
 // 0.24.8：不再只看 httpsProxy——候选由 proxy-follow 的跟随状态给出（cdp 优先、本插件兜底）。
 // 返回 {proxy}（单条，兼容旧调用方）与 {proxies}（有序候选，供回退环用）；undefined = 直连。
+// 0.41.85（R8 / task_8.2）：地区=出口。provider.search 在调用方显式给出 slot/network 时把
+// regionEgress: "direct" | "proxy" 写进本次请求的配置副本：
+//   · "direct"（network=cn）→ 一律直连（忽略 engineEgress 的 proxy 写入）；
+//   · "proxy"（network=global）→ 一律走代理（NEVER_PROXY_ENGINES 的国内硬闸仍优先，但那些引擎都标 cn，
+//     根本不会进 global 候选）；没有代理候选时返回 undefined，由调用方的 egress-unavailable 预检拦截，
+//     不会落到直连。
+export function regionEgressMode(cfg: any): "direct" | "proxy" | undefined {
+  const r = cfg?.regionEgress;
+  return r === "direct" || r === "proxy" ? r : undefined;
+}
+
+// 本次可用的代理候选（HTTP 隧道口径）：跟随状态里的 cdp 候选优先，旧 httpsProxy 兜底。
+// 只供 R8 的 global 出口预检使用——返回空数组就是「没有外部出口可用」。
+export function httpProxyCandidates(cfg: any, follow?: { proxies: { raw?: string }[] } | null): ProxyTarget[] {
+  const live = follow ?? getActiveFollow();
+  const out: ProxyTarget[] = [];
+  for (const item of Array.isArray(live?.proxies) ? live!.proxies : []) {
+    const parsed = parseProxy(item?.raw);
+    if (parsed) out.push(parsed);
+  }
+  if (out.length === 0) {
+    const legacy = parseProxy(cfg?.httpsProxy);
+    if (legacy) out.push(legacy);
+  }
+  return out;
+}
+
 export function resolveEgress(
   cfg: any,
   engine: string,
@@ -177,7 +204,11 @@ export function resolveEgress(
   const table = cfg?.engineEgress;
   const explicit = table && typeof table === "object" && engine in table ? String(table[engine]) : undefined;
   // 与浏览器层同一条归一化规则（0.23.0-rc.10）：用户手填 " Proxy " / "PROXY" 也算 proxy。
-  const mode = String(explicit ?? DEFAULT_EGRESS[engine] ?? "direct").trim().toLowerCase();
+  let mode = String(explicit ?? DEFAULT_EGRESS[engine] ?? "direct").trim().toLowerCase();
+  // 0.41.85（R8）：地区=出口覆盖表内默认（硬闸优先）。
+  const region = regionEgressMode(cfg);
+  if (region === "direct") mode = "direct";
+  else if (region === "proxy" && !NEVER_PROXY_ENGINES.includes(engine)) mode = "proxy";
   if (mode !== "proxy") return undefined;
   if (NEVER_PROXY_ENGINES.includes(engine)) return undefined;
   const live = follow ?? getActiveFollow();
@@ -192,7 +223,8 @@ export function resolveEgress(
     if (legacy) candidates.push(legacy);
   }
   if (candidates.length === 0) return undefined;
-  return { proxy: candidates[0], proxies: candidates };
+  // R8：regionEgress="proxy"（显式 network=global）→ strict：fetchRaw 代理全挂时不回落直连。
+  return { proxy: candidates[0], proxies: candidates, ...(region === "proxy" ? { strict: true } : {}) };
 }
 
 // ---- 段 5 · rc.2（egress Phase 2 / task_2.2）：浏览器层出口 ----
@@ -206,7 +238,10 @@ export function resolveEgress(
 export const NEVER_PROXY_BROWSER_ENGINES = ["baidu_browser", "so360_browser", "sogou_browser",
   // 0.41.4（改动 3c）：bing_browser 落 cn.bing.com（国内直连可达）。
   // 与百度/360 同理：经海外代理反而更容易拿到降级页/被重定向，硬闸直连。
-  "bing_browser"];
+  "bing_browser",
+  // 0.41.85（2026-12-21）：6 个国内垂直浏览器档 —— 一律直连（经海外代理更易撞百度/搜狗风控）。
+  "baidu_news_browser", "baidu_baike_browser", "baidu_image_browser", "baidu_video_browser",
+  "sogou_news_browser", "so360_video_browser"];
 /**
  * 外网浏览器档：默认走代理，落 'proxy' 槽，且**恒有头**（无头下这些站是超时/挑战，看不到窗口就没法过）。
  *
@@ -219,7 +254,9 @@ export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "moj
   // 0.24.10：Google（udm=14）属外网档，窗口形态先沿用档位默认；按引擎的形态开关在 0.24.11 落地。
   "google_browser",
   // 2026-12-04：HK 域与 .com 同为外网档（同一套代理/窗口策略），只是落点不同。
-  "google_hk_browser"];
+  "google_hk_browser",
+  // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直档同属外网档（默认代理 + 有头，network=global）。
+  "google_video_browser", "google_shorts_browser"];
 
 /**
  * 浏览器实例的窗口形态（与 dsh-browser-cdp ≥1.22.0 的 `QuickSearchWindowMode` 同义）。
@@ -238,6 +275,9 @@ export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
   google_browser: "proxy",
   // 2026-12-04：HK 域同理。
   google_hk_browser: "proxy",
+  // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直档同属外网档，默认走代理。
+  google_video_browser: "proxy",
+  google_shorts_browser: "proxy",
 };
 /**
  * 解析某引擎的浏览器出口：{slotKey, proxy, headless}。
@@ -275,7 +315,13 @@ export function resolveBrowserEgress(cfg: any, engine: string): { slotKey: strin
     return { slotKey, proxy, headless, ...(note ? { note } : {}) };
   };
   if (NEVER_PROXY_BROWSER_ENGINES.includes(id)) return finish("direct", "");
-  const mode = picked.mode ?? String(DEFAULT_BROWSER_EGRESS[id] ?? "direct");
+  // 0.41.85（R8）：地区=出口。cn → 直连（国内浏览器档本来也全在硬闸里）；global → 强制 proxy，
+  // 忽略 browserEgress 显式写的 direct。代理候选为空时下面返回 direct + 空 proxy，由
+  // browserEgressVerdict(must-proxy) 判 proxy-required，不会静默直连。
+  const region = regionEgressMode(cfg);
+  let mode = picked.mode ?? String(DEFAULT_BROWSER_EGRESS[id] ?? "direct");
+  if (region === "direct") mode = "direct";
+  else if (region === "proxy") mode = "proxy";
   if (mode !== "proxy") return finish("direct", "");
   // 0.24.8：浏览器档优先跟随 cdp 的候选（取第一条合法项），本插件 browserProxy 退为后备。
   // 只剥 userinfo——Chromium 的 --proxy-server 不吃凭据，带 @ 的值会被整条扔掉（见 checkBrowserProxy）。
@@ -484,7 +530,7 @@ export async function fetchRaw(
   url,
   signal,
   acceptLang?,
-  egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[] },
+  egress?: { proxy?: ProxyTarget; proxies?: ProxyTarget[]; strict?: boolean },
   extraHeaders?: Record<string, string>,
 ) {
   // 单次请求超时 12s，避免挂起被当成 Connection error（0.11.5 起走 ALPN https 基元）
@@ -502,9 +548,15 @@ export async function fetchRaw(
         : egress?.proxy ? [egress.proxy] : [];
       if (candidates.length > 0) {
         try {
-          result = await withProxyFallback(candidates, (proxy) =>
+          // 0.41.85（P0 修复）：withProxyFallback 返回的是 { value, proxy, note } 外壳，必须取 .value。
+          // 旧代码把外壳直接塞给下方 `const { status, ok, text } = result` → 四个字段全 undefined，
+          // 代理成功也报 `HTTP undefined`（googlenews / naver / daum 等默认 proxy 的引擎经代理必现）。
+          const proxied = await withProxyFallback(candidates, (proxy) =>
             httpsViaProxy(url, proxy, { headers, signal: ctrl.signal, timeoutMs: 14000 }));
+          result = proxied.value;
         } catch (proxyError) {
+          // R8：显式地区=global（egress.strict）时出口只能是代理，代理全挂就如实报错，绝不静默改道直连。
+          if (egress?.strict) throw proxyError;
           // 代理全挂 ≠ 目标不可达：直连再试一次，成功能救回结果；仍失败则报代理链错误（更有诊断价值）。
           try {
             result = await httpsFetchText(url, { headers, signal: ctrl.signal, timeoutMs: 14000 });
@@ -512,6 +564,9 @@ export async function fetchRaw(
             throw proxyError;
           }
         }
+      } else if (egress?.strict) {
+        // R8：strict 口径下没有候选就报错（预检之外的第二道防线，不落回直连）。
+        throw new Error("no proxy candidate for strict egress");
       } else {
         result = await httpsFetchText(url, { headers, signal: ctrl.signal, timeoutMs: 14000 });
       }

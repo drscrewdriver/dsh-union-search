@@ -114,10 +114,23 @@ export function extractSo360Image(jsonText: string): any[] {
     .filter(Boolean);
 }
 
+/**
+ * so360-image 的 JSON 请求 URL（纯函数，供离线回归断言）。
+ *
+ * 真机 2026-12-21 复验：`image.so.com/j?…&pn=0&rn=N` 现在只回 1 条（`total=699,end=false`），
+ * 而**不带 `pn`、改带 `sn=0`** 返回 18 条真实结果。旧代码把 `pn=0` 当首屏参数，导致
+ * 本引擎在 profile 里永远只有 1 条（< minRows 8 的 degraded）。故首屏不再发 `pn`：
+ * 只发 `sn=0&rn=N`（`sn` 是已加载条数，下一页会以它续）。
+ */
+export function so360ImageUrl(query: string, maxResults?: number): string {
+  const rn = String(Math.min(Math.max(maxResults ?? 10, 1), 30));
+  const params = new URLSearchParams({ q: query, sn: "0", rn });
+  return `${SO360_IMAGE_URL}?${params}`;
+}
+
 // so360-image（段 1 · rc.3）：360 图片走 JSON 通道，最省事。
 export async function searchSo360Image(query, maxResults, options, signal?) {
-  const params = new URLSearchParams({ q: query, pn: "0", rn: String(Math.min(Math.max(maxResults ?? 10, 1), 30)) });
-  const raw = await fetchHtmlWithRetry(`${SO360_IMAGE_URL}?${params}`, signal);
+  const raw = await fetchHtmlWithRetry(so360ImageUrl(query, maxResults), signal);
   const sources = extractSo360Image(raw);
   return { sources: uniqueSources(sources, maxResults ?? 10), truncated: false };
 }

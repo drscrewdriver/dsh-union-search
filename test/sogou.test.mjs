@@ -68,3 +68,14 @@ test("extractSogouVideo：无卡 / 无可解链接 → 空数组", () => {
   assert.deepEqual(extractSogouVideo("<html><body>nothing</body></html>"), []);
   assert.deepEqual(extractSogouVideo(""), []);
 });
+
+test("2026-12-21 回归：href 里 & 被序列化成 &amp; 时仍能取到卡片（真机 20 卡现状）", () => {
+  const token = b32EncodeLower("md5\t2\tnormal_play\thttps://www.bilibili.com/video/BV1esc/");
+  // 真机 v.sogou.com/v 的原始 HTML：/vc/np?type=play&amp;link=<token>&amp;query=…
+  // 旧提取正则只认 `?link=` / `&link=` → 整页 20 张卡被判 0 行。
+  const html = `<li class="cur short-video-item"><a href="/vc/np?type=play&amp;link=${token}&amp;query=x">x</a><div class="sort_lst_tit2">实体化链接卡</div><span class="short-video-author-name">UP主C</span><span class="short-video-date">2026-12-20</span></li>`;
+  const out = extractSogouVideo(html);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].url, "https://www.bilibili.com/video/BV1esc/");
+  assert.equal(out[0].title, "实体化链接卡");
+});

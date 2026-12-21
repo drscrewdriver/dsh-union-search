@@ -62,7 +62,11 @@ function cardBlocks(html: string): string[] {
 export function extractSogouVideo(html: string): any[] {
   const sources: any[] = [];
   const seen = new Set<string>();
-  for (const block of cardBlocks(html)) {
+  // 真机 2026-12-21 复验：v.sogou.com/v 的卡片 href 现在把 `&` 序列化成 `&amp;`
+  // （`/vc/np?type=play&amp;link=<token>`），旧正则只认 `?link=` / `&link=`，整页 20 张卡被判 0 行。
+  // 先把 HTML 实体还原成裸 `&` 再切块/取 token；标题随后仍走 decodeEntities，不受影响。
+  const normalized = String(html ?? "").replace(/&amp;/gi, "&");
+  for (const block of cardBlocks(normalized)) {
     const token = block.match(/\/vc\/np\?[^"]*?[?&]link=([a-z2-7]+)/)?.[1];
     if (!token) continue;
     const url = resolveSogouVideoLink(token);

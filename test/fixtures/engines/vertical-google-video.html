@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<!-- 形态样本（0.41.88 · task_4.11）：按 2026-12-21 二轮 findings 记录的 Google udm=vids DOM 事实构造：
+     标题卡 div.PmEWq.wHYlTd 带 data-curl / data-surl / data-pubr，h3 为标题，a[href] 是 /goto?url=… 壳。
+     不是真机抓取的原始 HTML（本轮未重新连网）；域名为示例。 -->
+<html lang="en"><head><meta charset="utf-8"><title>google video fixture</title></head><body>
+<div id="rso">
+  <div class="MjjYud"><div class="PmEWq wHYlTd" data-curl="https://www.youtube.com/watch?v=9F9x3MufdMQ" data-surl="https://www.youtube.com/watch?v=9F9x3MufdMQ&amp;feature=share" data-pubr="YouTube"><a href="/goto?url=9F9x3MufdMQ"><h3>DeepSeek Harness Developer Preview</h3></a><div>00:57</div></div></div>
+  <div class="MjjYud"><div class="PmEWq wHYlTd" data-surl="https://www.bilibili.com/video/BV1xx411c7mD" data-pubr="哔哩哔哩"><h3>DeepSeek Harness 实战演示</h3><div>12:03</div></div></div>
+  <div class="MjjYud"><div class="PmEWq wHYlTd" data-curl="https://www.google.com/url?q=https://example.test/shell" data-surl="https://vimeo.com/123456789" data-pubr="Vimeo"><h3>自域属性被拒后退 data-surl</h3></div></div>
+  <div class="MjjYud"><div class="PmEWq wHYlTd" data-curl="https://www.google.com/url?q=https://example.test/only-shell" data-pubr="Google"><h3>只有 Google 自域壳 → 整条丢弃</h3></div></div>
+  <div class="MjjYud"><div class="PmEWq wHYlTd" data-curl="https://www.youtube.com/watch?v=noTitleCard" data-pubr="YouTube"><span>无 h3 的卡片没有标题 → 跳过</span></div></div>
+  <div class="MjjYud"><div class="PmEWq wHYlTd" data-curl="https://www.youtube.com/watch?v=9F9x3MufdMQ" data-pubr="YouTube"><h3>重复卡</h3></div></div>
+</div>
+<div id="botstuff"><a href="/goto?url=not-a-result">下一页</a></div>
+</body></html>

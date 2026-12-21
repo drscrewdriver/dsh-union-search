@@ -63,20 +63,24 @@ test("没有 browserHeaded 配置项 —— 有头是运行时接管，不是静
 // 注意这是**浏览器层**出口（喂 Chrome 的 --proxy-server），与 httpsProxy/engineEgress 是两套。
 
 test("硬闸优先：国内浏览器档即使显式写 proxy 也落 direct", () => {
-  const cfg = { browserProxy: "http://127.0.0.1:7890", browserEgress: { baidu_browser: "proxy", so360_browser: "proxy", sogou_browser: "proxy", bing_browser: "proxy" } };
-  for (const id of ["baidu_browser", "so360_browser", "sogou_browser", "bing_browser"]) {
+  const domestic = ["baidu_browser", "so360_browser", "sogou_browser", "bing_browser",
+    // 0.41.85：6 个国内垂直浏览器档一律直连硬闸（经海外代理更易撞百度/搜狗风控）
+    "baidu_news_browser", "baidu_baike_browser", "baidu_image_browser", "baidu_video_browser",
+    "sogou_news_browser", "so360_video_browser"];
+  const cfg = { browserProxy: "http://127.0.0.1:7890", browserEgress: Object.fromEntries(domestic.map((id) => [id, "proxy"])) };
+  for (const id of domestic) {
     // 1.22.0：形态从布尔改成三态；国内档 = "auto"（无头起步、撞墙可升级）。
     // 语义与旧的 `true` 等价，但「钉死无头」现在用 "headless" 单独表达。
     assert.deepEqual(resolveBrowserEgress(cfg, id), { slotKey: "direct", proxy: "", headless: "auto" }, id + " 必须被硬闸按住");
   }
   // 0.41.4：+bing_browser（落 cn.bing.com，国内直连可达；经代理反而更易拿到降级页）
-  assert.deepEqual(NEVER_PROXY_BROWSER_ENGINES, ["baidu_browser", "so360_browser", "sogou_browser", "bing_browser"]);
+  assert.deepEqual(NEVER_PROXY_BROWSER_ENGINES, domestic);
 });
 
 test("默认表：全部外网浏览器档配了 browserProxy 就走 proxy 槽", () => {
   const cfg = { browserProxy: " http://127.0.0.1:7890 " }; // 故意留空格：解析层负责 trim
   // rc.10 曾把 brave_browser 当幽灵 id 移出；rc.11 它是真引擎了（resolveUrl 通路），重新进表。
-  assert.deepEqual(OFFSHORE_BROWSER_ENGINES, ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser", "google_hk_browser"]);
+  assert.deepEqual(OFFSHORE_BROWSER_ENGINES, ["brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser", "google_hk_browser", "google_video_browser", "google_shorts_browser"]);
   for (const id of OFFSHORE_BROWSER_ENGINES) {
     assert.equal(DEFAULT_BROWSER_EGRESS[id], "proxy", id + " 默认应为 proxy");
     // 外网档 = **有头**（rc.13 的档位决策）：无头下 yandex 直接超时，没有可升级的信号
@@ -267,4 +271,3 @@ test("google（CSE 简单 client 引擎）不在浏览器引擎表里：没有�
   assert.equal(BROWSER_TIER_ENGINES.includes("google"), false);
   assert.equal(isBrowserProvider("google"), false);
 });
-

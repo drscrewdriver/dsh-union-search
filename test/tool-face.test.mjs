@@ -138,7 +138,7 @@ test("手册与描述：不得夹带其他插件或外部工具的名字", () =>
 
 test("手册：语料非空壳且主题集与范围一致", () => {
   const keys = Object.keys(HELP_TOPICS).sort();
-  assert.deepEqual(keys, ["fetch-types", "fields-syntax", "identity", "time-filters", "troubleshooting"]);
+  assert.deepEqual(keys, ["fetch-types", "fields-syntax", "identity", "slot-network", "time-filters", "troubleshooting"]);
   for (const k of keys) {
     assert.ok(len(HELP_TOPICS[k]) >= 200, `${k} 语料仅 ${len(HELP_TOPICS[k])} 字符`);
   }

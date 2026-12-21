@@ -76,6 +76,11 @@ export const Config = z.object({
   // 国内浏览器档（baidu_browser / so360_browser / sogou_browser）受硬闸保护，
   // 即使在这里显式写 proxy 也不生效（见 engines/common.ts resolveBrowserEgress）。
   browserEgress: z.dict(z.string()).default({}).volatile(),
+  // 0.41.85（R8 / task_8.5）：运行期「类型(slot) × 地区(network)」默认顺序覆盖（只重排该格默认候选池）。
+  // 键为 `slot|network`（如 `image|cn`），值为有序引擎 id；空/缺省 = 用 PREFERRED_SOURCES 默认顺序。
+  // 注意：z.dict(z.array(z.string())).volatile() 在 schemastery 里读出来是 Volatile 包装（默认值可能为空 {}），
+  // 调用方统一走 normalizePreferredOverrides(resolveConfig(cfg).preferredSources) 归一化，空表即默认顺序。
+  preferredSources: z.dict(z.array(z.string())).default({}).volatile(),
   // 0.24.11（task_C.1）：按引擎钉窗口形态 `Record<engineId, "auto"|"headless"|"headed">`。
   // 空表 = 全部按**档位默认**（外网 headed、国内 auto）。这张表存在的理由：
   // 同一个外网引擎，有人要「不弹窗直接失败」（headless）、有人要「撞墙就弹窗让我过」（auto），

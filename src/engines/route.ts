@@ -4,6 +4,11 @@
 export const FREE_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "so360", "baidu_browser", "so360_browser", "sogou_browser", "yandex_browser", "mojeek_browser", "ecosia_browser", "brave_browser", "google_browser", "google_hk_browser",
   // 0.41.4（改动 3c）：bing 浏览器接续档（免 key，借浏览器登录态）
   "bing_browser",
+  // 0.41.85（2026-12-21）：6 个国内浏览器垂直档（E1 解锁；免 key、仅显式点名）
+  "baidu_news_browser", "baidu_baike_browser", "baidu_image_browser", "baidu_video_browser",
+  "sogou_news_browser", "so360_video_browser",
+  // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直浏览器档（免 key、仅显式点名、network=global）
+  "google_video_browser", "google_shorts_browser",
   // 0.25.0/0.36.0/0.37.0/0.38.0：免 key 新增（degoog 需自建实例、wechat/toutiao 默认关、agy 需本机 CLI）
   "degoog", "wechat", "toutiao", "agy",
   // 0.40.0：外源对齐（free-search-mcp engines-serp）——8 个免 key 通道，全部不带凭据
@@ -27,7 +32,13 @@ export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_br
   // 0.41.4（改动 3c）：Bing 接续档 —— 只在 bing HTTP 路径撞上 low-relevance 降级时
   // 由 provider 定向插入一次。它**不在** EXPLICIT_ONLY（允许被接续），也**不在**
   // BROWSER_FALLBACK_ENGINES / auto 链（不允许被普通回退带出来开窗）。
-  "bing_browser"];
+  "bing_browser",
+  // 0.41.85（2026-12-21 真机复验解锁）：6 个国内垂直浏览器档（E1）。顺序须与 tags.ts 的
+  // ENGINE_TAGS 插入顺序一致（engine-tags §3 逐字比对 browser-free 列表）。
+  "baidu_news_browser", "baidu_baike_browser", "baidu_image_browser", "baidu_video_browser",
+  "sogou_news_browser", "so360_video_browser",
+  // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直浏览器档（E1-ready，explicit-only）。顺序同 tags.ts 末尾两条。
+  "google_video_browser", "google_shorts_browser"];
 export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(engine);
 export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES,
   // 0.25.0-0.38.0 阶梯：14 个新引擎（顺序 = 发布顺序，便于对照 tag）
@@ -71,7 +82,13 @@ export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so3
   // 0.40.0：垂直档——视频档不进自动 web 回退链（会污染普通搜索结果），仅显式点名
   "sogou-video",
   // 0.40.0 · Phase 3b：wiki/dev 槽增强档不进自动链（站内维基/程序员站污染通用结果），仅显式点名
-  "wikipedia", "stackoverflow", "csdn", "so_51cto"];
+  "wikipedia", "stackoverflow", "csdn", "so_51cto",
+  // 0.41.85：国内垂直浏览器档（新闻/百科/图片/视频）不进普通 web 自动链，仅显式点名。
+  // 顺序/内容须与 serp.ts 的 BROWSER_EXPLICIT_ONLY 中属于 BROWSER_TIER_ENGINES 的子集一致。
+  "baidu_news_browser", "baidu_baike_browser", "baidu_image_browser", "baidu_video_browser",
+  "sogou_news_browser", "so360_video_browser",
+  // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直浏览器档——垂直结果不进普通 web 自动链，仅显式点名（或 slot+network 选择）。
+  "google_video_browser", "google_shorts_browser"];
 
 // 0.41.4（改动 3c）：**接续档** —— 既不是「自动链成员」，也不是「显式专用档」。
 //

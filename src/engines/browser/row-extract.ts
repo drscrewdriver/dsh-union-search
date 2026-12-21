@@ -34,6 +34,20 @@ export interface RowSpec {
   /** 基础 URL，用于相对链接绝对化。 */
   baseUrl?: string;
   /**
+   * 允许先收下的「跳转壳」形态（0.41.85 百度视频垂直档）。
+   *
+   * 默认 reject 表会把 /link?url= 与 baidu.com/link 直接丢掉；但百度视频卡的 href 就是
+   * `http://www.baidu.com/link?url=…`，真链在浏览器逐条跟随之后由 resolveLinks 解析。
+   * 只有当引擎同时声明 `resolveLinks` 时才应传本字段——抽取阶段收下壳、解析阶段换成真链，
+   * 解析失败的行会被丢弃，绝不会把壳交出去。
+   */
+  acceptShellPatterns?: RegExp[];
+  /**
+   * 0.41.88（task_4.13）：按**壳种类**声明可收下的跳转壳（比 acceptShellPatterns 更窄、可测）。
+   * 只认 ACCEPT_KINDS 里真正有跟随实现的种类（baidu-link / google-goto），其余壳声明了也不会被收下。
+   */
+  acceptShellKinds?: string[];
+  /**
    * 卡片类型判定：(容器属性, 容器选择器类名, 已取到的 url) → RowKind。
    * 不传则一律 "web"。用于百度按 tpl、按 url 域名识别百科卡。
    */
@@ -68,6 +82,13 @@ const DEFAULT_REJECT: RegExp[] = [
   // 跳转壳：点了才解析真链，直接给用户等于给壳
   /\/link\?(?:url=|m=)/i,
   /[?&]url=/i,
+  // 0.41.88（task_4.13）：三类已归因的跳转/统计壳——不是结果页，默认一律拒绝（只有声明的 acceptShellKinds 才收下供跟随）。
+  //   · 360 广告/统计点击壳 e.so.com/search/eclk?p=…（无明文目标，无法展开）
+  //   · 搜狗视频播放壳 /vc/np?type=play&link=<base32>（HTTP 档 sogou-video 自己解 base32；浏览器抽取不接）
+  //   · 谷歌 /goto?url=…（不透明）与 /url?q=…（明文目标在参数里，也要跟随/解码，不能直接当结果）
+  /e\.so\.com\/search\/eclk/i,
+  /\/vc\/np\?(?:[^#]*&)?type=play(?:&|#|$)/i,
+  /\/\/(?:[\w-]+\.)*google\.[a-z]{2,3}(?:\.[a-z]{2})?\/(?:goto|url)\?/i,
   // 搜索引擎自身域名（不是结果）
   /^https?:\/\/(?:[\w-]+\.)*so\.com\//i,
   /^https?:\/\/(?:[\w-]+\.)*baidu\.com\/link/i,
@@ -142,6 +163,59 @@ export function isUsableResultUrl(url: unknown, extraReject: RegExp[] = []): url
   if (!h) return false;
   return true;
 }
+
+// ───────────────────── 跳转壳分类（0.41.88 · task_4.13） ─────────────────────
+// 为什么单独一张分类表：不同搜索引擎的跳转壳形态不同，**能否展开也各不相同**——有的壳
+// 带明文目标（可直接解码，不用发请求），有的只能让浏览器逐条跟随（resolveLinks）。抽取器
+// 只要知道「这条 URL 是不是壳、是哪一种」，其余交给调用方决定丢弃 / 解码 / 让浏览器跟随。
+export type ShellKind = "baidu-link" | "so360-eclk" | "sogou-vc-play" | "google-goto" | "google-url";
+
+/** 0.41.88（task_4.13）：把结果 URL 归类为已知跳转壳；不是壳返回 null。纯字符串解析，零依赖。 */
+export function classifyResultShell(url: unknown): ShellKind | null {
+  if (typeof url !== "string") return null;
+  const s = url.trim();
+  if (!/^https?:\/\//i.test(s)) return null;
+  let host = "";
+  let pathname = "";
+  let search = "";
+  try {
+    const u = new URL(s);
+    host = u.hostname.toLowerCase();
+    pathname = u.pathname;
+    search = u.search;
+  } catch {
+    return null;
+  }
+  const googleHost = host === "google.com" || /(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$/i.test(host);
+  // 百度：www.baidu.com/link?url=… （浏览器 resolveLinks 跟随；无明文目标可解）
+  if ((host === "baidu.com" || host.endsWith(".baidu.com")) && /^\/link$/i.test(pathname) && /[?&]url=/i.test(search)) return "baidu-link";
+  // 360 广告/统计点击壳：e.so.com/search/eclk?p=… （无明文目标 → 拒收）
+  if (host === "e.so.com" && /^\/search\/eclk$/i.test(pathname)) return "so360-eclk";
+  // 搜狗视频播放壳：/vc/np?type=play&link=<base32> （HTTP 档在 free/sogou.ts 解 base32；浏览器抽取不接）
+  if ((host === "v.sogou.com" || host === "sogou.com" || host.endsWith(".sogou.com")) && /^\/vc\/np$/i.test(pathname) && /[?&]type=play(?:&|$)/i.test(search)) return "sogou-vc-play";
+  // 谷歌：/goto?url=… （不透明跳转，只能点/resolve）；/url?q=… 或 /url?url=… （明文目标在查询参数）
+  if (googleHost && /^\/goto$/i.test(pathname)) return "google-goto";
+  if (googleHost && /^\/url$/i.test(pathname) && /[?&](?:q|url)=/i.test(search)) return "google-url";
+  return null;
+}
+
+/**
+ * 0.41.88（task_4.13）：抽取阶段允许**收下**哪些壳（之后由 resolveLinks 或调用方换成真链）。
+ * 不是「放行壳给模型」——默认拒绝表仍然生效，只有这里声明的种类会被收下；解析失败的行会被丢弃。
+ *   - baidu-link：百度视频等卡片的 href，由 resolveLinks 逐条跟随（vertical-browser-engines 测试守「壳不外泄」）。
+ *   - google-goto：谷歌新闻 HTML 的 /goto?url=…，不透明壳，只能点/resolve。
+ *   - so360-eclk / sogou-vc-play / google-url：**没有**浏览器跟随实现，声明它们只为让测试/调用方能明确识别并拒绝，不表示可展开。
+ */
+export type AcceptedShellKind = "baidu-link" | "google-goto";
+const ACCEPT_KINDS: readonly AcceptedShellKind[] = ["baidu-link", "google-goto"];
+/** 某条壳 URL 是否属于调用方 acceptShellKinds 声明的可收下种类。 */
+export function isAcceptedShell(url: unknown, acceptShellKinds?: string[]): boolean {
+  if (!Array.isArray(acceptShellKinds) || acceptShellKinds.length === 0) return false;
+  const kind = classifyResultShell(url);
+  if (!kind || !(ACCEPT_KINDS as readonly string[]).includes(kind)) return false;
+  return acceptShellKinds.includes(kind);
+}
+
 
 /** 取容器自身属性快照（小写名）。cheerio 1.2 未导出 AnyNode，这里用宽松类型。 */
 function attrsOf($: cheerio.CheerioAPI, el: any): Record<string, string> {
@@ -225,7 +299,10 @@ export function extractRows(
     rawUrl = absolutize(rawUrl, spec.baseUrl);
 
     if (requireAbsolute && !isAbsolute(rawUrl)) return;
-    if (!isUsableResultUrl(rawUrl, extraReject)) return;
+    if (!isUsableResultUrl(rawUrl, extraReject)) {
+      const shellOk = (spec.acceptShellPatterns ?? []).some((re) => re.test(rawUrl)) || isAcceptedShell(rawUrl, spec.acceptShellKinds);
+      if (!shellOk) return;
+    }
 
     // 标题：显式选择器优先；否则容器 innerText 首行（头条/搜狗部分卡无 h3）
     let title: string | undefined;

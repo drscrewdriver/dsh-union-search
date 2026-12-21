@@ -76,14 +76,14 @@ import { searchWikipediaVertical, searchStackOverflowVertical, searchCsdn, searc
 import { searchAgy, commandOnPath } from "./engines/free/agy";
 import { searchYoucom } from "./engines/keyed/youcom";
 import { searchBaidu } from "./engines/keyed/baidu";
-import { searchSo360, so360SearchUrl, searchSo360Baike, searchSo360Image, searchSo360News, extractSo360Web, extractSo360Image, extractSo360News } from "./engines/free/so360";
+import { searchSo360, so360SearchUrl, so360ImageUrl, searchSo360Baike, searchSo360Image, searchSo360News, extractSo360Web, extractSo360Image, extractSo360News } from "./engines/free/so360";
 import { searchKimi } from "./engines/keyed/kimi";
 import { DEEPSEEK_TOOLS_DEFAULT_ENDPOINT, resolveDeepSeekToolsEndpoint, searchDeepSeekTools } from "./engines/keyed/deepseek-tools";
 import { searchAliyun } from "./engines/keyed/aliyun";
 import { zhihuMcpHeaders, zhihuToSources, searchZhihuGlobal, searchZhihuSite } from "./engines/mcp";
 import { REL_TO_ONE, searchZhipu, searchBocha, searchMetaso } from "./engines/keyed/domestic";
 import { doubaoTimeRange, DOUBAO_ERROR_HINTS, searchDoubao } from "./engines/keyed/doubao";
-import { snippetCap, detectDomesticBotWall, parseProxy, resolveEgress, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS, browserEgressTier, browserEgressVerdict, MUST_PROXY_BROWSER_ENGINES, MUST_DIRECT_BROWSER_ENGINES, PREFER_DIRECT_BROWSER_ENGINES } from "./engines/common";
+import { snippetCap, detectDomesticBotWall, fetchRaw, fetchRawWithRetry, parseProxy, resolveEgress, httpProxyCandidates, NEVER_PROXY_ENGINES, DEFAULT_EGRESS, proxyEgressVerdict, resolveBrowserEgress, NEVER_PROXY_BROWSER_ENGINES, OFFSHORE_BROWSER_ENGINES, DEFAULT_BROWSER_EGRESS, browserEgressTier, browserEgressVerdict, MUST_PROXY_BROWSER_ENGINES, MUST_DIRECT_BROWSER_ENGINES, PREFER_DIRECT_BROWSER_ENGINES } from "./engines/common";
 // 段 4（0.24.0）：浏览器 SERP 桥 —— 真浏览器访问搜索引擎并把 DOM 抽成结构体。
 import { browserSearch as browserSearchEngine, listSerpEngines, UNSUPPORTED_SERP_ENGINES, BROWSER_PROVIDER_IDS, isBrowserProvider, searchBrowserProvider, setBrowserSearchLang } from "./engines/browser/serp";
 import { OUR_LEGACY_PROVIDER_IDS, classifyPin, computeTakeoverState, rollbackPinnedFields } from "./provider-takeover";
@@ -96,6 +96,10 @@ import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, 
 // 0.24.0-rc.1：browser-cdp 依赖四态探测（双通道：服务总线 + profile 落盘）
 import { probeBrowserDep, readDepVersion, readPatchDisabledFlag, resolveProfileDir, watchBrowserDep, writeProbeReport } from "./browser-dep";
 import { isBrowserTierEngine } from "./engines/route";
+import { ENGINE_TAGS } from "./engines/tags";
+// 0.41.85（R8）：运行时 slot × network 选择 —— 纯解析层（候选过滤 / PREFERRED_SOURCES / 无候选报错）。
+import { parseSlotNetworkSelection, engineMatchesSelection, selectionCacheKey, resolveSelection, formatNoEngineSelectionError, selectionError, EGRESS_ROUTED_ENGINES } from "./engines/selection";
+import { normalizePreferredOverrides } from "./engines/selection";
 import { searchGrok } from "./engines/model/grok";
 import { OPENAI_DEFAULT_MODEL, OPENAI_DEFAULT_BASE_URL, openaiResponsesUrl, stripOpenaiTracking, searchOpenai } from "./engines/model/openai";
 import { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_BASE_URL, geminiInteractionsUrl, searchGemini } from "./engines/model/gemini";
@@ -139,10 +143,10 @@ const CACHE_MAX_ENTRIES = 50;
 // page 必须进缓存 key（0.41.0）：否则翻到第 2 页会命中第 1 页的缓存并原样返回同一批结果，
 // 表现为「翻页没生效」，而真实原因是缓存键缺维度。缺省 1 与既有键值保持等价（老条目仍可命中的前提是
 // 旧条目在本次升级后自然过期，故此处不担心兼容）。
-function buildCacheKey(query, maxResults, timeRangeLabel, preferred, disabledEngines = [], fallbackOrder = [], page = 1) {
+function buildCacheKey(query, maxResults, timeRangeLabel, preferred, disabledEngines = [], fallbackOrder = [], page = 1, selectionKey = "") {
   const disabledKey = normalizeDisabledEngines(disabledEngines).slice().sort().join(",");
   const orderKey = normalizeFallbackOrder(fallbackOrder).join(",");
-  return [query ?? "", maxResults ?? 5, timeRangeLabel ?? "", preferred, disabledKey, orderKey, page ?? 1].join("\u0000");
+  return [query ?? "", maxResults ?? 5, timeRangeLabel ?? "", preferred, disabledKey, orderKey, page ?? 1, selectionKey].join("\u0000");
 }
 //#endregion
 
@@ -1477,8 +1481,70 @@ function apply(ctx, config) {
         typeof request.engine === "string" && (ALL_ENGINES.includes(request.engine) || request.engine === "auto" || request.engine === "multi")
           ? request.engine
           : null;
-      const preferred = explicitEngine ?? cfg.provider ?? "bing";
+      let preferred = explicitEngine ?? cfg.provider ?? "bing";
       const preferredIsExplicit = explicitEngine !== null;
+      // 0.41.85（R8 / task_8.1）：可选的 slot（单值或多值逗号分隔）/ network（cn|global|auto）选择。
+      // 两者都缺省（或只给 auto）→ selection = null，下面的路由逐字走旧行为（web_search 零回归）。
+      const selection = parseSlotNetworkSelection(request);
+      // 0.41.85（R8 / task_8.5）：设置页 preferredSources 覆盖（只重排各 (slot, network) 格的默认候选池顺序）。
+      const preferredOverrides = normalizePreferredOverrides(cfg?.preferredSources);
+      let selectionBlock: { selection: any; resolution: any; regionCfg: any } | null = null;
+      if (selection) {
+        if (explicitEngine === "multi") {
+          throw selectionError("invalid-selection", "multi cannot be combined with slot/network - multi fans out over named engines; drop slot/network or drop engine:multi");
+        }
+        if (explicitEngine !== null && explicitEngine !== "auto") {
+          // 显式 engine 仍最高优先，但只在本选择内生效：与 slot/network 不相容时明确报错，绝不静默换掉它。
+          if (!engineMatchesSelection(explicitEngine, selection)) {
+            const tags = ENGINE_TAGS[explicitEngine];
+            throw selectionError(
+              "engine-selection-conflict",
+              `engine "${explicitEngine}" (slot=${tags?.slot ?? "web"}, network=${tags?.network}) does not match the requested selection slot=${selection.slots.join("+")} network=${selection.network} - nothing was substituted; drop engine or change slot/network`,
+            );
+          }
+        } else {
+          // 选择驱动的路由：不再套用配置里的首选引擎（它可能根本不属于本格），链尾按 selection 文案报错。
+          preferred = "auto";
+        }
+        // R8 / task_8.2 地区=出口：随 request 走一遍本次调用的配置副本，不改全局设置。
+        //   cn → regionEgress "direct"（HTTP resolveEgress 与浏览器 resolveBrowserEgress 都强制直连）；
+        //   global → regionEgress "proxy"（两者都强制走代理；候选/出口缺失时下面直接报错，绝不落回直连）。
+        //   auto → 不改写，各引擎按自己的默认出口表（候选仍是两地区各自标签命中的引擎）。
+        let regionCfg = cfg;
+        if (selection.network === "cn") regionCfg = { ...cfg, regionEgress: "direct" };
+        else if (selection.network === "global") regionCfg = { ...cfg, regionEgress: "proxy" };
+        // 代理候选：HTTP 跟随候选（cdp 优先、httpsProxy 兜底）或浏览器 browserProxy 任一即可。
+        const selectionHasProxy = httpProxyCandidates(cfg).length > 0 || Boolean(cfg?.browserProxy && String(cfg.browserProxy).trim());
+        const resolution = resolveSelection(selection, {
+          disabledEngines,
+          browserTierOpen,
+          gateReason: gateClosedReason,
+          missingPrereq: (engine) => missingEnginePrereq(engine),
+          preferredOverrides,
+          ...(selection.network === "global" ? { hasProxy: selectionHasProxy } : {}),
+        });
+        selectionBlock = { selection, resolution, regionCfg };
+
+        // 显式 engine + network=global：该引擎必须能强制走代理；不能则报错而不是直连。
+        if (explicitEngine !== null && explicitEngine !== "auto" && explicitEngine !== "multi" && selection.network === "global") {
+          if (!selectionHasProxy) {
+            throw selectionError(
+              "egress-unavailable",
+              `network=global requires an external/proxy egress for "${explicitEngine}", but no proxy candidate is configured (httpsProxy / followed browser proxy) - refusing to fall back to a direct connection`,
+            );
+          }
+          if (!EGRESS_ROUTED_ENGINES.includes(explicitEngine)) {
+            throw selectionError(
+              "egress-unavailable",
+              `network=global was requested for "${explicitEngine}", but that engine's request layer uses process-global fetch (ignores HTTPS_PROXY) or a fixed direct path, so its traffic cannot be forced onto an external egress - nothing was sent`,
+            );
+          }
+        }
+        if (explicitEngine === null) {
+          // 还没有指定引擎：候选为空就立刻如实报 no-engine-for-selection（不试任何格外的引擎）。
+          if (resolution.chain.length === 0) throw selectionError("no-engine-for-selection", formatNoEngineSelectionError(resolution));
+        }
+      }
       // 点名浏览器档但门控关（task_4.3）：明确报错，不静默换引擎、不返回空结果。
       if (isBrowserTierEngine(preferred) && !browserTierOpen) throw new Error(gateClosedReason);
       // time_range 过滤（仅 advanced_search 工具透传；标准 web_search 无此参数）
@@ -1490,7 +1556,7 @@ function apply(ctx, config) {
       const cacheTtlMs = (Math.min(Math.max(Number(cfg.cacheTtl) ?? 5, 0), 5)) * 60 * 1000;
       const cacheEnabled = cfg.cache !== false && cacheTtlMs > 0;
       const cacheKey = cacheEnabled
-        ? buildCacheKey(request.query, request.maxResults, timeRangeLabel, preferred, disabledEngines, fallbackOrder, request.page)
+        ? buildCacheKey(request.query, request.maxResults, timeRangeLabel, preferred, disabledEngines, fallbackOrder, request.page, selection ? selectionCacheKey(selection, preferredOverrides) : "")
         : null;
       if (cacheKey !== null) {
         const hit = searchCache.get(cacheKey);
@@ -1527,7 +1593,17 @@ function apply(ctx, config) {
 
       let chain;
       let preferredSkippedReason = null;
-      if (preferred === "auto") {
+      if (selectionBlock) {
+        // R8：链 = 本 (slot, network) 格的有序候选（PREFERRED_SOURCES 顺序在前，其后是标签命中的非显式专用引擎）。
+        // 多值 slot 时槽的顺序 = 调用方给的优先顺序（cn 候选按槽内表序；auto 时每槽先 cn 后 global）。
+        const candidates = selectionBlock.resolution.chain;
+        if (preferredIsExplicit && preferred !== "auto") {
+          // 显式 engine（已核对与选择相容）：默认严格只跑它；allowFallback:true 才在本格候选内接续。
+          chain = request.allowFallback === true ? [preferred, ...candidates.filter((engine) => engine !== preferred)] : [preferred];
+        } else {
+          chain = [...candidates];
+        }
+      } else if (preferred === "auto") {
         chain = routeEngines(request.query, { timeRange: Boolean(timeRange), disabledEngines, fallbackOrder: customFallbackOrder ? fallbackOrder : [] });
       } else {
         const enabledOrder = enabledEngines(disabledEngines, fallbackOrder);
@@ -1572,6 +1648,9 @@ function apply(ctx, config) {
         }
       }
       chain = [...new Set(chain)].filter((engine) => !disabledSet.has(engine));
+      if (chain.length === 0 && selectionBlock) {
+        throw selectionError("no-engine-for-selection", formatNoEngineSelectionError(selectionBlock.resolution));
+      }
       if (chain.length === 0) throw new Error("all search engines are disabled");
 
       let lastError = null;
@@ -1600,6 +1679,8 @@ function apply(ctx, config) {
       const retriedEngines = new Set();
       // 0.41.4（改动 1）：记录**真正跑过**的引擎，供链尾诚实报错列出已试清单。
       // 只记进入 try 的（requiresBrowser 直接 continue 的不算试过）。
+      // 0.41.85（R8 / task_8.2）：选择驱动的请求用区带配置副本（regionEgress），否则就是原 cfg。
+      const dispatchCfg = selectionBlock ? selectionBlock.regionCfg : cfg;
       const triedEngines = [];
       for (let qi = 0; qi < chain.length; qi++) {
         const engine = chain[qi];
@@ -1620,34 +1701,34 @@ function apply(ctx, config) {
           let result;
           triedEngines.push(engine);
           if (engine === "ddg") {
-            result = await searchDdgHtml(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchDdgHtml(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "ddg-lite") {
-            result = await searchDdgLite(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchDdgLite(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "bing") {
-            result = await searchBing(request.query, request.maxResults, cfg, effSignal);
+            result = await searchBing(request.query, request.maxResults, dispatchCfg, effSignal);
           } else if (engine === "searxng") {
-            result = await searchSearxng(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchSearxng(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "anysearch") {
             const key = await resolveApiKey("ANYSEARCH_API_KEY", "anysearchApiKey");
             result = await searchAnysearch(request.query, request.maxResults, effSignal, key);
           } else if (engine === "so360") {
-            result = await searchSo360(request.query, request.maxResults, cfg, effSignal, request.page);
+            result = await searchSo360(request.query, request.maxResults, dispatchCfg, effSignal, request.page);
           } else if (engine === "so360-baike") {
-            result = await searchSo360Baike(request.query, request.maxResults, cfg, effSignal);
+            result = await searchSo360Baike(request.query, request.maxResults, dispatchCfg, effSignal);
           } else if (engine === "so360-image") {
-            result = await searchSo360Image(request.query, request.maxResults, cfg, effSignal);
+            result = await searchSo360Image(request.query, request.maxResults, dispatchCfg, effSignal);
           } else if (engine === "so360-news") {
-            result = await searchSo360News(request.query, request.maxResults, cfg, effSignal);
+            result = await searchSo360News(request.query, request.maxResults, dispatchCfg, effSignal);
           } else if (engine === "degoog") {
             // degoog：无实例配置 = 不可用（跳过、不失败、不进冷却）
-            const instances = resolveDegoogInstances(cfg);
+            const instances = resolveDegoogInstances(dispatchCfg);
             if (instances.length === 0) {
               lastError = new Error("Degoog requires at least one instance (degoogInstances)");
               if (engine === preferred) preferredFailure = "degoogInstances is not configured";
               logger.warn(`union-search: engine "${engine}" skipped (no instance), trying next engine`);
               continue;
             }
-            result = await searchDegoog(request.query, request.maxResults, { ...cfg, degoogInstances: instances, timeRange }, effSignal);
+            result = await searchDegoog(request.query, request.maxResults, { ...dispatchCfg, degoogInstances: instances, timeRange }, effSignal);
           } else if (engine === "brave_api") {
             const key = await resolveApiKey("BRAVE_API_KEY", "braveApiKey");
             if (!key) {
@@ -1656,7 +1737,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchBraveApi(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+            result = await searchBraveApi(request.query, request.maxResults, key, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "serper") {
             const key = await resolveApiKey("SERPER_API_KEY", "serperApiKey");
             if (!key) {
@@ -1665,7 +1746,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchSerper(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+            result = await searchSerper(request.query, request.maxResults, key, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "outcrawl") {
             const key = await resolveApiKey("OUTCRAWL_API_KEY", "outcrawlApiKey");
             if (!key) {
@@ -1674,7 +1755,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchOutcrawl(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+            result = await searchOutcrawl(request.query, request.maxResults, key, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "google") {
             const key = await resolveApiKey("GOOGLE_CSE_API_KEY", "googleCseApiKey");
             const extra = await resolveApiKey("GOOGLE_CSE_ID", "googleCseId");
@@ -1684,7 +1765,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (missing googleCseId), trying next engine`);
               continue;
             }
-            result = await searchGoogleCse(request.query, request.maxResults, key, { ...cfg, googleCseId: extra, timeRange }, effSignal);
+            result = await searchGoogleCse(request.query, request.maxResults, key, { ...dispatchCfg, googleCseId: extra, timeRange }, effSignal);
           } else if (engine === "yandex_api") {
             const key = await resolveApiKey("YANDEX_API_KEY", "yandexApiKey");
             const extra = await resolveApiKey("YANDEX_FOLDER_ID", "yandexFolderId");
@@ -1694,7 +1775,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (missing yandexFolderId), trying next engine`);
               continue;
             }
-            result = await searchYandexApi(request.query, request.maxResults, key, { ...cfg, yandexFolderId: extra, timeRange }, effSignal);
+            result = await searchYandexApi(request.query, request.maxResults, key, { ...dispatchCfg, yandexFolderId: extra, timeRange }, effSignal);
           } else if (engine === "yuanbao") {
             const key = await resolveApiKey("YUANBAO_API_KEY", "yuanbaoApiKey");
             if (!key) {
@@ -1703,7 +1784,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchYuanbao(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+            result = await searchYuanbao(request.query, request.maxResults, key, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "specstream") {
             const key = await resolveApiKey("SPECSTREAM_API_KEY", "specstreamApiKey");
             if (!key) {
@@ -1712,7 +1793,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchSpecstream(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+            result = await searchSpecstream(request.query, request.maxResults, key, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "tapline") {
             const key = await resolveApiKey("TAPLINE_API_KEY", "taplineApiKey");
             if (!key) {
@@ -1721,7 +1802,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchTapline(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+            result = await searchTapline(request.query, request.maxResults, key, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "tinyfish") {
             const key = await resolveApiKey("TINYFISH_API_KEY", "tinyfishApiKey");
             if (!key) {
@@ -1730,7 +1811,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchTinyfish(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+            result = await searchTinyfish(request.query, request.maxResults, key, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "jina") {
             const key = await resolveApiKey("JINA_API_KEY", "jinaApiKey");
             if (!key) {
@@ -1739,55 +1820,55 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchJina(request.query, request.maxResults, key, { ...cfg, timeRange }, effSignal);
+            result = await searchJina(request.query, request.maxResults, key, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "wechat") {
-            result = await searchWechat(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchWechat(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "toutiao") {
-            result = await searchToutiao(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchToutiao(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "yahoo") {
-            result = await searchYahoo(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchYahoo(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "yahoojp") {
-            result = await searchYahooJp(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchYahooJp(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "seznam") {
-            result = await searchSeznam(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchSeznam(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "naver") {
-            result = await searchNaver(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchNaver(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "daum") {
-            result = await searchDaum(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchDaum(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "bilibili") {
-            result = await searchBilibiliVideo(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchBilibiliVideo(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "googlenews") {
-            result = await searchGoogleNews(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchGoogleNews(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "mwmbl") {
-            result = await searchMwmbl(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchMwmbl(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "sogou-video") {
-            result = await searchSogouVideo(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchSogouVideo(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "wikipedia") {
-            result = await searchWikipediaVertical(request.query, request.maxResults, { ...cfg, timeRange }, effSignal, request.language ?? cfg?.language);
+            result = await searchWikipediaVertical(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal, request.language ?? dispatchCfg?.language);
           } else if (engine === "stackoverflow") {
-            result = await searchStackOverflowVertical(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchStackOverflowVertical(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "csdn") {
-            result = await searchCsdn(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchCsdn(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "so_51cto") {
-            result = await searchSo51Cto(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchSo51Cto(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (engine === "agy") {
             // agy：无 CLI = 跳过（不失败、不进冷却）
-            if (!commandOnPath(cfg.agyBin || "agy")) {
+            if (!commandOnPath(dispatchCfg.agyBin || "agy")) {
               lastError = new Error("agy CLI is not installed (set AGY_BIN or install it)");
               if (engine === preferred) preferredFailure = "agy CLI is not installed";
               logger.warn(`union-search: engine "${engine}" skipped (no CLI), trying next engine`);
               continue;
             }
-            result = await searchAgy(request.query, request.maxResults, { ...cfg, timeRange }, effSignal);
+            result = await searchAgy(request.query, request.maxResults, { ...dispatchCfg, timeRange }, effSignal);
           } else if (isBrowserProvider(engine)) {
             // 段 4 · rc.2：`<engine>_browser` 族——借 dsh-browser-cdp 的已登录浏览器。
             // 服务不在位时抛错（browser-unavailable），让 classifyFailure/回退链正常接手；
             // 不要在这里静默返回空数组。
-            // 0.39.0-rc.3：yandex 的 lang= 取自本次 cfg（空 = 按 env 推断）。
-            setBrowserSearchLang(cfg?.browserSearchLang);
+            // 0.39.0-rc.3：yandex 的 lang= 取自本次 dispatchCfg（空 = 按 env 推断）。
+            setBrowserSearchLang(dispatchCfg?.browserSearchLang);
             // 0.39.0-rc.5 / task_H.2: diagnose egress before dispatching.
-            const browserEgress = resolveBrowserEgress(cfg, engine);
-            const egressVerdict = browserEgressVerdict(cfg, engine, browserEgress);
+            const browserEgress = resolveBrowserEgress(dispatchCfg, engine);
+            const egressVerdict = browserEgressVerdict(dispatchCfg, engine, browserEgress);
             if (egressVerdict.ok === false) {
               lastError = new Error(egressVerdict.message ?? `engine "${engine}" has a misconfigured egress`);
               if (engine === preferred) preferredFailure = egressVerdict.message ?? "browser egress misconfigured";
@@ -1860,7 +1941,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue; // 无 key 跳过
             }
-            result = await searchDeepSeekTools(request.query, request.maxResults, key, effSignal, cfg.deepseekToolsBaseUrl);
+            result = await searchDeepSeekTools(request.query, request.maxResults, key, effSignal, dispatchCfg.deepseekToolsBaseUrl);
           } else if (engine === "serpbase") {
             // serpbase：必须配置 SERPBASE_API_KEY（无 key 跳过，同 perplexity）
             const key = await resolveApiKey("SERPBASE_API_KEY", "serpbaseApiKey");
@@ -1870,7 +1951,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue; // 无 key 跳过
             }
-            result = await searchSerpbase(request.query, request.maxResults, key, cfg, effSignal);
+            result = await searchSerpbase(request.query, request.maxResults, key, dispatchCfg, effSignal);
           } else if (engine === "serply") {
             // serply：必须配置 SERPLY_API_KEY（无 key 跳过）
             const key = await resolveApiKey("SERPLY_API_KEY", "serplyApiKey");
@@ -1880,7 +1961,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue; // 无 key 跳过
             }
-            result = await searchSerply(request.query, request.maxResults, key, cfg, effSignal);
+            result = await searchSerply(request.query, request.maxResults, key, dispatchCfg, effSignal);
           } else if (engine === "you") {
             // you.com：必须配置 YOUCOM_API_KEY（无 key 跳过）
             const key = await resolveApiKey("YOUCOM_API_KEY", "youcomApiKey");
@@ -1948,7 +2029,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchZhipu(request.query, request.maxResults, key, cfg.zhipuEngine, timeRange, effSignal);
+            result = await searchZhipu(request.query, request.maxResults, key, dispatchCfg.zhipuEngine, timeRange, effSignal);
           } else if (engine === "bocha") {
             // 博查 Web Search：无 key 跳过
             const key = await resolveBochaKey();
@@ -1968,7 +2049,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchMetaso(request.query, request.maxResults, key, cfg.metasoScope, effSignal);
+            result = await searchMetaso(request.query, request.maxResults, key, dispatchCfg.metasoScope, effSignal);
           } else if (engine === "openai") {
             const key = await resolveOpenaiKey();
             if (!key) {
@@ -1977,7 +2058,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchOpenai(request.query, request.maxResults, key, cfg, effSignal);
+            result = await searchOpenai(request.query, request.maxResults, key, dispatchCfg, effSignal);
           } else if (engine === "gemini") {
             const key = await resolveGeminiKey();
             if (!key) {
@@ -1986,7 +2067,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchGemini(request.query, request.maxResults, key, cfg, effSignal);
+            result = await searchGemini(request.query, request.maxResults, key, dispatchCfg, effSignal);
           } else if (engine === "claude") {
             const key = await resolveClaudeKey();
             if (!key) {
@@ -1995,7 +2076,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchClaude(request.query, request.maxResults, key, cfg, effSignal);
+            result = await searchClaude(request.query, request.maxResults, key, dispatchCfg, effSignal);
           } else if (engine === "grok") {
             // Grok X 搜索（xAI）：按次计费，仅显式选中时到此；无 key 跳过
             const key = await resolveGrokKey();
@@ -2005,7 +2086,7 @@ function apply(ctx, config) {
               logger.warn(`union-search: engine "${engine}" skipped (no key), trying next engine`);
               continue;
             }
-            result = await searchGrok(request.query, request.maxResults, key, cfg, effSignal);
+            result = await searchGrok(request.query, request.maxResults, key, dispatchCfg, effSignal);
           } else {
             continue;
           }
@@ -2017,6 +2098,14 @@ function apply(ctx, config) {
             result.sources = result.sources.map((s) =>
               s.snippet ? { ...s, snippet: cleanSnippet(s.snippet, snippetCap(engine)) } : s
             );
+            // 0.41.85（R8）：选择驱动的结果如实写明按哪个 slot/network、哪些候选可用、哪些被排除。
+            if (selectionBlock) {
+              const { selection: sel, resolution } = selectionBlock;
+              const selNote =
+                `Selection: slot=${sel.slots.join("+")} network=${sel.network}; engine used ${engine}; candidates ${resolution.chain.join(" -> ") || "none"}.` +
+                (resolution.excluded.length > 0 ? ` Excluded: ${resolution.excluded.map((x) => `${x.engine} [${x.reason}]`).join(", ")}.` : "");
+              result.content = result.content ? `${result.content} ${selNote}` : selNote;
+            }
             // 用了非首选引擎时，在结果里附上准确提示（区分"不支持时间过滤被跳过"与"真实失败"）。
             // provider=auto 时 preferred 不是引擎而是路由模式：命中的引擎由 provider 字段体现，
             // 不能再套用 X-failed 句式（否则每次 auto 搜索都会附带一条假失败提示）。
@@ -2661,6 +2750,13 @@ function apply(ctx, config) {
         case "mojeek_browser":
         case "ecosia_browser":
         case "brave_browser":
+        // 0.41.85：6 个国内垂直浏览器档（E1 解锁；仅显式点名，不进普通 web 自动链）
+        case "baidu_news_browser":
+        case "baidu_baike_browser":
+        case "baidu_image_browser":
+        case "baidu_video_browser":
+        case "sogou_news_browser":
+        case "so360_video_browser":
           setBrowserSearchLang(cfg?.browserSearchLang);
           const egress = resolveBrowserEgress(cfg, engine);
           const verdict = browserEgressVerdict(cfg, engine, egress);
@@ -3292,7 +3388,7 @@ function apply(ctx, config) {
         defineTool({
           name: "advanced_search",
           description:
-            "Web search with optional time filtering, falling back across engines like web_search.",
+            "Web search with optional time, slot and region filters, with engine fallback.",
           parameters: {
             query: {
               type: "string",
@@ -3300,23 +3396,32 @@ function apply(ctx, config) {
             },
             maxResults: {
               type: "number",
-              description: "Optional result count (default 5, max 20; most engines cap a page at 10).",
+              description: "Optional count (default 5, max 20; most cap at 10).",
             },
             page: {
               type: "number",
-              description: "Optional 1-based page (default 1). Only browser-tier engines and so360 honour it.",
+              description: "Optional 1-based page (default 1; browser-tier/so360 only).",
             },
             timeRange: {
               type: "string",
-              description: "Time filter: day|week|month|year, a span (12h, 3d, 2mo, 1y), or a date (published after). Details: manual topic 'time-filters'.",
+              description: "Time filter: day|week|month|year, a span (12h, 3d, 2mo, 1y) or date (after). Manual topic 'time-filters'.",
             },
             engine: {
               type: "string",
-              description: "Optional engine id (manual topic 'engines'). STRICT: a named engine's failure is reported, not substituted.",
+              description: "Optional engine id (manual 'engines'). STRICT: its failure is reported, not substituted.",
             },
             allowFallback: {
               type: "boolean",
-              description: "With an explicit engine, let the fallback chain substitute another on failure (default: report).",
+              description: "With an explicit engine, allow substituting another on failure (default: report).",
+            },
+            // 0.41.85（R8）：按类型 × 地区指定搜索。细则在手册主题 slot-network（常驻面只留短句）。
+            slot: {
+              type: "string",
+              description: "Optional slot(s): web|news|baike|wiki|image|video|shorts|dev; comma = priority order. Never falls back to web. Manual topic 'slot-network'.",
+            },
+            network: {
+              type: "string",
+              description: "Optional region: cn (direct)|global (proxy)|auto (default). Mismatch errors, never reroutes. Manual topic 'slot-network'.",
             },
           },
           output: {
@@ -3396,6 +3501,10 @@ function apply(ctx, config) {
             // 不再静默换引擎把结果冒充成用户点名的那家。要允许替换传 allowFallback:true。
             if (args.engine && (ALL_ENGINES.includes(args.engine) || args.engine === "auto" || args.engine === "multi")) request.engine = args.engine;
             if (args.allowFallback === true) request.allowFallback = true;
+            // 0.41.85（R8）：slot/network 只在调用方真的给了值时透传（缺省仍走旧路由，缓存键也不变）。
+            // 校验与 no-engine-for-selection 都在 provider.search 的公共咽喉里做（raw-search 桥同样受约束）。
+            if (args.slot !== undefined && args.slot !== null && String(args.slot).trim() !== "") request.slot = args.slot;
+            if (args.network !== undefined && args.network !== null && String(args.network).trim() !== "") request.network = args.network;
             const result: any = await provider.search(request);
             // lossless JSON 不允许 undefined 字段：按存在的值构造对象，缺字段直接省略
             return {
@@ -3520,16 +3629,16 @@ function apply(ctx, config) {
         defineTool({
           name: "advance_fetch",
           description:
-            "[Experimental · free] Fetch one http(s) URL as clean GitHub-Flavored Markdown - no API key, no billing. Pass selector or fields when you need only part of a page; both match the raw server HTML, not a JS-rendered DOM.",
+            "[Experimental · free] Fetch one http(s) URL as clean GitHub-Flavored Markdown (raw HTML, no JS). selector/fields narrow the output. Manual topic 'fetch-types'.",
           parameters: {
             url: { type: "string", description: "The http(s) URL to fetch." },
             selector: {
               type: "string",
-              description: "Optional CSS selector to narrow the converted scope (e.g. 'article', '#main .post'). Multiple matches are joined.",
+              description: "Optional CSS selector to narrow scope (e.g. 'article', '#main .post'); matches joined.",
             },
             fields: {
               type: "string",
-              description: "Semicolon-separated structured extractions: label=cssSelector, optionally label=cssSelector|attribute (e.g. 'title=h1;price=.price|data-price'). When set, returns [{label,value}] instead of markdown (values capped at 500 chars).",
+              description: "label=cssSelector[|attribute] pairs separated by ';'. Returns [{label,value}] (<=500 chars each) instead of markdown. Manual topic 'fields-syntax'.",
             },
             mode: {
               type: "string",
@@ -3774,6 +3883,8 @@ export {
   extractRows,
   isUsableResultUrl,
   isSelfHostUrl,
+  classifyResultShell,
+  isAcceptedShell,
   selectForPresentation,
   splitByPresentation,
 } from "./engines/browser/row-extract";
@@ -3785,6 +3896,10 @@ export { BROWSER_TIER_ENGINES } from "./engines/route";
 export { egressConflictWarnings } from "./egress-tiers";
 // 0.24.0 feature.1：引擎标签矩阵（纯数据模块 re-export，client 半直接 import 同源）
 export { TAG_AXES, ENGINE_TAGS, SLOT_DEFAULT, SLOT_ORDER, SLOT_LABELS, axisTagValue, slotOf, tagsForEngine, filterEnginesByTags, filterEnginesBySlot, tagCounts, slotCounts } from "./engines/tags";
+// 0.41.85（R8）：运行时 slot × network 选择的纯解析层（候选过滤 / PREFERRED_SOURCES / 报错文案），供单测与诊断导出。
+export { PREFERRED_SOURCES, SELECTION_GAP_NOTES, parseSlotNetworkSelection, engineMatchesSelection, selectionCacheKey, resolveSelection, formatNoEngineSelectionError } from "./engines/selection";
+// 0.41.85（task_8.5）：可调默认顺序的纯函数（默认池 / 归一化 / 生效顺序），设置页与单测共用。
+export { defaultCellCandidates, normalizePreferredOverrides, effectiveCellCandidates, moveCellEngine, resetCellOrder } from "./engines/selection";
 // 0.24.1：批量启用/禁用的纯计算（client 半同源；导出面新增 1 项，基线同步 + CHANGELOG 记账）
 export { computeBatchToggle } from "./engines/batch-engines";
 // 0.24.0-rc.1：依赖探测面（门控/测试共用；readDepVersion/readPatchDisabledFlag 为审计钉点）
@@ -3867,6 +3982,7 @@ export {
   searchBaidu,
   searchSo360,
   so360SearchUrl,
+  so360ImageUrl,
   searchSo360Baike,
   searchSo360Image,
   searchSo360News,
@@ -3898,6 +4014,9 @@ export {
   extractCsdn,
   cleanCsdnUrl,
   detectDomesticBotWall,
+  // 0.41.85（P0 修复）：fetchRaw / fetchRawWithRetry 导出给测试与诊断（代理链路回归钉死）。
+  fetchRaw,
+  fetchRawWithRetry,
   parseProxy,
   resolveEgress,
   NEVER_PROXY_ENGINES,

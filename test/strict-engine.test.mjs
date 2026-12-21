@@ -46,7 +46,9 @@ test('源码契约：首选引擎出处被拆开，严格分支只认显式点�
   assert.match(src, /const explicitEngine =/, '缺少 explicitEngine（出处被合并回去了）')
   assert.match(src, /const preferredIsExplicit = explicitEngine !== null/, '缺少 preferredIsExplicit 定义')
   // ② preferred 由 explicitEngine 兜底 cfg.provider，而不是把两者混在一起
-  assert.match(src, /const preferred = explicitEngine \?\? cfg\.provider \?\? "bing"/, 'preferred 未按出处分层')
+  // 0.41.85（R8）：preferred 改为 let —— slot/network 选择驱动时（显式 engine 缺省）在层级判定之后被置为 "auto"，
+  // 出处分层本身不变（仍是 explicitEngine ?? cfg.provider ?? "bing"）。
+  assert.match(src, /let preferred = explicitEngine \?\? cfg\.provider \?\? "bing"/, 'preferred 未按出处分层')
   // ③ 严格分支带 preferredIsExplicit 判据
   assert.match(src, /if \(preferredIsExplicit && preferred !== "auto"/, '严格分支未加 preferredIsExplicit 判据')
   // ④ 链尾有「配置来源」的诚实文案（不再冒充"你点名的"）
