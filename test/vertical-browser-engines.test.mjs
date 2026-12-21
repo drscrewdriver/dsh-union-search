@@ -44,7 +44,7 @@ test("注册面：6 个国内垂直浏览器档进入 ALL_ENGINES，并按槽打
     assert.ok(!auto.includes(id), `${id} 是显式专用垂直档，不应进入普通 web 自动链`);
   }
   // 仍是 blocked/pending 的格不得被注册成 live 引擎
-  for (const id of ["sogou_baike_browser", "sogou_image_browser", "google_image_browser"]) {
+  for (const id of ["sogou_baike_browser", "sogou_image_browser"]) {
     assert.ok(!ALL_ENGINES.includes(id), `${id} 未过证据门禁，不应注册`);
   }
 });

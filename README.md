@@ -59,7 +59,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 
 ### 引擎列表
 
-> **共 78 个引擎条目**（由 `ENGINE_TAGS` / `ALL_ENGINES` 同源计数；另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，虚拟路由模式 `auto` 不计入）。按计费标签：**免费 44 · 送额度 freemium 17 · 纯付费 paid 17**；按形态：**免浏览器 HTTP 档 60 个 · browser-free 浏览器档 18 个**（后者借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）；其中**显式声明垂直槽的 18 个**（news/baike/wiki/image/video/shorts/dev，其余缺省 web）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
+> **共 79 个引擎条目**（由 `ENGINE_TAGS` / `ALL_ENGINES` 同源计数；另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，虚拟路由模式 `auto` 不计入）。按计费标签：**免费 45 · 送额度 freemium 17 · 纯付费 paid 17**；按形态：**免浏览器 HTTP 档 60 个 · browser-free 浏览器档 19 个**（后者借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）；其中**显式声明垂直槽的 19 个**（news/baike/wiki/image/video/shorts/dev，其余缺省 web）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
 
 **虚拟模式**
 
@@ -132,6 +132,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 | `google_browser` | Google（浏览器档） | 免费 | `udm=14` Web 档；无头命中 reCAPTCHA 明确报 bot-wall，显式点名才跑 |
 | `google_hk_browser` | Google HK（浏览器档） | 免费 | 显式落 HK 域，区别于被重定向 |
 | `google_video_browser` | Google 视频（浏览器档） | 免费 | `udm=vids`；2026-12-21 二轮 ego 代理出口实测 E1（h3 标题卡 `div.PmEWq.wHYlTd`，真链在 `data-curl`/`data-surl`，`/goto?url=…` 壳不外泄）；**需外部代理出口**；显式专用 `video` 槽 |
+| `google_image_browser` | Google 图片（浏览器档） | 免费 | `udm=2`；2026-12-21 真机落盘（headless Edge 经本地代理 30987）：100 张 `div.vEWxFf[data-lpage]`，`data-lpage` 100/100 为绝对源页 URL（0 google 域），标题 `img.HsbbGb[alt]` 100/100 非空，`a[href]` 是 `/goto` 壳不取；用户补代理后 ego 真机复验同页 100 卡 / 90 唯一源页；**需外部代理出口（network=global）**，频繁抓取会遇 `/sorry` |
 | `google_shorts_browser` | Google 短视频（浏览器档） | 免费 | `udm=39`；2026-12-21 二轮 ego 代理出口实测 E1（`div.WVV5ke[data-vid]` 无 h3，真链 `youtube.com/shorts/<vid>`）；**需外部代理出口**；显式专用 `shorts` 槽 |
 
 **付费专业搜索 API（需 key）**
@@ -603,7 +604,7 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 | `stackoverflow` / `csdn` | dev | Stack Exchange API / CSDN JSON（剥追踪参） | E1 |
 | `so_51cto` | dev | 反爬壳 → 只登记不发请求 | E3 `blocked` |
 
-**浏览器槽矩阵**（`SLOT_SERP`）：按 R7 证据门禁——无 E1 的格只写骨架与 `blocked`/`pending` 文案、**不写选择器、不注册引擎**（避免幽灵引擎）；拿到 E1 的 ready 格才实例化为 live 引擎并进入 `ALL_ENGINES`（全部显式专用、不进普通 web 自动链）。截至 0.41.88 开发线：**ready 8 格** —— 百度 news/baike/image/video、搜狗 news、360 video（`tv.360kan.com`）、**谷歌 video（`udm=vids`）/ shorts（`udm=39`）**；**pending**（E2，仅 `buildUrl`，不写选择器）：谷歌 image（`udm=2` 的缩略图是 `data:image`，真链需逐张点开预览，纯 DOM 抽不到）；**blocked**：搜狗 baike（只聚合百度百科）与 image（占位/无关图）；**covered-by-http**：搜狗 video（已由 `sogou-video` HTTP 档承接）。谷歌两档的 DOM 证据来自 2026-12-21 二轮 ego 代理出口实测（findings），本轮按其结构实现并用构造的形态样本 fixture 做离线回归，未重新真机抓 DOM。摸底快照见 `docs/verticals-probe.md`（`pnpm run probe:verticals` 生成）。
+**浏览器槽矩阵**（`SLOT_SERP`）：按 R7 证据门禁——无 E1 的格只写骨架与 `blocked`/`pending` 文案、**不写选择器、不注册引擎**（避免幽灵引擎）；拿到 E1 的 ready 格才实例化为 live 引擎并进入 `ALL_ENGINES`（全部显式专用、不进普通 web 自动链）。截至 0.41.89 开发线：**ready 9 格** —— 百度 news/baike/image/video、搜狗 news、360 video（`tv.360kan.com`）、谷歌 video（`udm=vids`）/ shorts（`udm=39`）/ **image（`udm=2`：真机落盘发现 `div.vEWxFf[data-lpage]` 即源页 URL、`img.HsbbGb[alt]` 即标题 → `extractGoogleImageRows`，取源页无需预览点击）**；**pending**：无；**blocked**：搜狗 baike（只聚合百度百科）与 image（占位/无关图）；**covered-by-http**：搜狗 video（已由 `sogou-video` HTTP 档承接）。谷歌 video/shorts 的 DOM 证据来自 2026-12-21 二轮 ego 代理出口实测（findings；shorts 另经三十轮真机落盘校准）；谷歌 image 档为七十九轮 headless Edge 经本地代理 HTTP 落盘（udm2.html）并经用户补代理后的 ego 真机复验（findings 七十九轮），用真机摘录 fixture 做离线回归。摸底快照见 `docs/verticals-probe.md`（`pnpm run probe:verticals` 生成）。
 
 **跳转壳分类（`classifyResultShell` / `acceptShellKinds`，task_4.13）**：`row-extract` 把结果 URL 归为五类壳——`baidu-link`（`baidu.com/link?url=…`）、`so360-eclk`（`e.so.com/search/eclk?p=…`，广告/统计点击壳）、`sogou-vc-play`（`/vc/np?type=play&link=…`，HTTP 档 `sogou-video` 自己解 base32）、`google-goto`（`/goto?url=…`，不透明）、`google-url`（`/url?q=…`）——默认全部拒收；只有声明 `acceptShellKinds: ["baidu-link", "google-goto"]` 的调用方才会收下对应壳、交给 `resolveLinks` 逐条换真链（解析失败的行仍丢弃，壳绝不外泄）。`so360-eclk` / `sogou-vc-play` / `google-url` 没有浏览器跟随实现，声明了也不收。旧的 `acceptShellPatterns` 正则口保持兼容。
 
@@ -630,9 +631,10 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 | wiki · global | wikipedia（按查询语种选 zh/en） |
 | image · cn | so360-image → baidu_image_browser |
 | video · cn | sogou-video → bilibili → so360_video_browser → baidu_video_browser |
+| image · global | google_image_browser（`udm=2`；需代理出口，无代理候选时以 `egress-unavailable` 排除，不直连） |
 | video · global | google_video_browser（`udm=vids`；需代理出口，无代理候选时以 `egress-unavailable` 排除，不直连） |
 | shorts · global | google_shorts_browser（`udm=39`；需代理出口，无代理候选时以 `egress-unavailable` 排除，不直连） |
-| dev | 无首选表：dev 三档按 R8 决策保持显式点名（`shorts · cn` 与 `image · global` 也无首选表） |
+| dev | 无首选表：dev 三档按 R8 决策保持显式点名（`shorts · cn` 也无首选表） |
 
 `PREFERRED_SOURCES` 里列出的垂直档（多数原属 `EXPLICIT_ONLY`）**只在明确选择了该格时**才进入自动候选；未列入的 `EXPLICIT_ONLY` 与 `CONTINUATION_ONLY`（`bing_browser`）永不进入自动候选。正常网页搜索的默认链不变。
 
@@ -652,10 +654,10 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 |---|---|
 | `invalid-selection` | slot / network 不是闭集内的值，或 `engine:multi` 与选择同用 |
 | `engine-selection-conflict` | 显式 engine 的标签与请求的 slot / network 不相容 |
-| `no-engine-for-selection` | 该格没有可用候选：文案列出每个被排除引擎及原因（`disabled` / `browser-tier-unavailable` / `missing-prerequisite` / `egress-unavailable` / `no-proxy-path`）+ 该格已知未接线缺口（如 `image · global` 的 `google_image_browser` 仍因预览取链未做而未注册；`video · global` / `shorts · global` 已有 live 引擎，缺的是代理出口时写 `egress-unavailable`）。**不回退到 web 或另一地区** |
+| `no-engine-for-selection` | 该格没有可用候选：文案列出每个被排除引擎及原因（`disabled` / `browser-tier-unavailable` / `missing-prerequisite` / `egress-unavailable` / `no-proxy-path`）+ 该格已知未接线缺口（如 `baike · global` / `wiki · cn` / `web · cn`）。`video · global` / `shorts · global` / `image · global` 已有 live 引擎，缺代理出口时如实写 `egress-unavailable`，不再列未注册缺口。**不回退到 web 或另一地区** |
 | `egress-unavailable` | 显式 engine + `network:global`，但没有代理候选或该引擎的请求层无法强制走代理 |
 
-**结果说明**：选择驱动的成功结果会在 `content` 末尾附 `Selection: slot=… network=…; engine used …; candidates a -> b -> c. Excluded: x [reason], …`，实际用了哪家、哪些被拦一目了然。缓存键包含选择，换选择不会撞旧缓存。细则手册主题：`search_fetch_tool_manual("slot-network")`。单测：`test/slot-network.test.mjs`（22 项）+ `test/slot-order.test.mjs`（14 项）+ `test/google-vertical.test.mjs`（9 项：8 项形态样本 + 1 项真机落盘 DOM）。
+**结果说明**：选择驱动的成功结果会在 `content` 末尾附 `Selection: slot=… network=…; engine used …; candidates a -> b -> c. Excluded: x [reason], …`，实际用了哪家、哪些被拦一目了然。缓存键包含选择，换选择不会撞旧缓存。细则手册主题：`search_fetch_tool_manual("slot-network")`。单测：`test/slot-network.test.mjs`（22 项）+ `test/slot-order.test.mjs`（14 项）+ `test/google-vertical.test.mjs`（13 项：8 项形态样本 + 1 项真机落盘 shorts DOM + 4 项谷歌图片：真机摘录 14 卡→13 唯一源页 / 合成边界 / buildUrl+单次抓取不点预览 / R8 选择）。
 
 #### Runtime selection by type × region (R8 · 0.41.85)
 
@@ -680,9 +682,10 @@ Omitting both, or passing only `network:auto`, keeps the previous routing byte-f
 | wiki · global | wikipedia (zh/en chosen by query language) |
 | image · cn | so360-image → baidu_image_browser |
 | video · cn | sogou-video → bilibili → so360_video_browser → baidu_video_browser |
+| image · global | google_image_browser (`udm=2`; needs a proxy egress; without a proxy candidate it is excluded as `egress-unavailable` and never sent direct) |
 | video · global | google_video_browser (`udm=vids`; needs a proxy egress; without a proxy candidate it is excluded as `egress-unavailable` and never sent direct) |
 | shorts · global | google_shorts_browser (`udm=39`; needs a proxy egress; without a proxy candidate it is excluded as `egress-unavailable` and never sent direct) |
-| dev | no preferred list: the three dev engines stay explicit-only by R8 decision (`shorts · cn` and `image · global` have no preferred list either) |
+| dev | no preferred list: the three dev engines stay explicit-only by R8 decision (`shorts · cn` has no preferred list either) |
 
 Vertical engines listed in `PREFERRED_SOURCES` (most were `EXPLICIT_ONLY`) become automatic candidates **only when that cell is explicitly selected**. Unlisted `EXPLICIT_ONLY` engines and `CONTINUATION_ONLY` (`bing_browser`) never enter automatic candidates. The default chain of ordinary web search is unchanged.
 
@@ -704,7 +707,7 @@ Vertical engines listed in `PREFERRED_SOURCES` (most were `EXPLICIT_ONLY`) becom
 |---|---|
 | `invalid-selection` | slot / network outside the closed sets, or `engine:multi` combined with a selection |
 | `engine-selection-conflict` | the explicit engine's tags do not match the requested slot / network |
-| `no-engine-for-selection` | no usable candidate in that cell: the message names every blocked engine with its reason (`disabled` / `browser-tier-unavailable` / `missing-prerequisite` / `egress-unavailable` / `no-proxy-path`) plus the known unwired gaps for the cell (e.g. `google_shorts_browser` / `google_image_browser` / `google_video_browser` not registered). **No fallback to web or to the other region** |
+| `no-engine-for-selection` | no usable candidate in that cell: the message names every blocked engine with its reason (`disabled` / `browser-tier-unavailable` / `missing-prerequisite` / `egress-unavailable` / `no-proxy-path`) plus the known unwired gaps for the cell (e.g. `baike · global` / `wiki · cn` / `web · cn`). `video` / `shorts` / `image · global` now have live engines; a missing proxy candidate is reported as `egress-unavailable`, not as an unwired gap. **No fallback to web or to the other region** |
 | `egress-unavailable` | explicit engine + `network:global`, but there is no proxy candidate or that engine's request layer cannot be forced onto a proxy |
 
 **Result note**: a selection-driven success appends `Selection: slot=… network=…; engine used …; candidates a -> b -> c. Excluded: x [reason], …` to `content`, so the engine actually used and every exclusion are visible. The cache key includes the selection. Details: manual topic `search_fetch_tool_manual("slot-network")`. Tests: `test/slot-network.test.mjs` (22 cases).

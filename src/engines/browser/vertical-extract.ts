@@ -65,6 +65,33 @@ export function extractBaiduImageRows(html: string): RowResult[] {
 //            真链 = https://www.youtube.com/shorts/<data-vid>（有 data-vid 才拼，缺失时只收卡片上的绝对 http(s) 属性）。
 // 注意：本轮（五轮）没有重新抓真实 DOM 落盘，fixture 是按上述 findings 记录的 DOM 事实构造的形态样本
 // （test/fixtures/engines/vertical-google-*.html 头部有说明）；真机复验仍以 ego 代理出口为准。
+// ───────────────────── 谷歌图片（0.41.89 · 2026-12-21 真机落盘 udm=2） ─────────────────────
+// 真机证据（evidence/2026-12-21/img-probe/udm2.html，headless Edge 经本地 HTTP 代理 30987 抓
+// google.com/search?q=DeepSeek+Harness&udm=2&hl=en，2,078,207 字节）：100 张 `div.vEWxFf` 卡，
+// 每张都带 `data-docid` 与 `data-lpage`（100/100 为绝对 http(s)、0 个 google 域）——data-lpage 就是
+// 源页地址；标题在 `img.HsbbGb[alt]`（100/100 非空）。`a[href]` 是 /goto?url=… 不透明壳，不取。
+// 缩略图 img[src] 只有 12/100 是 https（encrypted-tbn0.gstatic.com），其余是 data: 懒加载占位——
+// 不是真图 URL，不拿来当结果。所以行 = 唯一源页（同页多图只留首条）+ alt 文案；不点预览、不猜链。
+export function extractGoogleImageRows(html: string): RowResult[] {
+  if (!html) return [];
+  const $ = cheerio.load(html);
+  $("script, style, noscript, template").remove();
+  const out: RowResult[] = [];
+  const seen = new Set<string>();
+  $("div.vEWxFf").each((_, el) => {
+    const $card = $(el);
+    const url = isUsableGoogleTarget(String($card.attr("data-lpage") ?? ""), "https://www.google.com/");
+    if (!url || seen.has(url)) return;
+    const $img = $card.find("img.HsbbGb").first();
+    const altSrc = $img.length > 0 ? $img.attr("alt") : $card.find("img[alt]").first().attr("alt");
+    const title = String(altSrc ?? "").replace(/\s+/g, " ").trim();
+    if (!title) return;
+    seen.add(url);
+    out.push({ url, kind: "web", title: title.slice(0, 200) });
+  });
+  return out;
+}
+
 
 function isUsableGoogleTarget(raw: string, base: string): string {
   const value = String(raw ?? "").trim();

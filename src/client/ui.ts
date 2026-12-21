@@ -474,7 +474,7 @@ Object.assign(I18N.en, SLOT_ORDER_COPY.en);
 
 export const tt = (lang) => I18N[lang === "en" ? "en" : "zh"];
 // 当前插件版本（与 lib/index.js 的 PLUGIN_VERSION 保持一致）
-export const PLUGIN_VERSION = "0.41.88";
+export const PLUGIN_VERSION = "0.41.89";
 export const ENGINES = [
   { id: "auto", label: "Auto · 智能路由", badge: "AUTO", link: null },
   { id: "multi", label: "Multi Search · 多引擎", badge: "MULTI", link: null },
@@ -567,6 +567,8 @@ export const ENGINES = [
   // 0.41.88（task_4.11 · 2026-12-21 二轮 ego 代理出口实测）：谷歌视频 / 短视频垂直浏览器档（E1-ready）。仅显式点名或 slot+network 选择；需外部代理出口。
   { id: "google_video_browser", label: "谷歌视频 · 浏览器档", badge: "FREE", link: "https://www.google.com", price: "免费", noteZh: "免费可用：是；无需 key；谷歌视频 udm=vids（浏览器档）；2026-12-21 二轮 ego 代理出口实测 10 张 h3 卡，真链在卡片 data-curl/data-surl；⚠️ 需外部代理出口（network=global），直连常被判 /sorry；**video 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Google Video udm=vids (browser tier); 2026-12-21 second-round ego proxy capture: 10 h3 cards with real links in card data-curl/data-surl; needs an external proxy egress (network=global); video slot, explicit selection only" },
   { id: "google_shorts_browser", label: "谷歌短视频 · 浏览器档", badge: "FREE", link: "https://www.google.com", price: "免费", noteZh: "免费可用：是；无需 key；谷歌短视频 udm=39（浏览器档）；2026-12-21 二轮 ego 代理出口实测 9 张 Shorts 卡 div.WVV5ke[data-vid]，真链 youtube.com/shorts/<vid>；⚠️ 需外部代理出口（network=global）；**shorts 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Google Shorts udm=39 (browser tier); 2026-12-21 second-round ego proxy capture: 9 Shorts cards div.WVV5ke[data-vid], real links youtube.com/shorts/<vid>; needs an external proxy egress (network=global); shorts slot, explicit selection only" },
+  // 0.41.89（2026-12-21 真机落盘 udm=2）：谷歌图片垂直浏览器档（E1）。仅显式点名或 slot+network 选择；需外部代理出口。
+  { id: "google_image_browser", label: "谷歌图片 · 浏览器档", badge: "FREE", link: "https://www.google.com", price: "免费", noteZh: "免费可用：是；无需 key；谷歌图片 udm=2（浏览器档）；2026-12-21 真机落盘 100 张 div.vEWxFf，源页 = data-lpage（100/100 绝对 URL、0 个 google 域）、标题 img.HsbbGb[alt]；a[href] 是 /goto 壳不取；⚠️ 需外部代理出口（network=global），直连/频繁抓取会被判 /sorry；**image 槽 · 仅显式点名**", noteEn: "Free: yes; no key; Google Images udm=2 (browser tier); 2026-12-21 live capture: 100 div.vEWxFf cards; source page = data-lpage (100/100 absolute, 0 google hosts), title img.HsbbGb[alt]; a[href] is a /goto shell and is not used; needs a proxy egress (network=global): direct or repeated fetches hit /sorry; image slot, explicit selection only" },
 ];
 export const ENGINE_IDS = ENGINES.filter((engine) => engine.id !== "auto" && engine.id !== "multi").map((engine) => engine.id);
 export const DEFAULT_FALLBACK_ORDER = ["exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhipu", "bocha", "metaso", "zhihu_global", "zhihu_site", "bing", "anysearch", "ddg", "ddg-lite", "searxng"];

@@ -176,6 +176,9 @@ const PREFERRED_SEEDS: Record<Slot, Partial<Record<NetworkTag, PreferredSeed[]>>
       { engine: "so360-image", evidence: "image.so.com JSON 通道免 key；2026-12-21 改 sn=0&rn=N 后真机 10 行 ≈550ms（task_7.2）", latencyMs: 550 },
       { engine: "baidu_image_browser", evidence: "2026-12-21 真机 live 10 行 3078ms；30 cell / 20 张带 alt，真链取 detail href 的 objurl（G2）", latencyMs: 3078 },
     ],
+    global: [
+      { engine: "google_image_browser", evidence: "2026-12-21 真机落盘 udm=2（headless Edge 经代理 30987）：100 张 div.vEWxFf[data-lpage] 即源页 URL（0 google 域），img.HsbbGb[alt] 即标题；需代理出口", latencyMs: null },
+    ],
   },
   video: {
     global: [
@@ -212,7 +215,6 @@ export const PREFERRED_SOURCES: Record<Slot, Partial<Record<NetworkTag, Preferre
  */
 export const SELECTION_GAP_NOTES: Record<string, string> = {
   "shorts|cn": "no cn-network shorts engine is registered",
-  "image|global": "google_image_browser is not registered yet (udm=2 DOM observed 2026-12-21 via proxy; real links need preview-click extraction, so only a pending skeleton exists)",
   "baike|global": "no global-network baike engine is registered (baike.so.com / baidu baike are tagged cn)",
   "wiki|cn": "wikipedia is tagged network=global (it is reached through a proxy); nothing is tagged wiki+cn",
   "news|global": "googlenews is the only registered news+global engine (its proxy path works since the fetchRaw unwrap fix; it still needs a proxy candidate for network=global); google_news_browser is not registered",
@@ -256,7 +258,8 @@ export const EGRESS_ROUTED_ENGINES: readonly string[] = [
   // 浏览器：common.ts 的 OFFSHORE_BROWSER_ENGINES（外网档默认 proxy + 有头）
   "brave_browser", "ecosia_browser", "mojeek_browser", "yandex_browser", "google_browser", "google_hk_browser",
   // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直浏览器档（外网档，需代理出口）
-  "google_video_browser", "google_shorts_browser",
+  // 0.41.89：+ 谷歌图片垂直浏览器档（外网档，需代理出口）
+  "google_video_browser", "google_shorts_browser", "google_image_browser",
 ];
 
 export interface SelectionResolution {

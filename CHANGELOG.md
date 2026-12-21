@@ -1,3 +1,11 @@
+## 0.41.89 (2026-12-21)
+
+- 谷歌图片垂直浏览器档 `google_image_browser`（`udm=2`；0.41.89 开发线，2026-12-21 七十九轮真机落盘 + 用户补代理后 ego 真机复验）：
+  - 真机证据：headless Edge 经本地 HTTP 代理 127.0.0.1:30987 抓 `google.com/search?q=DeepSeek+Harness&udm=2&hl=en`（2,078,207 字节）：100 张 `div.vEWxFf[data-docid][data-lpage]`；`data-lpage` 100/100 为绝对源页 URL 且 0 个 google 域；标题 `img.HsbbGb[alt]` 100/100 非空；`img[src]` 仅 12/100 为 https（encrypted-tbn0.gstatic.com），其余 data: 懒加载占位；`a[href]` 是 `/goto?url=` 壳。用户补上代理后 ego 真机复验同 URL：100 卡 / 100 绝对 lpage / 100 非 google / 90 唯一 / 100 alt，`humanCheck.detected=false`；点首图出预览：`a.YsLeY` → deepseek.com/en/harness/（与 data-lpage 一致），大图 `img.sFlh5c…` 的 src 为源站原图 `deepseek.com/harness/images/deepseek-harness-social.jpg`（1200px）。**结论：取源页真链不需要预览点击**——`data-lpage` 即源页；预览大图 URL 属额外信息（RowResult 暂不承载），因此未改传输层、未新增 preview-click。
+  - `src/engines/browser/vertical-extract.ts` 新增 `extractGoogleImageRows`：每张 `div.vEWxFf` 取 `data-lpage`（只收绝对 http(s)、非 google 域）+ `img.HsbbGb[alt]` 标题；空 alt / 非法或 google 自域 lpage 跳过；同源页多图去重留首条；绝不取 href 壳、不把 data: 占位当结果。
+  - `SLOT_SERP.google.image` 升 `status:"ready", evidence:"E1"`（`rowSpec` + `extract`）；`google_image_browser` 加入 `BROWSER_EXPLICIT_ONLY`、`FREE_ENGINES`、`BROWSER_TIER_ENGINES`、`EXPLICIT_ONLY_ENGINES`、`OFFSHORE_BROWSER_ENGINES`、`DEFAULT_BROWSER_EGRESS`、`EGRESS_BROWSER_DEFAULT_PROXY`、`ENGINE_TAGS`（image/global、browser-free、free、captcha high）、`ENGINES`、`PREFERRED_SOURCES.image.global` 与 `EGRESS_ROUTED_ENGINES`；删除 `image|global` 的未注册缺口注记。
+  - 测试：新增真机摘录 fixture `test/fixtures/engines/vertical-google-image.html`（前 14 张卡原样 outerHTML，14 卡 → 13 条唯一源页）；`test/google-vertical.test.mjs` 由 9 → 13 项（新增 4 项：真机落盘 13 行/标题/去重/不泄壳、合成边界、buildUrl+单次抓取不点预览+empty-serp、R8 选择与 auto 顺序）；相关校验清单更新（engine-tags 79、browser-provider 19、browser-tier-audit 19/9、slot-network 11 格等）。全量 `npm test` **724 tests / 724 pass / 0 fail / 0 skipped**，`npm run typecheck` 通过。版本号未改（仍 0.41.88）；改动未提交未发布。
+
 ## 0.41.88 (2026-12-21)
 
 - 发布线（npm dist-tag `next`，`latest` 保持 0.41.84 不动）：本次把 `0.41.85`–`0.41.88` 开发线的改动合并发布；BDD 阶梯里的切片版本 0.41.85 / 0.41.86 / 0.41.87 继续预留给 `vertical-extract.ts` / `selection.ts` / `client/slot-order-panel.ts` 三个未发布切片。

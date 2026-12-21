@@ -117,8 +117,8 @@ test('PREFERRED_SOURCES：每个条目都带依据/命中率/验证码风险/时
       }
     }
   }
-  // 0.41.88（task_4.11）：+video·global（google_video_browser）与 shorts·global（google_shorts_browser）→ 10 格
-  assert.equal(cells, 10, `filled cells: ${cells} (web cn+global, news cn+global, baike cn, wiki global, image cn, video cn+global, shorts global)`)
+  // 0.41.88（task_4.11）：+video·global（google_video_browser）与 shorts·global（google_shorts_browser）→ 10 格；0.41.89：+image·global（google_image_browser）→ 11 格
+  assert.equal(cells, 11, `filled cells: ${cells} (web cn+global, news cn+global, baike cn, wiki global, image cn+global, video cn+global, shorts global)`)
   assert.ok(entries >= 20, `only ${entries} entries filled`)
 })
 
@@ -135,9 +135,10 @@ test('PREFERRED_SOURCES：顺序取自 spec R8 初版（不是 ALL_ENGINES 的�
   // 0.41.88（task_4.11）：谷歌视频 / 短视频（2026-12-21 二轮 ego 代理出口实测 E1-ready）成为 global 两格首选
   assert.deepEqual(ids('video', 'global'), ['google_video_browser'])
   assert.deepEqual(ids('shorts', 'global'), ['google_shorts_browser'])
-  // 未登记首选表的格保持空（dev 保持显式点名；shorts·cn 尚无引擎；google image 仍 pending）
+  // 0.41.89：谷歌图片（2026-12-21 真机落盘 udm=2，data-lpage 即源页）成为 image·global 首选
+  assert.deepEqual(ids('image', 'global'), ['google_image_browser'])
+  // 未登记首选表的格保持空（dev 保持显式点名；shorts·cn 尚无引擎）
   assert.equal(PREFERRED_SOURCES.shorts.cn, undefined)
-  assert.equal(PREFERRED_SOURCES.image.global, undefined)
   assert.equal(PREFERRED_SOURCES.dev.cn, undefined)
 })
 
@@ -228,8 +229,13 @@ test('formatNoEngineSelectionError：写出选择、每个被拦原因、已知�
   const msg = formatNoEngineSelectionError(res)
   assert.match(msg, /^no-engine-for-selection: slot=image network=global/)
   assert.match(msg, /blocked candidates: /)
-  assert.match(msg, /known gaps: .*google_image_browser is not registered yet/)
+  // 0.41.89：谷歌图片已是 live 候选——无代理时如实报 egress-unavailable（不再说未注册）
+  assert.match(msg, /google_image_browser \[egress-unavailable: /)
   assert.match(msg, /nothing outside the requested selection was tried \(no silent fallback to web or to another region\)/)
+  assert.deepEqual(resolveSelection({ slots: ['image'], network: 'global' }, { hasProxy: true }).chain, ['google_image_browser'])
+  // 已登记的已知缺口仍照写（baike·global 只有缺口说明）
+  const gapMsg = formatNoEngineSelectionError(resolveSelection({ slots: ['baike'], network: 'global' }, { hasProxy: false }))
+  assert.match(gapMsg, /known gaps: .*no global-network baike engine is registered/)
   // 0.41.88：shorts·global / video·global 已有 live 候选；无代理候选时如实以 egress-unavailable 排除（不假装缺引擎）
   const shortsG = resolveSelection({ slots: ['shorts'], network: 'global' }, { hasProxy: false })
   assert.deepEqual(shortsG.notes, [])
@@ -338,7 +344,8 @@ test('咽喉：无候选 → no-engine-for-selection，列出未接线缺口，�
 
   const image = await run(provider, { query: 'x', slot: 'image', network: 'global' })
   assert.equal(image.code, 'no-engine-for-selection')
-  assert.match(image.msg, /google_image_browser is not registered yet/)
+  // 0.41.89：谷歌图片已是 live 候选；无代理候选 → 如实以 egress-unavailable 排除（不直连、不回退）
+  assert.match(image.msg, /google_image_browser \[egress-unavailable: /)
 
   const dev = await run(provider, { query: 'x', slot: 'dev', network: 'cn' })
   assert.equal(dev.code, 'no-engine-for-selection')

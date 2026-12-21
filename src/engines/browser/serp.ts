@@ -23,7 +23,7 @@ import {
   type RowSpec,
 } from "./row-extract";
 import { extractBaiduImageRows } from "./vertical-extract";
-import { extractGoogleVideoRows, extractGoogleShortsRows } from "./vertical-extract";
+import { extractGoogleVideoRows, extractGoogleShortsRows, extractGoogleImageRows } from "./vertical-extract";
 
 /**
  * 浏览器实例的窗口形态（dsh-browser-cdp ≥1.22.0 的可选三态）。
@@ -1111,7 +1111,9 @@ export const BROWSER_EXPLICIT_ONLY = ["so360_browser", "sogou_browser", "yandex_
   "sogou_news_browser", "so360_video_browser",
   // 0.41.88（2026-12-21 二轮 E1-ready，task_4.11）：谷歌视频/短视频垂直浏览器档——同样是显式专用垂直档，
   // 且需要 external/proxy 出口（network=global）；不进普通 web 自动回退链。
-  "google_video_browser", "google_shorts_browser"];
+  "google_video_browser", "google_shorts_browser",
+  // 0.41.89（2026-12-21 真机落盘 udm=2）：谷歌图片垂直浏览器档——同上，显式专用 + 需外部出口。
+  "google_image_browser"];
 
 /** 哪些 `_browser` 引擎进默认回退链。只有 baidu_browser：它是百度唯一免 key 通路。 */
 export const BROWSER_FALLBACK_ENGINES = ["baidu_browser"];
@@ -1340,8 +1342,21 @@ export const SLOT_SERP: Record<string, Partial<Record<SerpSlot, SlotSerpSpec>>> 
     // news 已由 googlenews(RSS) HTTP 覆盖；wiki 由 wikipedia HTTP 覆盖。
     // 2026-12-21 二轮：ego 浏览器切到外部代理出口后，image/video/shorts 三档全部正常加载、无 /sorry、DOM 可读（G8 解除）。
     // video / shorts 的真链直接写在卡片属性里（data-curl/data-surl/data-vid）→ E1，已接线为 live 引擎（task_4.11）。
-    // image 的 DOM 只有 data:image 缩略图，真链要逐张点开预览（click）才能拿来源/大图 → 仍 pending-evidence，不写选择器。
-    image: { provider: "google", slot: "image", engineId: "google_image_browser", status: "pending-evidence", evidence: "E2", minRows: 8, buildUrl: (q, page) => g(q, "udm=2&hl=en", page), blockedReason: "2026-12-21 二轮：ego 代理出口下 udm=2 正常加载（33 张 data:image 缩略图、G8 已解除），但真链需逐张点开预览（click/preview 取来源与大图）→ 纯 DOM 选择器抽不到真链，不写选择器、暂不注册" },
+    // image 2026-12-21 真机落盘（udm=2）：100 张 div.vEWxFf 的 data-lpage 直接是源页地址、alt 是标题 → E1，走 extractGoogleImageRows（不点预览）。
+    image: {
+      provider: "google", slot: "image", engineId: "google_image_browser", label: "谷歌图片（浏览器）",
+      status: "ready", evidence: "E1", minRows: 8,
+      buildUrl: (q, page) => g(q, "udm=2&hl=en", page),
+      rowSel: "div.vEWxFf", titleSel: "img.HsbbGb[alt]", linkSel: "div.vEWxFf[data-lpage]",
+      rowSpec: {
+        row: "div.vEWxFf",
+        url: { from: "self", attr: "data-lpage" },
+        title: "img.HsbbGb",
+        baseUrl: "https://www.google.com/",
+      },
+      extract: extractGoogleImageRows,
+      note: "2026-12-21 真机落盘 udm=2（headless Edge 经本地 HTTP 代理 30987；udm2.html 2,078,207 字节）：100 张 div.vEWxFf[data-docid][data-lpage]，data-lpage 100/100 为绝对源页 URL 且 0 个 google 域；标题 img.HsbbGb[alt] 100/100 非空；缩略图仅 12/100 为 https（encrypted-tbn0.gstatic.com），其余 data: 占位不当作结果；a[href] 是 /goto?url= 不透明壳 → extractGoogleImageRows 取 data-lpage（源页），不点预览、不退回壳；重复抓取时出口曾返回 /sorry 挑战页",
+    },
     video: {
       provider: "google", slot: "video", engineId: "google_video_browser", label: "谷歌视频（浏览器）",
       status: "ready", evidence: "E1", minRows: 5,

@@ -35,7 +35,8 @@ test("§1 标签覆盖：ENGINE_TAGS 恰好覆盖 ALL_ENGINES，无多无缺", (
   // 2026-12-03：+4（0.40.0 Phase 3b wiki/dev 档 wikipedia/stackoverflow/csdn/so_51cto）→ 69 条。
   // 0.41.85：+6（2026-12-21 真机复验解锁的国内垂直浏览器档）→ 76 条。改表必须同步改这里。
   // 0.41.88（task_4.11）：+2（谷歌视频 / 短视频垂直浏览器档）→ 78 条。
-  assert.equal(keyed.length, 78, "引擎矩阵应恰好 78 条（0.41.4 的 70 + 0.41.85 国内垂直浏览器档 6 + 0.41.88 谷歌视频/短视频 2）");
+  // 0.41.89：+1（google_image_browser）→ 79 条。
+  assert.equal(keyed.length, 79, "引擎矩阵应恰好 79 条（0.41.4 的 70 + 0.41.85 国内垂直浏览器档 6 + 0.41.88 谷歌视频/短视频 2 + 0.41.89 谷歌图片 1）");
 });
 
 test("§2 枚举闭合：四轴取值全部落在闭集内，每条 evidence 非空", () => {
@@ -74,7 +75,7 @@ test("§6 客户端 ENGINES（去 auto/multi）= host ALL_ENGINES", () => {
   assert.equal(new Set(ids).size, ids.length, "客户端表有重复 id");
   assert.deepEqual([...ids].sort(), [...new Set(ALL_ENGINES)].sort());
   // 2026-12-05：+8 外源对齐档 → 64；2026-12-03：+sogou-video → 65；+Phase 3b 4 档 → 69。这个数字必须跟着 ALL_ENGINES 走。
-  assert.equal(ids.length, 78);
+  assert.equal(ids.length, 79);
 });
 
 test("§7 纯函数行为：tagsForEngine / filterEnginesByTags / tagCounts", () => {
@@ -104,7 +105,7 @@ test("§7 纯函数行为：tagsForEngine / filterEnginesByTags / tagCounts", ()
 // 0.40.0：第五轴 slot（结果槽）。垂直档必须显式声明，其余缺省 web。
 test("§8 slot 轴：垂直档显式声明，其余缺省 web，闭集内", () => {
   const declared = Object.entries(ENGINE_TAGS).filter(([, t]) => t.slot !== undefined).map(([id]) => id).sort();
-  assert.deepEqual(declared, ["baidu_baike_browser", "baidu_image_browser", "baidu_news_browser", "baidu_video_browser", "bilibili", "csdn", "google_shorts_browser", "google_video_browser", "googlenews", "so360-baike", "so360-image", "so360-news", "so360_video_browser", "so_51cto", "sogou-video", "sogou_news_browser", "stackoverflow", "wikipedia"], "垂直档清单漂移");
+  assert.deepEqual(declared, ["baidu_baike_browser", "baidu_image_browser", "baidu_news_browser", "baidu_video_browser", "bilibili", "csdn", "google_image_browser", "google_shorts_browser", "google_video_browser", "googlenews", "so360-baike", "so360-image", "so360-news", "so360_video_browser", "so_51cto", "sogou-video", "sogou_news_browser", "stackoverflow", "wikipedia"], "垂直档清单漂移");
   assert.equal(axisTagValue(ENGINE_TAGS["so360-news"], "slot"), "news");
   assert.equal(axisTagValue(ENGINE_TAGS["so360-image"], "slot"), "image");
   assert.equal(axisTagValue(ENGINE_TAGS["so360-baike"], "slot"), "baike");

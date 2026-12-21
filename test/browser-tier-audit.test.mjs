@@ -26,10 +26,11 @@ test("审计 §1：浏览器档全部注册进 ALL_ENGINES / FREE_ENGINES", () =
   // 0.41.4：+bing_browser（接续档）→ 10 家。改表必须同步改这里。
   // 0.41.85（2026-12-21 真机复验解锁）：+6 国内垂直浏览器档 → 16 家。改表必须同步改这里。
   // 0.41.88（task_4.11）：+google_video_browser / google_shorts_browser → 18 家。改表必须同步改这里。
-  assert.equal(TIER.length, 18, "档位表应恰好 18 家（10 家既有 + 6 国内垂直浏览器档 + 2 谷歌视频/短视频）");
+  // 0.41.89：+google_image_browser → 19 家。改表必须同步改这里。
+  assert.equal(TIER.length, 19, "档位表应恰好 19 家（10 家既有 + 6 国内垂直浏览器档 + 2 谷歌视频/短视频 + 1 谷歌图片）");
   // 2026-12-04：+google_hk_browser → 6 家。改表必须同步改这里。
   // 0.41.88：+谷歌视频/短视频 → 8 家外网档。
-  assert.equal(OFFSHORE_TIER.length, 8, "外网档应恰好 8 家：yandex / mojeek / ecosia / brave / google / google_hk / google_video / google_shorts");
+  assert.equal(OFFSHORE_TIER.length, 9, "外网档应恰好 9 家：yandex / mojeek / ecosia / brave / google / google_hk / google_video / google_shorts / google_image");
   for (const id of TIER) {
     assert.ok(ALL_ENGINES.includes(id), `${id} 不在 ALL_ENGINES：点名时会 "unknown engine"`);
     assert.ok(FREE_ENGINES.includes(id), `${id} 不在 FREE_ENGINES：会被当成计费引擎`);

@@ -1,3 +1,4 @@
+// 0.41.89（2026-12-21 七十九轮）：+ 谷歌图片 udm=2（真机落盘 udm2.html → data-lpage 即源页 URL）；
 // 0.41.88（task_4.11 · 2026-12-21 二轮 G8 解除）：谷歌视频 / 短视频垂直浏览器档的离线回归。
 //
 // 证据来源：.agents/plans/union-search-verticals/findings.md 二轮 —— ego 浏览器经外部代理出口实测
@@ -34,6 +35,7 @@ test("注册面：google_video_browser / google_shorts_browser 已接入 ALL_ENG
   const want = {
     google_video_browser: { key: "google_video", slot: "video" },
     google_shorts_browser: { key: "google_shorts", slot: "shorts" },
+    google_image_browser: { key: "google_image", slot: "image" },
   };
   const auto = routeEngines("DeepSeek Harness", {});
   for (const [id, { key, slot }] of Object.entries(want)) {
@@ -54,8 +56,8 @@ test("注册面：google_video_browser / google_shorts_browser 已接入 ALL_ENG
   assert.deepEqual(flagged, [...BROWSER_TIER_ENGINES]);
 });
 
-test("出口档位：谷歌视频/短视频属外网档（默认 proxy + 有头），不在国内硬闸里", () => {
-  for (const id of ["google_video_browser", "google_shorts_browser"]) {
+test("出口档位：谷歌视频/短视频/图片属外网档（默认 proxy + 有头），不在国内硬闸里", () => {
+  for (const id of ["google_video_browser", "google_shorts_browser", "google_image_browser"]) {
     assert.ok(OFFSHORE_BROWSER_ENGINES.includes(id), `${id} 应在 OFFSHORE_BROWSER_ENGINES`);
     assert.ok(!NEVER_PROXY_BROWSER_ENGINES.includes(id), `${id} 不应在硬闸直连表`);
     const cfg = { browserProxy: "http://127.0.0.1:7890" };
@@ -66,27 +68,26 @@ test("出口档位：谷歌视频/短视频属外网档（默认 proxy + 有头�
   }
 });
 
-test("SLOT_SERP.google：video / shorts 升为 ready+E1 且有 rowSpec；image 保持 pending-evidence（不写选择器、不注册）", () => {
-  for (const [slot, id, udm] of [["video", "google_video_browser", "udm=vids"], ["shorts", "google_shorts_browser", "udm=39"]]) {
+test("SLOT_SERP.google：video / shorts / image 均升为 ready+E1 且有 rowSpec；extract 挂上自定义抽取器", () => {
+  for (const [slot, id, udm] of [["video", "google_video_browser", "udm=vids"], ["shorts", "google_shorts_browser", "udm=39"], ["image", "google_image_browser", "udm=2"]]) {
     const spec = SLOT_SERP.google[slot];
-    assert.equal(spec.status, "ready");
-    assert.equal(spec.evidence, "E1");
-    assert.equal(spec.engineId, id);
+    assert.equal(spec.status, "ready", slot);
+    assert.equal(spec.evidence, "E1", slot);
+    assert.equal(spec.engineId, id, slot);
     assert.ok(spec.rowSpec && spec.rowSpec.row, `${slot} 缺 rowSpec`);
+    assert.equal(typeof spec.extract, "function", `${slot} 缺 extract`);
     assert.match(buildSlotUrl("google", slot, "猫"), new RegExp(udm));
     assert.ok(buildSlotUrl("google", slot, "猫").includes(encodeURIComponent("猫")));
     assert.match(buildSlotUrl("google", slot, "x", 2), /start=10/);
-    assert.ok(spec.note && /findings|二轮|真机/.test(spec.note), "note 必须写明证据来源（findings/真机）");
+    assert.ok(spec.note && /findings|二轮|真机|落盘/.test(spec.note), "note 必须写明证据来源（findings/真机）");
     if (slot === "video") assert.match(spec.note, /未重新真机抓 DOM|未取得真机 DOM/, "视频档 note 必须如实写明尚未真机复抓");
     if (slot === "shorts") assert.match(spec.note, /真机校准/, "短视频档 note 记录三十轮真机校准");
-    else assert.ok(true);
+    if (slot === "image") {
+      assert.equal(spec.rowSpec.url.attr, "data-lpage", "图片档取卡片 data-lpage 源页属性");
+      assert.match(spec.note, /100 张 div\.vEWxFf/);
+      assert.match(spec.note, /\/goto/, "note 说明 a[href] 是 /goto 壳、不取壳");
+    }
   }
-  const img = SLOT_SERP.google.image;
-  assert.equal(img.status, "pending-evidence");
-  assert.equal(img.rowSel, undefined);
-  assert.equal(img.rowSpec, undefined);
-  assert.equal(img.extract, undefined);
-  assert.ok(!ALL_ENGINES.includes("google_image_browser"));
 });
 
 // ── 谷歌视频 udm=vids ────────────────────────────────────────────────────
@@ -230,4 +231,94 @@ test("谷歌短视频 · 真机 DOM：8 张 div.WVV5ke 卡 → 标题取 [role=h
   assert.equal(r.ok, true);
   assert.equal(r.value.allCount, 8);
   assert.equal(r.value.visibleCount, 8);
+});
+
+// ── 谷歌图片 udm=2（2026-12-21 七十九轮真机落盘：evidence/2026-12-21/img-probe/udm2.html） ──────────
+// 真机证据：headless Edge 经本地 HTTP 代理 30987 抓 udm=2&hl=en（q=DeepSeek Harness，2,078,207 字节）→
+//   100 张 div.vEWxFf[data-docid][data-lpage]；data-lpage 100/100 为绝对 http(s)、0 个 google 域；
+//   img.HsbbGb[alt] 100/100 非空；缩略图 src 只有 12/100 是 https，其余 data: 占位；a[href] 是 /goto 壳。
+// fixture vertical-google-image.html = 该页前 14 张卡的原始 outerHTML（未改属性）。
+test("谷歌图片 · 真机落盘 DOM：14 张 div.vEWxFf → 13 条唯一源页；url=data-lpage、title=img.HsbbGb[alt]、壳不外泄", async () => {
+  const html = fix("vertical-google-image.html");
+  const res = await searchBrowserProvider("google_image", fakeSvc(html, "https://www.google.com/search?q=DeepSeek+Harness&udm=2&hl=en"), "DeepSeek Harness", 20);
+  assert.equal(res.sources.length, 13, "14 张卡里 deepseek.com 源页重复 1 次 → 去重后 13 条");
+  assert.deepEqual(res.sources.slice(0, 4), [
+    { url: "https://www.deepseek.com/en/harness/", title: "DeepSeek Harness | Explore the limits of intelligence" },
+    { url: "https://www.aiposthub.com/en/what-is-deepseek-harness-a-look-at-the-v0-1-open-source-ai-agent-workbench-features-installation-and-risks-en-ffb022/", title: "What Is DeepSeek Harness? v0.1 Features, Installation, and Risks" },
+    { url: "https://signoz.io/docs/dashboards/dashboard-templates/deepseek-harness-dashboard/", title: "DeepSeek Harness OpenTelemetry Dashboard | SigNoz Docs" },
+    { url: "https://muhammadhuzaifa.pro/deepseek-harness-explained-the-open-source-agent-framework", title: "DeepSeek Harness Explained, the Open Source Agent Framework" },
+  ]);
+  for (const s of res.sources) {
+    assert.match(s.url, /^https:\/\//);
+    assert.doesNotMatch(s.url, /(^|\.)google\./);
+    assert.doesNotMatch(s.url, /\/goto\?|\/url\?/);
+    assert.doesNotMatch(s.url, /^data:/);
+    assert.ok(s.title && s.title.length >= 4 && s.title.length <= 200);
+    assert.equal(s.snippet, undefined, "真机图片卡没有可用的发布方文本，不编 snippet");
+  }
+  assert.equal(new Set(res.sources.map((s) => s.url)).size, 13, "同源页多图只保留首条");
+  const raw = JSON.stringify(res);
+  assert.ok(!raw.includes("/goto?url"), "跳转壳不得出现在结果里");
+  assert.ok(!raw.includes("data:image"), "data: 懒加载占位图不得当结果/缩略图输出");
+});
+
+test("谷歌图片：边界——google 自域 data-lpage / 非绝对 URL / 空 alt / 缺 data-lpage 全被丢弃；href 的 /goto 壳永不当来源", () => {
+  const synthetic = `<html><body>
+    <div class="vEWxFf" data-lpage="https://example.com/a"><img class="HsbbGb" alt="  Keep   me "></div>
+    <div class="vEWxFf" data-lpage="https://www.google.com/url?q=https://evil.example/"><img class="HsbbGb" alt="google host"></div>
+    <div class="vEWxFf" data-lpage="/relative/path"><img class="HsbbGb" alt="relative"></div>
+    <div class="vEWxFf" data-lpage="javascript:alert(1)"><img class="HsbbGb" alt="js"></div>
+    <div class="vEWxFf" data-lpage="https://example.com/no-alt"><img class="HsbbGb" alt="   "></div>
+    <div class="vEWxFf"><img class="HsbbGb" alt="no lpage"></div>
+    <div class="vEWxFf" data-lpage="https://example.com/a"><img class="HsbbGb" alt="dup"></div>
+    <a href="/goto?url=CAESXwHEIkXX">goto shell</a>
+  </body></html>`;
+  const rows = SERP_ENGINES.google_image.extract(synthetic);
+  assert.deepEqual(rows, [{ url: "https://example.com/a", kind: "web", title: "Keep me" }]);
+  assert.equal(SERP_ENGINES.google_image.extract("").length, 0);
+});
+
+test("谷歌图片：buildUrl 走 udm=2&hl=en；browserSearch 用该入口抓取并把 13 条源页全部呈现；无卡 → empty-serp", async () => {
+  assert.equal(SERP_ENGINES.google_image.buildUrl("DeepSeek Harness", 1), "https://www.google.com/search?q=DeepSeek%20Harness&udm=2&hl=en");
+  assert.equal(SERP_ENGINES.google_image.buildUrl("x", 2), "https://www.google.com/search?q=x&udm=2&hl=en&start=10");
+  const seen = [];
+  const html = fix("vertical-google-image.html");
+  const svc = {
+    async fetchRenderedHtml(req) {
+      seen.push(req.url);
+      return { ok: true, url: req.url, finalUrl: req.url, statusCode: 200, html };
+    },
+  };
+  const r = await browserSearch(svc, { engine: "google_image", query: "DeepSeek Harness", maxResults: 20 });
+  assert.equal(r.ok, true);
+  assert.equal(r.value.allCount, 13);
+  assert.equal(r.value.visibleCount, 13);
+  assert.equal(r.value.sources.length, 13);
+  assert.equal(seen.length, 1, "只发一次抓取：不逐张点开预览");
+  assert.match(seen[0], /[?&]udm=2(&|$)/);
+  const blank = await browserSearch(fakeSvc("<html><body><div id='rso'></div></body></html>"), { engine: "google_image", query: "x", maxResults: 10 });
+  assert.equal(blank.ok, false);
+  assert.equal(blank.code, "empty-serp");
+});
+
+test("R8：image·global 首选 google_image_browser，需要代理出口；auto 时国内两档在前、谷歌图片在 global 段最后", () => {
+  assert.deepEqual(PREFERRED_SOURCES.image.global.map((e) => e.engine), ["google_image_browser"]);
+  const src = PREFERRED_SOURCES.image.global[0];
+  assert.equal(src.captchaRisk, ENGINE_TAGS.google_image_browser.captcha);
+  assert.equal(src.captchaRisk, "high");
+  assert.equal(src.latencyMs, null, "未采样时延写 null，不编数字");
+  assert.ok(src.evidence.length >= 8);
+  assert.equal(ENGINE_TAGS.google_image_browser.slot, "image");
+  assert.equal(ENGINE_TAGS.google_image_browser.network, "global");
+  assert.equal(ENGINE_TAGS.google_image_browser.browser, "browser-free");
+  assert.equal(ENGINE_TAGS.google_image_browser.billing, "free");
+  assert.deepEqual(resolveSelection({ slots: ["image"], network: "global" }, { hasProxy: true }).chain, ["google_image_browser"]);
+  const noProxy = resolveSelection({ slots: ["image"], network: "global" }, { hasProxy: false });
+  assert.deepEqual(noProxy.chain, []);
+  assert.deepEqual(noProxy.excluded.map((x) => [x.engine, x.reason]), [["google_image_browser", "egress-unavailable"]]);
+  assert.deepEqual(noProxy.notes, [], "不再是『未注册』缺口");
+  assert.ok(!resolveSelection({ slots: ["image"], network: "cn" }, { hasProxy: true }).chain.includes("google_image_browser"));
+  const autoImage = resolveSelection({ slots: ["image"], network: "auto" }, { hasProxy: true }).chain;
+  assert.deepEqual(autoImage.slice(0, 2), ["so360-image", "baidu_image_browser"]);
+  assert.equal(autoImage.at(-1), "google_image_browser");
 });

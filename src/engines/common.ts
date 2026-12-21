@@ -256,7 +256,8 @@ export const OFFSHORE_BROWSER_ENGINES = ["brave_browser", "ecosia_browser", "moj
   // 2026-12-04：HK 域与 .com 同为外网档（同一套代理/窗口策略），只是落点不同。
   "google_hk_browser",
   // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直档同属外网档（默认代理 + 有头，network=global）。
-  "google_video_browser", "google_shorts_browser"];
+  // 0.41.89：+ 谷歌图片垂直档（udm=2，同属外网档）。
+  "google_video_browser", "google_shorts_browser", "google_image_browser"];
 
 /**
  * 浏览器实例的窗口形态（与 dsh-browser-cdp ≥1.22.0 的 `QuickSearchWindowMode` 同义）。
@@ -278,6 +279,8 @@ export const DEFAULT_BROWSER_EGRESS: Record<string, string> = {
   // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直档同属外网档，默认走代理。
   google_video_browser: "proxy",
   google_shorts_browser: "proxy",
+  // 0.41.89：谷歌图片垂直档同属外网档，默认走代理。
+  google_image_browser: "proxy",
 };
 /**
  * 解析某引擎的浏览器出口：{slotKey, proxy, headless}。
