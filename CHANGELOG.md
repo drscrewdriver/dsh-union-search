@@ -1,3 +1,11 @@
+## 0.41.91 (2026-12-21)
+
+- 反机器人验证 / 疑似验证码（task_7.8 方向修正，0.41.91 开发线）：通用识别、整页证据留存与文案**下沉到传输层 dsh-browser-cdp（1.35.0 开发线）**；本仓只保留「各搜索引擎反机器人表现」档案，并消费传输层记录做搜索层中断：
+  - 传输层（dsh-browser-cdp）新增 `src/antibot-evidence.ts`：`detectVerificationPage(finalUrl, html)`（URL/标题/正文信号；正常结果页零误伤）、`saveAntibotEvidence`（`page.html` + `meta.json` 写到 `<stateDir>/anti-bot-evidence/<host>-<UTC时间戳>[-n]/`；不抛异常）、`antibotEvidenceNote`、`verificationRecord`；`browser-fetch.ts` 的 `fetchRenderedHtml` 在 `humanCheck.detected` 或页面信号命中时落盘，并随 `FetchRenderedOk.verification`（`suspected/signals/evidence/note`）返回；`bot-wall` 错误文案追加证据位置并带 `verification` 字段；正常页不写文件不带字段。新增 `tests/antibot-evidence.test.ts` 6 项，fetch 相关 4 套件 36/36 绿、tsc 通过。
+  - 本仓撤销上一轮草稿：删除 `src/engines/browser/verification-evidence.ts`、对应 BDD 切片/feature 与 5 个导出（导出面回到 245）。`src/engines/browser/serp.ts` 的 `BrowserFetchService` 结果新增可选 `verification`（`TransportVerification`）：`browserSearch` 命中验证墙时把传输层记录放进 `value.evidence`（合并 `humanCheck:<kind>` 信号）并追加 `verification.note`；抽取 0 行且传输层 `verification.suspected` → `bot-wall`（`wall:"suspected-verification-page"`）不再误报 `empty-serp`；老传输层（<1.35.0）无该字段时仍按原逻辑 `bot-wall`，`evidence.ok=false` 且说明需要 `dsh-browser-cdp >= 1.35.0`。搜索层策略不变：命中即中断、不自动重试、不换引擎。
+  - 新增 `docs/ANTIBOT.md`：各搜索引擎反机器人表现档案（搜狗百科 307→`/captcha/?m=1&antip=new_hd` 真机样本与首跳 Next 错误壳注意点、搜狗资讯冷 profile、搜狗网页点选码、百度滑块/ds_svcp 落点、Google /sorry 与 consent、Google 视频 udm=vids 挑战页、Mojeek/Ecosia 冷 profile、Brave 冷 profile 空壳、搜狗图片非墙的占位图问题）+ 传输层证据位置/字段/中断语义/旧传输层兼容说明。
+  - 测试：`test/verification-evidence.test.mjs` 重写为 6 项（传输层证据被消费、0 行疑似验证页、无 verification 仍 empty-serp、老传输层降级、源码钉点不含本地通用检测/落盘、ANTIBOT.md 与真机样本存在）；真机样本 `test/fixtures/engines/sogou-baike-botwall-live.html` 保留。
+
 ## 0.41.90 (2026-12-21)
 
 - 谷歌资讯垂直浏览器档 `google_news_browser`（`tbm=nws`；0.41.90 开发线，2026-12-21 八十一轮真机落盘 + 同出口 302 归因）：

@@ -36,6 +36,17 @@ import { extractGoogleVideoRows, extractGoogleShortsRows, extractGoogleImageRows
  */
 export type BrowserWindowMode = 'auto' | 'headless' | 'headed'
 
+/**
+ * 传输层（dsh-browser-cdp ≥1.35.0）browser-fetch 附带的反机器人验证记录。
+ * 通用识别（URL/标题/正文/humanCheck）与整页证据落盘都在传输层完成；本插件只消费。
+ */
+export interface TransportVerification {
+  suspected: boolean;
+  signals: string[];
+  evidence: { ok: true; dir: string; files: string[]; signals: string[] } | { ok: false; error: string };
+  note?: string;
+}
+
 /** browser-fetch 服务的最小结构契约（只依赖我们用到的那个方法）。 */
 export interface BrowserFetchService {
   fetchRenderedHtml(
@@ -71,8 +82,10 @@ export interface BrowserFetchService {
         truncated?: boolean
         /** 1.17.0：transport 页面上下文探测的人机验证信号；老 transport 无此字段。 */
         humanCheck?: { detected: boolean; kind: string | null }
+        /** dsh-browser-cdp ≥1.35.0：验证页信号 + 证据留存位置；老 transport 无此字段（可选降级）。 */
+        verification?: TransportVerification
       }
-    | { ok: false; finalUrl?: string; statusCode?: number; html?: string; truncated?: boolean; error?: string }
+    | { ok: false; finalUrl?: string; statusCode?: number; html?: string; truncated?: boolean; error?: string; verification?: TransportVerification }
     | null
     | undefined
   >;
@@ -572,6 +585,13 @@ export interface BrowserSearchValue {
   htmlBytes?: number;
   truncated?: boolean;
   notes: string[];
+  /** task_7.8：命中验证墙时的墙类型（slider / baidu-verify / suspected-verification-page …）。 */
+  wall?: string;
+  /** task_7.8：strong = humanCheck 或落点/标题硬信号命中；suspected = 0 结果后按疑似验证页信号判定。 */
+  verifyGrade?: "strong" | "suspected";
+  /** task_7.8：证据留存结果 { ok, dir, files, signals } 或 { ok:false, error, signals }。 */
+  evidence?: Record<string, unknown>;
+  humanCheck?: { detected: boolean; kind: string | null } | null;
 }
 
 export type BrowserSearchResult =
@@ -785,7 +805,20 @@ export async function browserSearch(
     ? (hc.detected ? (hc.kind ?? "generic") : detectAll())
     // humanCheck 缺席（老 transport）时同样跑全部 fallback。
     : detectAll();
+  // 0.41.91（方向修正）：反机器人验证页的通用识别与整页证据留存已下沉到传输层
+  // dsh-browser-cdp（FetchRenderedOk.verification，≥1.35.0，见其 src/antibot-evidence.ts）。
+  // 本插件只消费传输层的记录，并负责搜索层的决定：命中即中断、不自动重试、不换引擎。
+  const transportVerification = rendered.verification;
+  const evidenceValue = (signals: string[]) =>
+    transportVerification && transportVerification.evidence
+      ? { ...transportVerification.evidence, signals }
+      : { ok: false, error: "transport provided no verification evidence (requires dsh-browser-cdp >= 1.35.0)", signals };
   if (wall) {
+    const wallSignals = [...new Set([
+      ...(transportVerification?.signals ?? []),
+      ...(hc && hc.detected === true ? [`humanCheck:${hc.kind ?? "generic"}`] : []),
+    ])];
+    const wallEvidence = evidenceValue(wallSignals);
     return {
       ok: false,
       code: "bot-wall",
@@ -802,8 +835,19 @@ export async function browserSearch(
         // 旧文案只指了路（去哪个窗口），没说两步关键动作：滑块得**用手拖**（脚本模拟轨迹
         // 过不去，也不该做），以及过完之后**不用重新配任何东西**——同一 profile 会复用，
         // 直接重试即可。缺这两句时，用户过完验证码仍然不知道下一步该干什么。
-        `; if it is a slider, drag it by hand (a scripted drag does not pass); once solved the same browser profile is reused, so just retry this search`,
-      value: { engine: engineId, engineLabel: engine.label, query, finalUrl, statusCode },
+        `; if it is a slider, drag it by hand (a scripted drag does not pass); once solved the same browser profile is reused, so just retry this search` +
+        (transportVerification?.note ?? ""),
+      value: {
+        engine: engineId,
+        engineLabel: engine.label,
+        query,
+        finalUrl,
+        statusCode,
+        wall,
+        verifyGrade: "strong",
+        evidence: wallEvidence,
+        humanCheck: hc ?? null,
+      },
     };
   }
 
@@ -898,6 +942,35 @@ export async function browserSearch(
   const visible = selectForPresentation(all, { includeKinds, max: maxResults });
 
   if (all.length === 0) {
+    // 0.41.91：抽取 0 行时，传输层若已判定落点是疑似验证页（verification.suspected），按 bot-wall 报，
+    // 不让假阴性被报成 empty-serp（选择器改版）误导排查方向；证据由传输层留存。
+    const suspicion = transportVerification;
+    if (suspicion && suspicion.suspected === true) {
+      return {
+        ok: false,
+        code: "bot-wall",
+        message:
+          `engine "${engineId}" extracted 0 results and the landed page looks like an anti-bot verification page ` +
+          `(signals: ${suspicion.signals.join(", ")}) - not selector drift; landed on: ${landed || finalUrl || url}` +
+          (suspicion.note ?? ""),
+        value: {
+          engine: engineId,
+          engineLabel: engine.label,
+          query,
+          finalUrl,
+          statusCode,
+          wall: "suspected-verification-page",
+          verifyGrade: "suspected",
+          evidence: evidenceValue(suspicion.signals),
+          humanCheck: hc ?? null,
+          allCount: 0,
+          visibleCount: 0,
+          kindCounts: {},
+          sources: [],
+          notes,
+        },
+      };
+    }
     // 落到这里说明既不是验证码、也不是选择器对——多半是搜索引擎改版或落到了别的页。
     return {
       ok: false,

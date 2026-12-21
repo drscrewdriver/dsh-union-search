@@ -1,0 +1,100 @@
+<!-- 真机验证页样本（0.41.91 · task_7.8 复验 · 2026-12-21）
+     来源：curl 经本地代理 127.0.0.1:30987 请求 https://www.sogou.com/baike?tab=baike&query=姚顺雨
+     → HTTP 307（body 仅 26,383 字节 Next 错误壳，对应 evidence/.../sogou-baike-botwall/01-hop.body.html）
+     Location: https://www.sogou.com/captcha/?m=1&antip=new_hd&from=…&suuid=…&tcaptcha=1&tab=baike
+     → HTTP 200 / 4,913 字节；本文件为完整原文，仅把出口 IP 匿名成 0.0.0.0。
+     特征：title 搜狗搜索；anticaptcha 静态资源；TCaptcha.js；SourceVerifyCode / tcaptchaAppId / suuid；
+     正文「此验证码用于确认这些请求是您的正常行为而不是自动程序发出的，需要您协助验证」。 -->
+<!DOCTYPE HTML>
+<html>
+<head>
+    <script>
+        // 按浏览器实际访问路径生成 base，兼容 IAS 对外路径与服务端 ROUTE_PREFIX 不一致
+        var base = document.createElement('base');
+        base.href = location.pathname.replace(/\/?$/, '/');
+        document.head.appendChild(base);
+    </script>
+    <meta charset="utf-8">
+    
+    <link rel="shortcut icon" href="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/images/favicon_sogou.png" type="image/png">
+    
+    <title>搜狗搜索</title>
+    <link rel="stylesheet" href="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/css/pc/anti.css?v=1"/>
+    <link rel="stylesheet" type="text/css" href="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/css/verify.css">
+    <link rel="stylesheet" href="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/css/pc/tcaptcha.css"/>
+</head>
+<body class="tc">
+<div class="header">
+    <div class="logo">
+        <a href="/">
+            
+            <img width="180" height="60" src="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/images/logo_180x60.png" srcset="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/images/logo_180x60@2x.png 2x">
+            
+        </a>
+    </div>
+    <div class="other"><span class="s1"></span><span class="s2"><a href="/">返回首页&gt;&gt;</a></span></div>
+</div>
+<div class="content-box">
+    <p class="ip-time-p">
+        IP：0.0.0.0<br>
+        访问时间：2026.12.21 22:04:24<br>
+        SourceVerifyCode：c01f72d612f4<br>
+        From：www.sogou.com
+        
+    </p>
+    <p class="p2">此验证码用于确认这些请求是您的正常行为而不是自动程序发出的，需要您协助验证。</p>
+    <p class="p3"><label for="seccodeInput">验证码：</label></p>
+    <form name="authform" method="POST" id="seccodeForm" action="/">
+        <p class="p4">
+            <input type="hidden" name="tc" id="tc" value="">
+            <input type="hidden" name="r" id="from" value="https://www.sogou.com/isearch?tab=baike&amp;query=%E5%A7%9A%E9%A1%BA%E9%9B%A8&amp;sessiontime=1797861863035&amp;bddn=9462259633669975&amp;brnd=8335392078941185">
+            <input type="hidden" name="p" id="product" value="new_hd">
+            <input type="hidden" name="tab" id="tab" value="baike">
+            <input type="hidden" name="vc" id="vc" value="">
+            <input type="hidden" name="m" value="0">
+            <span class="s2" id="error-tips" style="display: none;">
+        </p>
+        <div id="seccodeInput" style="color: #666;padding: 0 0 0 191px;font-size: 13px;"></div>
+        <p class="tc-status" id="tc-status" style="display: none;">验证成功，正在跳转...</p>
+        <p class="p5">
+            <a href="javascript:void(0);" id="submit">提交</a>
+            
+            <span>提交后没解决问题？欢迎<a href="https://fankui.sogou.com/index.php/web/web/index?type=10&anti_time=1797861864&amp;domain=www.sogou.com" target="_blank">反馈</a>。</span>
+            
+        </p>
+    </form>
+</div>
+<div id="ft">
+
+    
+    <a href="https://e.qq.com/?from=sougou01" target="_blank">企业推广</a>
+    <a href="https://www.sogou.com/docs/about.htm?v=1" target="_blank">关于搜狗</a>
+    <a href="https://www.sogou.com/docs/terms.htm?v=1" target="_blank">免责声明</a>
+    <a href="https://fankui.sogou.com/index.php/web/web/index?type=10&anti_time=1797861864&amp;domain=www.sogou.com" target="_blank">意见反馈</a>
+    <br>&nbsp;&copy;&nbsp;2026&nbsp;Sogou Inc.&nbsp;-&nbsp;<a href="https://beian.miit.gov.cn/" target="_blank" class="g">京ICP证050897号</a>&nbsp;-&nbsp;京公网安备1100<span class="ba">00000025号</span>
+
+</div>
+<script src="//dlweb.sogoucdn.com/common/lib/jquery/jquery-1.11.0.min.js"></script>
+
+<script>var tcaptchaAppId = "25207872";</script>
+<script src="https://captcha.gtimg.com/TCaptcha.js"></script>
+
+<script>
+    var suuid = "fb335f8f-ca12-45bd-b919-c01f72d612f4";
+    var auuid = "";
+    var pageUuid = "4bda7d9f-79ee-41fd-a01d-201ab9ba0aeb";
+    var captchaRoutes = {
+        seccode: "/captcha/seccode",
+        thank: "/captcha/thank",
+        unban: "/captcha/tcaptcha/unban",
+        report: "/captcha/tcaptcha/report"
+    };
+</script>
+
+<script>var clientLog = { url: "https://trace.inlong.qq.com/hn0_csigcommon/dataproxy/message", groupId: "gwe0003678232f", streamId: "swe00005951029", env: "formal", product_line: "baike｜百科" };</script>
+
+<script src="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/js/antispider.min.js"></script>
+<script src="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/js/main.min.js"></script>
+<script src="https://search.sogoucdn.com/anticaptcha/anti-captcha-20261214201401-online/js/pc/index.min.js"></script>
+</body>
+</html>

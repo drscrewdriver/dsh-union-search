@@ -62,6 +62,25 @@ jobs:
           echo "VERSION=$P"        >> "$GITHUB_ENV"
           echo "PKG_NAME=$(node -p "require('./package.json').name")" >> "$GITHUB_ENV"
 
+      # ①.5 tag 落点断言：tag 必须指向本版本的发布提交（subject = chore(release): <ver>），
+      # 否则在安装依赖之前失败 —— 防止把非发布提交发到 npm（npm 不可覆盖）。
+      - name: tag 落点断言
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          TP=$(git show "$TAG":package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+          [ "$TP" = "$V" ] || { echo "::error::tag $TAG 内 package.json $TP != $V"; exit 1; }
+          # annotated tag 的 `git show -s` 打的是 tag 对象正文，必须跟到提交
+          SUBJ=$(git log -1 --format=%s "$TAG")
+          V="$V" SUBJ="$SUBJ" node -e '
+            const v = process.env.V, s = process.env.SUBJ;
+            const esc = v.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+            if (!new RegExp("^chore\\(release\\):\\s*" + esc + "(?![\\w.+-])").test(s)) {
+              console.error("::error::tag " + process.env.TAG + " 的提交不是发布提交: " + s);
+              process.exit(1);
+            }
+            console.log("tag 落点 ok: " + s);
+          '
       # ② 依赖安装（复刻该仓 ci.yml 的安装方式）
       - name: 安装依赖
         run: |
@@ -88,7 +107,7 @@ jobs:
             *-rc*) echo "DIST_TAG=rc"      >> "$GITHUB_ENV"
                    echo "PRERELEASE=true"  >> "$GITHUB_ENV"
                    echo "::notice::rc 版本 $VERSION → 发布到 rc 标签（latest 不受影响）" ;;
-            *)     echo "DIST_TAG=latest"  >> "$GITHUB_ENV"
+            *)     echo "DIST_TAG=next"  >> "$GITHUB_ENV"
                    echo "PRERELEASE=false" >> "$GITHUB_ENV" ;;
           esac
 
@@ -111,7 +130,7 @@ jobs:
       # ⑦ dist-tag 同步：三档判定（查询失败→重试；无线标签→收工；有标签→逐个 add）。rc 线跳过，不动 dsh-* 线标签
       - name: 同步 dsh-* 线标签
         id: disttag
-        if: steps.guard.outputs.exists == 'false' && env.PRERELEASE == 'false' && (github.event_name == 'push' || inputs.dry_run == false)
+        if: steps.guard.outputs.exists == 'false' && env.PRERELEASE == 'false' && env.DIST_TAG != 'next' && (github.event_name == 'push' || inputs.dry_run == false)
         run: |
           set -uo pipefail
           REG=https://registry.npmjs.org
@@ -165,7 +184,7 @@ jobs:
             fi
           fi
           SIZE=$(wc -c < notes.md | tr -d ' ')
-          PRE_FLAG=""
+          PRE_FLAG="--latest=false"
           if [ "${PRERELEASE:-false}" = "true" ]; then PRE_FLAG="--prerelease"; fi
           if [ "${SIZE:-0}" -ge 80 ]; then
             gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md $PRE_FLAG
@@ -174,7 +193,7 @@ jobs:
             gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes $PRE_FLAG
           fi
           # 正式版才设 Latest 徽标；rc 预发布不动 Latest
-          if [ "${PRERELEASE:-false}" != "true" ]; then gh release edit "$TAG" --latest; fi
+          # next 通道：不设 Latest 徽标（晋级后再手动 gh release edit --latest）
 
       # ⑨ 事实表
       - name: Job Summary
