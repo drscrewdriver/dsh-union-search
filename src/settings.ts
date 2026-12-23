@@ -15,6 +15,7 @@ export const Config = z.object({
   disabledEngines: z.array(z.string()).default([]).volatile(),
   fallbackOrder: z.array(z.string()).default([]).volatile(),
   fallbackOn: z.array(z.string()).default(DEFAULT_FALLBACK_ON).volatile(),
+  fallbackOnVersion: z.number().default(1).volatile(), // 1 = legacy six-class config; 2 = low-relevance is user-controlled
   cache: z.boolean().default(true).volatile(), // 单 query 结果缓存开关（防限流/省额度）
   cacheTtl: z.number().default(5).volatile(), // 缓存时长（分钟），0-5 可配置（使用处再 clamp）
   // 屏蔽系统自带搜索（0.10.0）：强制接管 web_search + 把出厂 deepseek-official 引擎移出引擎链

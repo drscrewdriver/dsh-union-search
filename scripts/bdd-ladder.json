@@ -7,8 +7,8 @@
   "baseVersion": "0.41.5-compat.3",
   "rcSuffix": "-rc.1",
   "from": "0.41.6",
-  "to": "0.41.87",
-  "totalSlices": 79,
+  "to": "0.41.92",
+  "totalSlices": 80,
   "versionFiles": [
     "package.json",
     "CHANGELOG.md"
@@ -962,6 +962,18 @@
       "mirror": "bdd/client/slot-order-panel.feature",
       "version": "0.41.87",
       "rcVersion": "0.41.87-rc.1",
+      "type": "A",
+      "published": {
+        "rc": false,
+        "release": false
+      }
+    },
+    {
+      "index": 80,
+      "src": "src/engines/failure-classes.ts",
+      "mirror": "bdd/engines/failure-classes.feature",
+      "version": "0.41.92",
+      "rcVersion": "0.41.92-rc.1",
       "type": "A",
       "published": {
         "rc": false,

@@ -374,7 +374,7 @@ Error: configured web provider "ddg" is not registered
 
 冷却只作用于本进程（重载插件或重启即清空），且**对配置的首选引擎同样适用**：若它正在冷却，本轮会跳过并回退，结果里注明 `is cooling down`；冷却中的引擎一旦成功即自动解冻。
 
-`fallbackOn` 控制哪些失败类别**允许**触发回退：默认勾选全部六类，即当前的「搜索永不直接失败」；取消某类后，遇到该类失败会**停下并把该引擎的错误报出**，不再换引擎（例如去掉 `invalid-response`：首选引擎返回空/解析失败时直接报错，而不是静默退回低质引擎）。设为空数组 `[]` 则任何失败都立即中止。注意**缺 key、被禁用、不支持时间过滤不算失败**，无论怎样都照常换引擎。设置页有对应勾选框，也可在 config 写 `fallbackOn: [quota, auth, bot-wall, transient, invalid-response, unknown]`。
+`fallbackOn` 控制哪些失败类别**允许**触发回退：默认勾选全部七类（`quota`、`auth`、`bot-wall`、`low-relevance`、`transient`、`invalid-response`、`unknown`），即当前的「搜索永不直接失败」；取消某类后，遇到该类失败会**停下并把该引擎的错误报出**，不再换引擎（例如去掉 `invalid-response`：首选引擎返回空/解析失败时直接报错，而不是静默退回低质引擎）。在已迁移的新版配置里设为空数组 `[]` 则任何失败都立即中止。注意**缺 key、被禁用、不支持时间过滤不算失败**，无论怎样都照常换引擎。旧版只写了六项（不含 `low-relevance`）的配置在升级后首次加载时会自动补入 `low-relevance`（默认允许回退）；此后在设置页或配置里取消它并保存（`fallbackOnVersion: 2`）就不会再被自动加回。设置页有对应勾选框，也可在 config 写 `fallbackOn: [quota, auth, bot-wall, low-relevance, transient, invalid-response, unknown]`。
 
 #### 配置文件
 
@@ -396,7 +396,7 @@ advanceFetchUserAgent: ""   # 空 = 内置默认 UA；可自定义用于按 UA �
 advanceFetchReferer: ""     # 空 = 不发 Referer；可配防盗链图床/接口解锁
 advanceFetchCookieMap: ""   # 逐行 `域名 cookie串`（# 注释），如 weibo.com SUB=xxx；仅在目标匹配该域时附带，重定向换域不外流
 searxngLanguage: auto       # SearXNG 返回语言：auto=按 query 检测；显式值=锁定（zh-CN/zh-TW/en/ja/ko/ru/de/fr/es/all）
-fallbackOn: [quota, auth, bot-wall, transient, invalid-response, unknown]   # 允许触发回退的失败类别；[] = 任何失败都立即中止（默认全部）
+fallbackOn: [quota, auth, bot-wall, low-relevance, transient, invalid-response, unknown]   # 允许触发回退的失败类别；v2 中 [] = 任何失败都立即中止（默认全部七类）
 lang: zh                    # 设置页界面语言（zh / en）
 bingMarket: zh-CN           # Bing 市场
 region: cn-zh               # DuckDuckGo 区域（可选）
@@ -941,7 +941,7 @@ The `Note:` line now names the class, e.g. `Note: exa is out of quota, using dou
 
 Cooldowns are per-process (reloading the plugin or restarting clears them) and apply to the configured preferred engine too: if it is cooling down, this run skips it, fails over and says `is cooling down`. An engine that succeeds is automatically un-cooled.
 
-`fallbackOn` decides which failure classes are **allowed** to trigger a fallback: by default all six are checked, i.e. today's "search never fails outright". Unchecking a class makes such a failure **stop the search and surface that engine's error** instead of trying another engine (e.g. drop `invalid-response` and a preferred engine that returns nothing/parses badly fails loudly rather than silently handing you a lower-quality engine's results). An empty array `[]` aborts on any failure. Note that **missing keys, disabled engines and unsupported time filters are not failures** and always advance. There is a matching checkbox group in the settings page, and you can also write `fallbackOn: [quota, auth, bot-wall, transient, invalid-response, unknown]` in the config.
+`fallbackOn` decides which failure classes are **allowed** to trigger a fallback: by default all seven are checked (`quota`, `auth`, `bot-wall`, `low-relevance`, `transient`, `invalid-response`, `unknown`), i.e. today's "search never fails outright". Unchecking a class makes such a failure **stop the search and surface that engine's error** instead of trying another engine (e.g. drop `invalid-response` and a preferred engine that returns nothing/parses badly fails loudly rather than silently handing you a lower-quality engine's results). In a migrated v2 config an empty array `[]` aborts on any failure. Note that **missing keys, disabled engines and unsupported time filters are not failures** and always advance. Legacy configs listing only the old six classes (without `low-relevance`) automatically gain `low-relevance` on first load after upgrade; once it is unchecked and saved in the settings page or config (`fallbackOnVersion: 2`), it stays unchecked. There is a matching checkbox group in the settings page, and you can also write `fallbackOn: [quota, auth, bot-wall, low-relevance, transient, invalid-response, unknown]` in the config.
 
 #### Configuration File
 
@@ -963,7 +963,7 @@ advanceFetchUserAgent: ""   # empty = built-in UA; customize for sites that bloc
 advanceFetchReferer: ""     # empty = no Referer; useful for hotlink-protected image hosts/APIs
 advanceFetchCookieMap: ""   # one `domain cookie-string` per line (# comments), e.g. weibo.com SUB=xxx; attached only when the target matches the domain, never forwarded across cross-domain redirects
 searxngLanguage: auto       # SearXNG response language: auto = detect from query; explicit value = locked tier
-fallbackOn: [quota, auth, bot-wall, transient, invalid-response, unknown]   # failure classes allowed to trigger fallback; [] = abort on any failure (default: all)
+fallbackOn: [quota, auth, bot-wall, low-relevance, transient, invalid-response, unknown]   # failure classes allowed to trigger fallback; in v2 [] = abort on any failure (default: all seven)
 lang: zh                    # settings UI language (zh / en)
 bingMarket: zh-CN           # Bing market
 region: cn-zh               # DuckDuckGo region (optional)

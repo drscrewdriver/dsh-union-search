@@ -111,15 +111,17 @@ export const COOLDOWN_SESSION_MS = Number.POSITIVE_INFINITY;
 export const BOT_WALL_COOLDOWN_MS = 60_000;
 export const engineCooldowns = new Map(); // engine -> expiresAt (ms, or Infinity)
 
-// fallbackOn: the set of failure classes that are acceptable reasons to advance to the
-// next engine. A class absent from this list aborts the search and surfaces that engine's
-// error instead of silently falling back (default: every class, i.e. always fall back).
-export const FAILURE_CLASSES = ["quota", "auth", "bot-wall", "low-relevance", "transient", "invalid-response", "unknown"];
-export const DEFAULT_FALLBACK_ON = [...FAILURE_CLASSES];
-export const normalizeFallbackOn = (value) => {
-  if (!Array.isArray(value)) return [...DEFAULT_FALLBACK_ON];
-  return [...new Set(value.filter((cls) => FAILURE_CLASSES.includes(cls)))];
-};
+// fallbackOn accepts every known failure class by default; a class absent from a
+// configured list aborts the search instead of silently falling back. The lists now
+// live in a shared pure module so settings/client cannot drift from the host.
+export {
+  FAILURE_CLASSES,
+  DEFAULT_FALLBACK_ON,
+  normalizeFallbackOn,
+  migrateFallbackOn,
+  FAILURE_CLASS_META,
+  FALLBACK_ON_VERSION,
+} from "./failure-classes";
 
 export const isCoolingDown = (engine, now = Date.now()) => {
   const until = engineCooldowns.get(engine);

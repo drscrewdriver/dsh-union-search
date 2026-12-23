@@ -14,6 +14,7 @@ import { computeBatchToggle } from "../engines/batch-engines";
 import { createAutoSave, SYNC_PHASE_KEYS } from "./auto-save";
 // 0.24.6：回退优先级列表的展示分区（禁用的引擎沉底，↑↓ 只在本组内换位）
 import { partitionFallbackOrder, moveInPriorityOrder, reorderPriorityOrder } from "./priority-order";
+import { FAILURE_CLASS_META, migrateFallbackOn, FALLBACK_ON_VERSION, normalizeFallbackOn } from "../engines/failure-classes";
 
 export const BRIDGE_PREFIX = "/api/dsh-union-search-settings";
 // rc.1: the settings namespace is the profile composition entry id (the
@@ -80,6 +81,7 @@ export const I18N = {
     classQuota: "额度/预算耗尽 (quota)",
     classAuth: "鉴权失败 (auth)",
     classBotWall: "反爬拦截 (bot-wall)",
+    classLowRelevance: "低相关降级 (low-relevance)",
     classTransient: "超时/网络/限流 (transient)",
     classInvalidResponse: "解析失败/0 结果 (invalid-response)",
     classUnknown: "其他未知 (unknown)",
@@ -300,6 +302,7 @@ export const I18N = {
     classQuota: "Quota/budget exhausted (quota)",
     classAuth: "Auth failure (auth)",
     classBotWall: "Anti-bot block (bot-wall)",
+    classLowRelevance: "Low-relevance / degraded SERP (low-relevance)",
     classTransient: "Timeout/network/rate limit (transient)",
     classInvalidResponse: "Parse failure / 0 results (invalid-response)",
     classUnknown: "Other unknown (unknown)",
@@ -579,19 +582,6 @@ export const normalizeFallbackOrder = (value) => {
   const configured = Array.isArray(value) ? value.filter((id) => ENGINE_IDS.includes(id)) : [];
   return [...new Set([...configured, ...DEFAULT_FALLBACK_ORDER, ...ENGINE_IDS])];
 };
-export const FAILURE_CLASSES = [
-  { id: "quota", labelKey: "classQuota" },
-  { id: "auth", labelKey: "classAuth" },
-  { id: "bot-wall", labelKey: "classBotWall" },
-  { id: "transient", labelKey: "classTransient" },
-  { id: "invalid-response", labelKey: "classInvalidResponse" },
-  { id: "unknown", labelKey: "classUnknown" },
-];
-export const normalizeFallbackOn = (value) => {
-  if (!Array.isArray(value)) return FAILURE_CLASSES.map((cls) => cls.id);
-  return [...new Set(value.filter((id) => FAILURE_CLASSES.some((cls) => cls.id === id)))];
-};
-
 // 桥响应安全解析：非 2xx 或响应体非 JSON（如宿主对未注册路由返回纯文本 "not found"）
 // 时返回结构化 {ok:false, message}，而不是让 response.json() 抛 SyntaxError 把崩溃串直接暴露给用户。
 async function bridgeJson(response, label) {
@@ -1179,7 +1169,7 @@ export function UnionSearchCard(props) {
   const [priorityDrag, setPriorityDrag] = react.useState(null);
   const [priorityDrop, setPriorityDrop] = react.useState(null);
   const priorityDragRef = react.useRef(null);
-  const [fallbackOn, setFallbackOn] = react.useState(FAILURE_CLASSES.map((cls) => cls.id));
+  const [fallbackOn, setFallbackOn] = react.useState(() => FAILURE_CLASS_META.map((cls) => cls.id));
   const [safeSearch, setSafeSearch] = react.useState("off");
   const [bingMarket, setBingMarket] = react.useState("zh-CN");
   const [anysearchKey, setAnysearchKey] = react.useState("");
@@ -1395,7 +1385,14 @@ export function UnionSearchCard(props) {
       base[field] = current[field];
       let value;
       try { value = JSON.parse(current[field]); } catch { value = current[field]; }
-      autoSave.push(field, [{ op: "set", path: [field], value }]);
+      if (field === "fallbackOn") {
+        autoSave.push(field, [
+          { op: "set", path: [field], value },
+          { op: "set", path: ["fallbackOnVersion"], value: FALLBACK_ON_VERSION },
+        ]);
+      } else {
+        autoSave.push(field, [{ op: "set", path: [field], value }]);
+      }
     }
   });
 
@@ -1413,7 +1410,7 @@ export function UnionSearchCard(props) {
               : []
           );
           setFallbackOrder(normalizeFallbackOrder(v.fallbackOrder));
-          setFallbackOn(normalizeFallbackOn(v.fallbackOn));
+          setFallbackOn(migrateFallbackOn(v.fallbackOn, v.fallbackOnVersion));
           setSafeSearch(v.safeSearch === "strict" || v.safeSearch === "moderate" ? v.safeSearch : "off");
           setBingMarket(v.bingMarket === undefined ? "zh-CN" : v.bingMarket);
           // SearXNG 三态回填:显式 mode 优先;缺省时按旧字段推断(与 host 端 resolveSearxngInstances 同规则)
@@ -1715,6 +1712,7 @@ export function UnionSearchCard(props) {
       ops.push({ op: "set", path: ["disabledEngines"], value: disabledEngines });
       ops.push({ op: "set", path: ["fallbackOrder"], value: normalizeFallbackOrder(fallbackOrder) });
       ops.push({ op: "set", path: ["fallbackOn"], value: normalizeFallbackOn(fallbackOn) });
+      ops.push({ op: "set", path: ["fallbackOnVersion"], value: FALLBACK_ON_VERSION });
       ops.push({ op: "set", path: ["lang"], value: lang });
       ops.push({ op: "set", path: ["keyStorage"], value: keyStorage });
       ops.push({ op: "set", path: ["safeSearch"], value: safeSearch });
@@ -2442,7 +2440,7 @@ react_jsx_runtime.jsx("div", {
                   }),
                   react_jsx_runtime.jsx("div", {
                     className: "dshfs-platforms",
-                    children: FAILURE_CLASSES.map((cls) => {
+                    children: FAILURE_CLASS_META.map((cls) => {
                       const checked = fallbackOn.includes(cls.id);
                       return react_jsx_runtime.jsx("label", {
                         className: "dshfs-platform",
@@ -3859,4 +3857,3 @@ react_jsx_runtime.jsx(Section, { id: "update", title: t.sec_update, defaultOpen:
     ],
   });
 }
-

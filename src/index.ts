@@ -93,6 +93,7 @@ import { providerTextFrom, browserUpgradeNeeded, browserTierFetch, shapeFetchRes
 import { Config, LEGACY_MIGRATABLE_KEYS, dshHomeDir, parseLegacyScalar, parseLegacyFreeSearchSection, readLegacyFreeSearchSection, resolveConfig } from "./settings";
 import { HELP_TOPICS, TOOL_TOPICS, GUIDANCE_SENT, firstTouchGuidance } from "./guidance";
 import { FREE_ENGINES, ALL_ENGINES, EXPLICIT_ONLY_ENGINES, COOLDOWN_SESSION_MS, BOT_WALL_COOLDOWN_MS, engineCooldowns, isCoolingDown, clearCooldown, setCooldown, applyFailureCooldown, FAILURE_CLASSES, DEFAULT_FALLBACK_ON, normalizeFallbackOn, classifyFailure, FAILURE_CLASS_LABELS, TIME_ENGINES, SEARCH_MODES, DEFAULT_FALLBACK_ORDER, normalizeDisabledEngines, SAME_BILLING_FAMILY, dedupeSameBilling, effectiveDisabledEngines, normalizeFallbackOrder, hasCustomFallbackOrder, enabledEngines, routeEngines, REQUIRES_BROWSER_ENGINES, requiresBrowser } from "./engines/route";
+import { migrateFallbackOn, FALLBACK_ON_VERSION } from "./engines/failure-classes";
 // 0.24.0-rc.1：browser-cdp 依赖四态探测（双通道：服务总线 + profile 落盘）
 import { probeBrowserDep, readDepVersion, readPatchDisabledFlag, resolveProfileDir, watchBrowserDep, writeProbeReport } from "./browser-dep";
 import { isBrowserTierEngine } from "./engines/route";
@@ -1395,6 +1396,24 @@ function apply(ctx, config) {
     );
   };
 
+  // Old profiles persist the legacy six-item fallbackOn array without a version.
+  // Migrate once to the seven-class list and remember the decision in the config.
+  const migrateFallbackOnConfig = async (settingsSvc) => {
+    const cfg = current();
+    const version =
+      typeof cfg.fallbackOnVersion === "number" && Number.isFinite(cfg.fallbackOnVersion)
+        ? cfg.fallbackOnVersion
+        : 1;
+    if (version >= FALLBACK_ON_VERSION) return;
+    if (!settingsSvc || typeof settingsSvc.mutate !== "function") return;
+    const next = migrateFallbackOn(cfg.fallbackOn, version);
+    await settingsSvc.mutate(UNION_SEARCH_NS, [
+      { op: "set", path: ["fallbackOn"], value: next },
+      { op: "set", path: ["fallbackOnVersion"], value: FALLBACK_ON_VERSION },
+    ]);
+    logger.info(`union-search: migrated fallbackOn to failure-class version ${FALLBACK_ON_VERSION}`);
+  };
+
   // key 优先级：credentials（.credentials.yaml 凭据中心，官方推荐）> settings 的 free-search.<x>ApiKey（遗留兼容）> 环境变量
   const resolveApiKey = async (envName, settingsKey) => {
     const credentials = getCredentials();
@@ -1466,7 +1485,7 @@ function apply(ctx, config) {
           : `browser tier is on but dsh-browser-cdp is ${browserDep.state} - install/enable it, then the switch can stay on`;
       }
       const disabledEngines = effectiveDisabledEngines(cfg);
-      const fallbackOnSet = new Set(normalizeFallbackOn(cfg.fallbackOn));
+      const fallbackOnSet = new Set(migrateFallbackOn(cfg.fallbackOn, cfg.fallbackOnVersion));
       const disabledSet = new Set(disabledEngines);
       const configuredFallbackOrder = Array.isArray(cfg.fallbackOrder) ? cfg.fallbackOrder : [];
       const customFallbackOrder = hasCustomFallbackOrder(configuredFallbackOrder);
@@ -2259,6 +2278,11 @@ function apply(ctx, config) {
             if (typeof applySearchTakeover === "function") applySearchTakeover();
           },
         });
+        void migrateFallbackOnConfig(svc).catch((error) => {
+          logger.warn(
+            `union-search: fallbackOn migration skipped (${error instanceof Error ? error.message : String(error)})`
+          );
+        });
         console.warn("union-search: settings via installSection (0.1.2/0.1.5 line)");
       } catch (e) {
         console.warn("union-search: installSection FAILED:", e?.stack ?? e);
@@ -2266,17 +2290,24 @@ function apply(ctx, config) {
     } else if (typeof svc.register === "function") {
       try {
         svc.register(UNION_SEARCH_NS, Config, { base: resolveConfig(config) });
+        void migrateFallbackOnConfig(svc).catch((error) => {
+          logger.warn(
+            `union-search: fallbackOn migration skipped (${error instanceof Error ? error.message : String(error)})`
+          );
+        });
         console.warn("union-search: settings via register (0.1.0/0.1.1 line)");
       } catch (e) {
         console.warn("union-search: register FAILED:", e?.stack ?? e);
       }
     } else if (typeof svc.configure === "function") {
       sctx.effect(() => svc.configure({ auto: false }, ctx.fiber));
-      void migrateLegacySettingsFile(svc).catch((error) => {
-        logger.warn(
-          `union-search: legacy settings.yaml migration skipped (${error instanceof Error ? error.message : String(error)})`
-        );
-      });
+      void migrateLegacySettingsFile(svc)
+        .then(() => migrateFallbackOnConfig(svc))
+        .catch((error) => {
+          logger.warn(
+            `union-search: settings migration skipped (${error instanceof Error ? error.message : String(error)})`
+          );
+        });
       sctx.on("settings/document-updated", (ns) => {
         if (String(ns) === UNION_SEARCH_NS) {
           if (typeof refreshPrompt === "function") refreshPrompt();
@@ -3938,6 +3969,7 @@ export {
   FAILURE_CLASSES,
   DEFAULT_FALLBACK_ON,
   normalizeFallbackOn,
+  migrateFallbackOn,
   // 0.41.4（改动 3b/3d）：冷却判定面需要可测 —— 「降级不设冷却」是契约的一部分，
   // 不给断言留入口就只能靠读源码，等于没有门禁。
   applyFailureCooldown,
