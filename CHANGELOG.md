@@ -1,10 +1,10 @@
-## [Unreleased]
+## 0.41.92 (2026-12-23)
 
 - 修复 dsh-union-search#8：旧配置的 `fallbackOn` 仍只有旧六类，Bing 低相关降级（`low-relevance`）时无法触发回退。失败类清单收敛到 `src/engines/failure-classes.ts` 单一真源（`FAILURE_CLASS_META` / `FAILURE_CLASSES` / `DEFAULT_FALLBACK_ON` / `normalizeFallbackOn` / `migrateFallbackOn` / `FALLBACK_ON_VERSION = 2`）；`route.ts` 保留同名 re-export，客户端删除本地六项副本并改用共享元数据。
   - 新增 `fallbackOnVersion`（缺省 1）：启动时把旧配置迁移为含 `low-relevance` 的七类并落盘版本 2，覆盖 `installSection` / `register` / `configure` 三个设置面（`configure` 在旧 settings.yaml 迁移后串行执行）；运行期回退集合改用 `migrateFallbackOn` 兜底。版本 2 下用户显式取消 `low-relevance` 不再被加回（旧版空数组按 v1 迁移为只保留 `low-relevance`）。
   - 设置页列出并可勾选 `low-relevance`（中英标签 `classLowRelevance`）；加载时迁移，自动保存和全量保存都在同一次写入中携带 `fallbackOnVersion: 2`。
-  - 导出面新增 `migrateFallbackOn`（245 → 246）；新增 `test/fallback-on-migration.test.mjs` 8 项（纯迁移语义、单一真源/客户端/服务端接线、三个设置面的 apply 级落盘、v2 不复活、写入失败只告警不阻断挂载）。README 中英同步为七类并说明迁移；BDD 阶梯登记新源文件为 index 80（0.41.92，未发布）并生成 `bdd/engines/failure-classes.feature`。
-  - 验证：`pnpm run typecheck` exit 0；`pnpm run build` exit 0；全量 `pnpm test` **743 tests / 743 pass / 0 fail / 0 skipped**（exit 0）；导出基线 246 项。未 bump package 版本、未提交、未发布。
+  - 导出面新增 `migrateFallbackOn`（245 → 246）；新增 `test/fallback-on-migration.test.mjs` 8 项（纯迁移语义、单一真源/客户端/服务端接线、三个设置面的 apply 级落盘、v2 不复活、写入失败只告警不阻断挂载）。README 中英同步为七类并说明迁移；BDD 阶梯登记新源文件为 index 80（0.41.92）并生成 `bdd/engines/failure-classes.feature`。
+  - 验证：`pnpm run typecheck` exit 0；`pnpm run build` exit 0；全量 `pnpm test` **743 tests / 743 pass / 0 fail / 0 skipped**（exit 0）；导出基线 246 项。发布走 npm dist-tag `next`（`latest` 保持 0.41.84 不动）。
 
 ## 0.41.91 (2026-12-21)
 
