@@ -3610,6 +3610,9 @@ function apply(ctx, config) {
                         type: "array",
                         items: { type: "string" },
                       },
+                      // deepseek-tools 透传的排序信号：存在才写入，缺失省略（见 finalSources）
+                      score: { type: "number" },
+                      authority: { type: "number" },
                     },
                   },
                 },
