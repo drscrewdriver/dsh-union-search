@@ -1,3 +1,9 @@
+## 0.41.93 (2026-12-23)
+
+- 修复 dsh-union-search#10：`multi_search` 的输出 schema 在 `sources.items` 上 `additionalProperties: false`，却未声明 `runMultiSearch` 会保留的 deepseek-tools 透传数字字段 `score`（`rerank_score`）与 `authority`，导致 DSH 严格 tool-result 校验报 `not a declared property`。现声明两者为可选 `number`（不加 required/min/max），其余 strict 约束不变；render/参数/行为不变。
+  - 新增 `test/multi-search-schema.test.mjs`（登记进 `package.json` `scripts.test`），用宿主校验器 `validateJsonSchemaValue`（`@deepseek-ai/dsh-tools`）断言：带 `score/authority`（含 0/-1 边界）的 `multi_search` 输出 0 违规；缺省通过；字符串/null 与未声明 `rerank_score` 仍被拒。
+  - 验证：红→绿（修复前 `score`/`authority` 报 `not a declared property (additionalProperties: false)`；修复后 2/2 pass）；`pnpm run typecheck` exit 0；`pnpm run build` exit 0；全量 `pnpm test` **745 tests / 745 pass / 0 fail / 0 skipped**（exit 0）；build 后 `git diff --exit-code -- lib` 为 0。发布走 npm dist-tag `next`（`latest` 保持 0.41.84 不动）。
+
 ## 0.41.92 (2026-12-23)
 
 - 修复 dsh-union-search#8：旧配置的 `fallbackOn` 仍只有旧六类，Bing 低相关降级（`low-relevance`）时无法触发回退。失败类清单收敛到 `src/engines/failure-classes.ts` 单一真源（`FAILURE_CLASS_META` / `FAILURE_CLASSES` / `DEFAULT_FALLBACK_ON` / `normalizeFallbackOn` / `migrateFallbackOn` / `FALLBACK_ON_VERSION = 2`）；`route.ts` 保留同名 re-export，客户端删除本地六项副本并改用共享元数据。
