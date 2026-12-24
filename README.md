@@ -250,13 +250,13 @@ DSH 以「bundle 行名 == 包内 `name`」判定客户端半（`dsh-client-modu
 dsh web
 ```
 
-#### 宿主版本区间（双端 `>=0.1.0-rc.2 <0.4.0-0`）
+#### 宿主版本区间（双端 `>=0.1.0-rc.2 <0.5.0-0`）
 
-`engines.dsh` 是**双端区间** `>=0.1.0-rc.2 <0.4.0-0`（此前为 `>=0.1.0-rc.2 <0.3.0-0`）。上界尾部的 `-0` 是 semver 的预发布下限比较符，它把 `0.4.0` 的**预发布**（`0.4.0-alpha.1` 之类）也一并挡住：0.3 线（`0.3.0-alpha.1` / `0.3.0-rc.1` / `0.3.0`）全部放行，0.4 明确不承诺。早前一度写成开区间 `>=0.1.0-rc.2`，只是为了不被 host-farm 的 `is incompatible with dsh` 误杀；补上 `<0.4.0-0` 同样满足该条件，且不虚报 0.4 可用。
+`engines.dsh` 是**双端区间** `>=0.1.0-rc.2 <0.5.0-0`（此前为 `>=0.1.0-rc.2 <0.4.0-0`）。上界尾部的 `-0` 是 semver 的预发布下限比较符：`<0.5.0-0` 放行整个 0.4 线（包括 `0.4.0-alpha.1` 预发布），同时继续挡住 0.5。0.4 线按 `experimental` 记录；当前只在 `0.4.0-alpha.1` 上验证，后续 0.4 版本仍需复核。
 
 本仓工具面是 6 个**单参注册**的工具、无 `when`、不用 `AgentToolRegistry`——0.2.3-alpha.3 的注册面换血（`register(tool)` + `include(registry)`）对它无影响，所以 0.3 线无需门控改造。
 
-代价明写：0.3 的 **client 半边（设置卡 / 引擎面板）本轮未实测**，因此 `dshReleases` 把 `0.3.0-alpha.1` / `0.3.0-rc.1` / `0.3.0-rc.2` 标为 `experimental`；`@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` 五条 peer 仍是**逐版本枚举白名单**，尾部**已含 `0.3.0-rc.2`**（`0.4` 不枚举），这是有意留白而非疏漏。
+代价明写：0.3 的 **client 半边（设置卡 / 引擎面板）本轮未实测**，因此 `dshReleases` 把 `0.3.0-alpha.1` / `0.3.0-rc.1` / `0.3.0-rc.2` 与 `0.4.0-alpha.1` 标为 `experimental`；`@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` 五条 peer 仍是**逐版本枚举白名单**，尾部**已含 `0.3.0-rc.2`**、未枚举 0.4。由于清单提供了 `engines.dsh`，DSH 只用这个区间判断兼容性，peer 白名单不参与准入。
 
 #### 接管行为与验证
 
@@ -797,13 +797,13 @@ Peak hours are 01:00–04:00 and 06:00–10:00 UTC Monday–Friday (excluding Ch
 
 ### Installation
 
-#### Host version range (two-sided `>=0.1.0-rc.2 <0.4.0-0`)
+#### Host version range (two-sided `>=0.1.0-rc.2 <0.5.0-0`)
 
-`engines.dsh` is the **two-sided range** `>=0.1.0-rc.2 <0.4.0-0` (previously `>=0.1.0-rc.2 <0.3.0-0`). The trailing `-0` is semver's pre-release lower comparator: it blocks `0.4.0`'s **pre-releases** (`0.4.0-alpha.1` and friends) as well, so the whole 0.3 line (`0.3.0-alpha.1` / `0.3.0-rc.1` / `0.3.0`) is admitted while 0.4 is explicitly not promised. An open range `>=0.1.0-rc.2` was tried briefly, only to stop host-farm rejecting the install outright (`is incompatible with dsh`); adding `<0.4.0-0` satisfies that just as well and does not claim 0.4 works.
+`engines.dsh` is the **two-sided range** `>=0.1.0-rc.2 <0.5.0-0` (previously `>=0.1.0-rc.2 <0.4.0-0`). The trailing `-0` is semver's pre-release lower comparator: `<0.5.0-0` admits the whole 0.4 line, including `0.4.0-alpha.1` pre-releases, while still excluding 0.5. The 0.4 line is recorded as `experimental`; only `0.4.0-alpha.1` is validated here, and later 0.4 versions still need review.
 
 This package's tool face is six tools registered through the single-argument `register(tool)`, with no `when` and no `AgentToolRegistry`, so the 0.2.3-alpha.3 registration-surface change (`register(tool)` + `include(registry)`) does not affect it — the 0.3 line needs no gating fix here.
 
-The cost, stated plainly: the **client half** (settings card, engine panel) is untested on 0.3, so `dshReleases` marks `0.3.0-alpha.1` / `0.3.0-rc.1` / `0.3.0-rc.2` as `experimental`; the five `@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` peers remain an **enumerated per-version whitelist** whose tail **already includes `0.3.0-rc.2`** (`0.4` is not enumerated) by design.
+The cost, stated plainly: the **client half** (settings card, engine panel) is untested on 0.3, so `dshReleases` marks `0.3.0-alpha.1` / `0.3.0-rc.1` / `0.3.0-rc.2` and `0.4.0-alpha.1` as `experimental`; the five `@deepseek-ai/dsh-client-ui-*` / `dsh-settings` / `dsh-tools` peers remain an **enumerated per-version whitelist** whose tail **includes `0.3.0-rc.2`** but does not enumerate 0.4. Because the manifest provides `engines.dsh`, DSH uses that range alone and the peer whitelist does not gate admission.
 
 ```sh
 # npm (recommended, 0.10.15+ — unified unscoped name)

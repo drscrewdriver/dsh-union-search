@@ -1,9 +1,9 @@
-// 宿主版本区间：**双端**（>=0.1.0-rc.2 <0.4.0-0）。
+// 宿主版本区间：**双端**（>=0.1.0-rc.2 <0.5.0-0）。
 //
-// 为什么有上界：0.4.0 起未验证。上界用 `-0` 把 0.4.0 的全部预发布也挡在外面；
-// 0.3.0 线（含 alpha.1 / rc.1）全部放行，因为 D-1 双线口径已把 0.3.0-rc.1 定为目标上界。
-// 早前一度写成开区间（无上界）是为了让 host-farm 在 0.3.0-alpha.1 上不被
-// "is incompatible with dsh" 拒绝 —— 改成 <0.4.0-0 后同样满足该条件，且不虚报 0.4 可用。
+// 为什么有上界：0.5.0 起未验证。上界用 `-0` 把 0.5.0 的全部预发布也挡在外面；
+// 0.4.0 线（含 0.4.0-alpha.1）按 experimental 放行，当前只在实际使用的
+// 0.4.0-alpha.1 上验证。DSH 的兼容性判断启用 includePrerelease，因此
+// `<0.5.0-0` 才能匹配 0.4.0 的预发布；写成 `<0.4.0` 仍会挡住它们。
 //
 // 自带 semver 比较：这里断言的是区间语义本身，不引依赖。
 import { test } from "node:test";
@@ -56,11 +56,11 @@ function admits(range, version) {
 }
 
 test("engines.dsh 是双端区间，两处一致", () => {
-  assert.equal(pkg.engines.dsh, ">=0.1.0-rc.2 <0.4.0-0");
+  assert.equal(pkg.engines.dsh, ">=0.1.0-rc.2 <0.5.0-0");
   assert.equal(pkg.dsh.engines?.dsh ?? pkg.engines.dsh, pkg.engines.dsh);
 });
 
-test("真实语义：rc.1 拒；0.1.0-rc.2 / 0.2.x / 0.3.x 放行；0.4 全拒", () => {
+test("真实语义：rc.1 拒；0.1.0-rc.2 / 0.2.x / 0.3.x / 0.4.x 放行；0.5 全拒", () => {
   const r = pkg.engines.dsh;
   assert.equal(admits(r, "0.1.0-rc.1"), false);
   assert.equal(admits(r, "0.1.0-rc.2"), true);
@@ -70,15 +70,18 @@ test("真实语义：rc.1 拒；0.1.0-rc.2 / 0.2.x / 0.3.x 放行；0.4 全拒",
   assert.equal(admits(r, "0.3.0-rc.1"), true);
   assert.equal(admits(r, "0.3.0-rc.2"), true);
   assert.equal(admits(r, "0.3.0"), true);
-  assert.equal(admits(r, "0.4.0-alpha.1"), false);
-  assert.equal(admits(r, "0.4.0"), false);
+  assert.equal(admits(r, "0.4.0-alpha.1"), true);
+  assert.equal(admits(r, "0.4.0"), true);
+  assert.equal(admits(r, "0.5.0-alpha.1"), false);
+  assert.equal(admits(r, "0.5.0"), false);
 });
 
-test("dshReleases 显式登记 0.3 的三条（experimental）", () => {
+test("dshReleases 显式登记 0.3 的三条与 0.4.0-alpha.1（experimental）", () => {
   const rel = pkg.dsh.compatibility.dshReleases;
   assert.equal(rel["0.3.0-alpha.1"], "experimental");
   assert.equal(rel["0.3.0-rc.1"], "experimental");
   assert.equal(rel["0.3.0-rc.2"], "experimental");
+  assert.equal(rel["0.4.0-alpha.1"], "experimental");
   assert.equal(rel["0.2.2-rc.5"], "compatible");
 });
 
