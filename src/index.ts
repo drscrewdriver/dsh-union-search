@@ -2626,23 +2626,24 @@ function apply(ctx, config) {
     // 能力探测：rc.1 及以前实例总有私有字段 searchProviderId（构造期赋值）；rc.2 起彻底消失
     const legacyWritable = "searchProviderId" in ctx.web;
     const previous = legacyWritable ? ctx.web.searchProviderId : getWebConfigId("searchProvider");
-    if (!(blockSystem || !previous || SHIPPED_SEARCH_PROVIDER_IDS.includes(previous))) {
-      if (previous !== provider.id) {
-        logger.warn(
-          `union-search: search is served by provider "${previous}", not "${provider.id}" — web_search will NOT use this plugin. ` +
-            `Add this to the profile's cordis.patch.yml (patch replaces the whole entry config, so keep any other web.* fields):\n` +
-            `- id: web\n  config:\n    searchProvider: ${provider.id}\n    fetchProvider: http`
-        );
-      }
+    // 搜索已由本插件钉选（ours）时也要继续走 fetch 对账：否则关掉 fetchTakeover 后
+    // 残留的 fetchProvider=union-search 永远清不掉，宿主会报 registered but unavailable。
+    const ours = previous === provider.id;
+    if (!(blockSystem || !previous || SHIPPED_SEARCH_PROVIDER_IDS.includes(previous) || ours)) {
+      logger.warn(
+        `union-search: search is served by provider "${previous}", not "${provider.id}" — web_search will NOT use this plugin. ` +
+          `Add this to the profile's cordis.patch.yml (patch replaces the whole entry config, so keep any other web.* fields):\n` +
+          `- id: web\n  config:\n    searchProvider: ${provider.id}\n    fetchProvider: http`
+      );
       return;
     }
     if (legacyWritable) {
-      if (previous === provider.id) return;
+      if (ours) return;
       ctx.web.searchProviderId = provider.id;
     } else {
       // rc.2+：volatile config 路径，经 settings 服务钉选（幂等：同签名不重复写）
       const ops = [];
-      if (previous !== provider.id) ops.push({ op: "set", path: ["searchProvider"], value: provider.id });
+      if (!ours) ops.push({ op: "set", path: ["searchProvider"], value: provider.id });
       // fetch 通道三态（0.12.0 扩展）：fetchTakeover 最高优先钉本插件 union-search；
       // 仅 blockSystemSearch → 钳回免费 http（钳离按次计费的 deepseek-fetch-api）；
       // 两者都关而残留 union-search 钉选 → 回落 http。只动出厂/钉选残留态，用户显式
@@ -2691,6 +2692,8 @@ function apply(ctx, config) {
           );
         });
     }
+    // 仅对账 fetch 时，落盘日志由上面的 mutate 回调打印，不误报搜索接管。
+    if (ours) return;
     logger.info(
       previous === undefined || previous === null
         ? `union-search: web.searchProvider was unset, taking over as "${provider.id}"`
