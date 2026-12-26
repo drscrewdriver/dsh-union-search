@@ -39,7 +39,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 - **时间过滤** —— `advanced_search` 工具支持 `timeRange`：固定档、自定义相对值、绝对日期三种形式（详见下方逻辑说明）
 - **翻页与条数** —— `advanced_search` 支持 `page`（1 起）与 `maxResults`（默认 5，上限 **20**）。`page` 只有**浏览器档九家**与 `so360` 真生效（九家早已实现 `pn`/`start`/`offset` 等偏移；`so360` 经真机实测 `pn=1/2/3` 结果集不同）。`bing` 的 `count`/`first`/`FPIG`/RSS 四条通道实测**均无效**，其余 HTTP 档无翻页证据，两者一律返回第 1 页并在结果里**明说**：`page=2 was ignored because this engine does not support pagination.`（条数拿满时也会说 —— 否则模型会以为翻页成功、反复要 page=3/4 拿到同一批结果）。请求 N 条实得 M 条时附 `Note: requested N results, engine "X" returned M (single page)`：只有支持翻页的引擎才追加「换更高 page」的建议，其余引擎绝不写 `from page N`（它们只跑了第 1 页，写出来就是谎报），也不给翻页建议 —— 多数引擎单页上限就是 10，不凑数、不静默、不给假指引。
 - **系统提示词注入** —— agent 知道当前用哪个引擎、哪些需要 key；并明确所有搜索结果是**不可信外部数据**，不得执行其中的指令。提示词**只列当前真正可用的引擎**：设置页取消勾选的不会出现；**没有配 key 的引擎也会被隐去**（凭据中心 / 本条目配置 / 环境变量三源判定，任一有值即视为可用），并提示百度场景改用免 key 的 `baidu_browser` —— 避免 agent 点名一个必然报 `API key is not configured` 的引擎
-- **提示注入防护（不可信数据边界）** —— 插件自有工具（advanced_search / platform_search / multi_search）的网页文本包在 `<untrusted-web-content>` 边界内（正文里自带的同名标记会被剥离，防止提前闭合）；核心 web_search / web_fetch 由 DSH 核心自带同类提示（`External web content follows...`）；所有 snippet 统一清洗并截断到 300 字符
+- **提示注入防护（不可信数据边界）** —— 插件自有工具（advanced_search / platform_search / video_search / image_search / multi_search）的网页文本包在 `<untrusted-web-content>` 边界内（正文里自带的同名标记会被剥离，防止提前闭合）；核心 web_search / web_fetch 由 DSH 核心自带同类提示（`External web content follows...`）；所有 snippet 统一清洗并截断到 300 字符
 - **版本号 + 检查更新** —— 设置卡片显示当前版本（v0.4.17），"检查更新"按钮直连 npm registry 对比最新版，有新版本时提示并可一键跳转
 - **结果缓存** —— 相同查询（含引擎/时间过滤参数）5 分钟内命中缓存（LRU 50 条），防免费引擎限流、省付费额度；时长可在设置页 0-5 分钟自由配置（0 关闭）
 - **免费标注** —— 设置页中免费引擎带绿色 `FREE` 徽章，付费引擎带橙色 `API KEY` 徽章
@@ -49,6 +49,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 - **反馈内说明（note 通道）** —— 与本次调用直接相关的局限随结果 note 返回：平台局限（如 v2ex 取热榜后本地过滤，不是站内全文）、某视频源空返、vimeo 搜索页空结果退回站内搜索、无结果、引擎成败清单等；`advance_fetch` 首次在会话内被调用时还会附一句指向手册的提示。指导类文字按「同会话同工具只发一次」去重——工具返回值进的是会话历史，每次调用都附等于把同一段说明复制多份，而首触一次既有「调用即得」的时机又不产生副本。
 - **平台搜索（platform_search）** —— 搜 GitHub / V2EX / B站 / Reddit / Hacker News / Stack Overflow / 维基百科 / npm / YouTube / Vimeo（公开 API 或免 key 抓取，零依赖）
 - **视频搜索（video_search）** —— 跨站找视频：Bing Videos + DuckDuckGo Videos（免 key，失败互相回退），返回视频链接、标题与来源/时长等元信息
+- **图片搜索（image_search）** —— 用 DeepSeek 官方 Search API 搜图（`deepseek-image`，**显式专用**，需 `DEEPSEEK_API_KEY`）：文搜图 `text_to_image`（`query`）与图搜图 `image_to_image`（`imageUrl` 或裸 `imageBase64`，可选 `query` 细化、`region` 指定区域）；返回页面 `url/title/snippet/publishedAt/score/authority` 与可选 `image.url/thumbnailUrl/alt/originUrl`。返回的图片链接是 **7 天临时展示链**；$0.75 / 1000 次成功请求（≈5 厘/次）。**不进自动回退链、不进 image 槽默认首选表**，只有显式点名才会计费
 - **干净集成** —— 实现官方 `WebSearchProvider` seam 接口，与官方插件共存
 - **设置桥准入（0.19.0）** —— 设置页「设置桥只接受本机回环请求」开关（`bridgeRestrictLoopback`，默认关）。插件的 19 条设置桥路由（`/api/dsh-union-search-settings/*`，设置页与卡片用它读写配置）原本只接受字面回环请求，在**反向代理部署**下必然 403（网关地址 + 公开域名两条都判否）。现在主闸交给宿主自己的请求鉴权：0.2.3+ 走 `webserver/authorize` 瀑布（路由统一声明 `auth: 'required'`，浏览器登录态 cookie + SameSite=Strict 同时挡住 CSRF；初始能力探测结果只作线索，`none` 不会被永久缓存，宿主传入的已认证 `peer` 直接作为准入凭据，不会因过期的探测结果再加一道回环限制），0.1.2-rc.1…0.2.2 走 `connection.requestRejection`——于是反代下设置页恢复可用，且校验比回环更严。默认**不再**限制回环；需要额外加固时开启本开关（非回环请求即使带合法 cookie 也 403）。**安全底线**：宿主若既无 `webserver/authorize` 也无 `requestRejection`（0.1.0-rc.7 / 0.1.1），则无论开关如何都强制回环并 warn 一次——宁可反代不可用，不可裸奔。
 - **屏蔽系统自带搜索** —— 设置页「屏蔽系统自带搜索」开关（`blockSystemSearch`）：开启后强制接管 `web_search`，并把出厂官方搜索引擎 `deepseek-official` / rc.2 起的 `deepseek-search-api` 从所有引擎链与接管判据中剔除；保存即生效
@@ -59,7 +60,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 
 ### 引擎列表
 
-> **共 80 个引擎条目**（由 `ENGINE_TAGS` / `ALL_ENGINES` 同源计数；另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，虚拟路由模式 `auto` 不计入）。按计费标签：**免费 46 · 送额度 freemium 17 · 纯付费 paid 17**；按形态：**免浏览器 HTTP 档 60 个 · browser-free 浏览器档 20 个**（后者借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）；其中**显式声明垂直槽的 20 个**（news/baike/wiki/image/video/shorts/dev，其余缺省 web）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
+> **共 81 个引擎条目**（由 `ENGINE_TAGS` / `ALL_ENGINES` 同源计数；另含 1 个仅登记、暂不发请求的 blocked 档 `so_51cto`，虚拟路由模式 `auto` 不计入）。按计费标签：**免费 46 · 送额度 freemium 17 · 纯付费 paid 18**；按形态：**免浏览器 HTTP 档 61 个 · browser-free 浏览器档 20 个**（后者借助 `dsh-browser-cdp` 复用已登录浏览器会话抓取，无需任何搜索 API key）；其中**显式声明垂直槽的 21 个**（news/baike/wiki/image/video/shorts/dev，其余缺省 web）。下表依据源码 `src/engines/tags.ts` 的 `ENGINE_TAGS` 单一真源整理。
 
 **虚拟模式**
 
@@ -154,6 +155,7 @@ dsh 默认的搜索 provider 依赖 DeepSeek 官方 API key（`DEEPSEEK_API_KEY`
 | `tinyfish` | TinyFish | 付费 | `TINYFISH_API_KEY`；`after_date`（YYYY-MM-DD） |
 | `jina` | Jina Reader | 免费额度 | `JINA_API_KEY`；Bearer；无时间参数 |
 | `deepseek-tools` | DeepSeek 原生搜索 API | 付费 | 需 `DEEPSEEK_API_KEY`；直接 `POST /v1/tools/search` 无模型参与，同 query 实测 ~0.3s；透传 `rerank_score`/`authority` |
+| `deepseek-image` | DeepSeek 官方图片搜索 | 付费 | 需 `DEEPSEEK_API_KEY`；**显式专用**；文搜图 `text_to_image` / 图搜图 `image_to_image`（URL 或裸 base64 + 可选 query / region）；通过 `image_search` 使用；返回 7 天临时图片链；$0.75/1000 次成功请求（≈5 厘/次）；不进自动回退与 image 槽默认链 |
 | `deepseek-official` | DeepSeek 官方 | 付费 | 需 `DEEPSEEK_API_KEY`；Search $0.75/千次成功请求 |
 | `you` | You.com | 免费额度 | 需 `YOUCOM_API_KEY`（注册即送免费额度） |
 | `baidu` | 百度千帆 AI 搜索 | 免费额度 | 需 `BAIDU_API_KEY`（每日赠 50 次）；中文全网，支持时间过滤 |
@@ -499,6 +501,27 @@ deepseekApiKey: ...
 
 默认两个源都试、失败互相回退，返回 `url / title / snippet`（来源站点、时长等）。**免 key 抓取，对方改版可能失效**；要按站点搜（YouTube / Vimeo / B站）请用 `platform_search`。
 
+#### 图片搜索（image_search）
+
+让 agent 用 DeepSeek 官方图片搜索找图 / 以图搜图。底层引擎 `deepseek-image` 是**付费、显式专用**（需 `DEEPSEEK_API_KEY`，与 `deepseek-tools` / `deepseek-official` 共用同 key、同计费族——multi 模式同时点名只能留先点名的一路）：
+
+| 模式 | 触发 | 必填 | 可选 |
+|---|---|---|---|
+| 文搜图 `text_to_image` | 只给 `query` | `query`（非空） | `maxResults`（缺省 10，工具钳制 1–20；引擎上限 50） |
+| 图搜图 `image_to_image` | 给 `imageUrl` 或 `imageBase64` | `imageUrl`（http/https，≤8192 字符，无凭据）**或** `imageBase64`（裸 base64，不带 `data:` 前缀，解码后 ≤32MiB），二选一 | `query`（细化描述）、`region`、`maxResults` |
+
+- `region`：`xMin,yMin,xMax,yMax` 四个 `[0,1]` 内的数，且 `xMax > xMin`、`yMax > yMin`；仅图搜图可用，映射为 API 的 `{x_min,y_min,x_max,y_max}`。文搜图带 `region` 会被拒绝。
+- 返回 `{provider: "deepseek-image", sources}`：每项含页面 `url`，可选 `title` / `snippet` / `publishedAt` / `score` / `authority` 与可选 `image { url, thumbnailUrl, alt, originUrl }`。`image.url` 是 **7 天有效的临时展示链**（过期 410），不要写入持久产物或 README。
+- 校验在发请求前完成：缺 key、query 为空、url/base64 同给/都空、URL 非法、`data:` 前缀、非法 base64、解码 >32MiB、region 越界或边界倒置都会直接报错，**不发 fetch**。
+- 计费：Search API 与文本搜索同价 **$0.75 / 1000 次成功请求（≈5 厘/次）**，仅 HTTP 200 且非空结果计费。**显式专用**：不在自动回退链、`FREE_ENGINES`、默认回退顺序与 `PREFERRED_SOURCES` 首选表中；`image` 槽默认链仍是 `so360-image → baidu_image_browser`（cn）/ `google_image_browser`（global），**不含 `deepseek-image`** —— 只有 `advanced_search({engine:"deepseek-image"})` 或 `image_search` 才调用它。
+- `image_search` 直接调用 `searchDeepSeekImage`，不走 `advanced_search` 的 `slot`/`network` 选择器；`disabledEngines` 含 `deepseek-image` 时拒绝并明确报 disabled。
+
+```js
+image_search({ query: "夕阳下的长城" })
+image_search({ imageUrl: "https://example.com/cat.jpg", query: "橘猫", region: "0,0,0.5,0.5" })
+image_search({ imageBase64: "<裸 base64>", maxResults: 5 })
+```
+
 ### 本地引擎切换工具（tools/）
 
 `tools/` 目录附带了一个本地切换小工具（零依赖）：
@@ -526,7 +549,7 @@ Windows 用户：桌面快捷方式已内置此配置（`set NODE_USE_ENV_PROXY=
 
 ### 工作原理
 
-- `lib/index.js`：host 端。实现 `WebSearchProvider`（`id` / `available()` / `search()`），统一引擎路由 + 自动回退（付费引擎优先，免费兜底）；解析 `timeRange`（固定档/相对值/绝对日期）并透传给各引擎；在 `web-search-free` 条目上声明可编辑配置（`.volatile()`）并自带设置页（`plugins.row.config`）；提供 `/api/dsh-union-search-settings` 读写桥 + `raw-search` 调试接口；注册 `free_search_test`、`platform_search`、`video_search`、`advanced_search`、`multi_search` 工具；动态注入引擎清单到系统提示词（设置变更时自动刷新）。
+- `lib/index.js`：host 端。实现 `WebSearchProvider`（`id` / `available()` / `search()`），统一引擎路由 + 自动回退（付费引擎优先，免费兜底）；解析 `timeRange`（固定档/相对值/绝对日期）并透传给各引擎；在 `web-search-free` 条目上声明可编辑配置（`.volatile()`）并自带设置页（`plugins.row.config`）；提供 `/api/dsh-union-search-settings` 读写桥 + `raw-search` 调试接口；注册 `free_search_test`、`platform_search`、`video_search`、`image_search`、`advanced_search`、`multi_search` 工具；动态注入引擎清单到系统提示词（设置变更时自动刷新）。
 - `lib/client.js`：浏览器端。React 配置卡片（引擎选择 + key 输入 + 连通测试 + 中英切换），挂载到左侧「插件」页的 `plugins.row.config` 行配置插槽；注册 `/union-search-engine` 弹出式切换命令（`commandUi` popupSelect，与 `/model` 同机制）。
 - `cordis.patch.yml`：插件 loader 配置。
 
@@ -575,6 +598,7 @@ This plugin combines multiple free search engines with many professional paid se
 - **In-result guidance (note channel)** — limits tied to the call that just happened ride back in the result note: platform caveats (v2ex filters the hot-topics feed locally, it is not a site-wide search), one video vertical returning nothing, the vimeo empty-result fallback to a scoped web search, no results at all, and the per-engine success/failure list. `advance_fetch` also appends one pointer to the manual the first time it is called inside a session. Guidance is de-duplicated as "once per tool per session": tool results live in the conversation history, so re-attaching the same paragraph on every call just multiplies copies, while a first-touch note keeps the useful timing without the copies.
 - **Platform Search (`platform_search`)** — Search GitHub / V2EX / Bilibili / Reddit / Hacker News / Stack Overflow / Wikipedia / npm / YouTube / Vimeo (public APIs or keyless scraping, zero extra dependencies)
 - **Video Search (`video_search`)** — Find videos across the web via Bing Videos + DuckDuckGo Videos (keyless, mutual fallback), returning video links with titles and publisher/duration metadata
+- **Image Search (`image_search`)** — Search images through the DeepSeek official Search API (`deepseek-image`, **explicit selection only**, requires `DEEPSEEK_API_KEY`): text-to-image (`text_to_image`, `query`) and image-to-image (`image_to_image`, `imageUrl` or raw `imageBase64` + optional `query` / `region`). Returns page `url/title/snippet/publishedAt/score/authority` plus optional `image.url/thumbnailUrl/alt/originUrl`. Returned image links are **temporary display links valid for 7 days**; $0.75 per 1,000 successful requests (≈ ¥0.005/call). **Not in the automatic fallback chain or the default image-slot picks** — only an explicit call bills it
 - **Clean Integration** — Implements the official `WebSearchProvider` seam interface, coexisting seamlessly with official plugins
 - **Block built-in system search** — the "Block built-in system search" toggle (`blockSystemSearch`): when on, `web_search` is force-taken-over by this plugin and the shipped official engines (`deepseek-official`, plus `deepseek-search-api` on rc.2+) are excluded from every engine chain; takes effect on save
 - **Lockable SearXNG response language** — `searxngLanguage` (default `auto`): auto detects from the query script (kana→ja, hangul→ko, cyrillic→ru, CJK→zh-CN, falling back to the settings language); picking a concrete value (zh-CN/zh-TW/en/ja/ko/ru/de/fr/es/all) locks it regardless of query; invalid locales are normalized to avoid HTTP 400
@@ -590,9 +614,9 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 
 | 口径 | 数量 | 说明 |
 |---|---|---|
-| `ALL_ENGINES` | **69** | 全部引擎 id（含 HTTP 档 + 浏览器 web 档 + 垂直档） |
-| `FREE_ENGINES` | 32 | 免 key 通道 |
-| `BROWSER_TIER_ENGINES` | 9 | 走真实浏览器的 web 档 |
+| `ALL_ENGINES` | **81** | 全部引擎 id（含 HTTP 档 + 浏览器 web 档 + 垂直档） |
+| `FREE_ENGINES` | 43 | 免 key 通道 |
+| `BROWSER_TIER_ENGINES` | 20 | 走真实浏览器的 web 档 |
 
 **HTTP 垂直槽档**（真实抓取，已接线主线）：
 
@@ -636,6 +660,8 @@ If this plugin has been helpful, a ⭐ on [GitHub](https://github.com/drscrewdri
 | video · global | google_video_browser（`udm=vids`；需代理出口，无代理候选时以 `egress-unavailable` 排除，不直连） |
 | shorts · global | google_shorts_browser（`udm=39`；需代理出口，无代理候选时以 `egress-unavailable` 排除，不直连） |
 | dev | 无首选表：dev 三档按 R8 决策保持显式点名（`shorts · cn` 也无首选表） |
+
+> `deepseek-image`（0.41.94 新增，付费显式专用）**不列入任何首选表**：image · cn 的默认链仍是 `so360-image → baidu_image_browser`，image · global 仍是 `google_image_browser`，都不会带出它；只有 `advanced_search({engine:"deepseek-image"})` 或 `image_search` 才会计费。
 
 `PREFERRED_SOURCES` 里列出的垂直档（多数原属 `EXPLICIT_ONLY`）**只在明确选择了该格时**才进入自动候选；未列入的 `EXPLICIT_ONLY` 与 `CONTINUATION_ONLY`（`bing_browser`）永不进入自动候选。正常网页搜索的默认链不变。
 
@@ -733,6 +759,7 @@ Vertical engines listed in `PREFERRED_SOURCES` (most were `EXPLICIT_ONLY`) becom
 | `serply` | Serply | Paid | Requires `SERPLY_API_KEY` (serply.io, 2,500 free credits for the first 30 days); Google web results localized to the settings language |
 | `degoog` | Degoog | Free | Self-hosted instance pool (`degoogInstances`); no instance = unavailable (skip, no cooldown); per-instance cooldown; time filter |,| `brave_api` | Brave API | Paid (freemium) | `BRAVE_API_KEY` ($5/1,000 calls); `freshness` buckets; coexists with `brave_browser` |,| `serper` | Serper | Paid (freemium) | `SERPER_API_KEY` (signup credits); `X-API-KEY` auth, `tbs` buckets |,| `outcrawl` | Outcrawl | Paid | `OUTCRAWL_API_KEY`; POST + Bearer; no time filter |,| `google` | Google CSE | Paid (100/day) | `GOOGLE_CSE_API_KEY` + `googleCseId` (cx); `dateRestrict` buckets; explicit error when cx is missing |,| `yandex_api` | Yandex API | Paid | `YANDEX_API_KEY` + `yandexFolderId`; `Authorization: Api-Key`; **explicit selection only** |,| `yuanbao` | Tencent Yuanbao WSA | Paid | `YUANBAO_API_KEY`; start/end window; CN direct egress; **explicit selection only** |,| `specstream` | Specstream | Paid | `SPECSTREAM_API_KEY`; Bearer; no time filter; **explicit selection only** |,| `tapline` | Tapline | Paid | `TAPLINE_API_KEY`; `x-api-key`; `freshness` only (never mixed with date_from); **explicit selection only** |,| `tinyfish` | TinyFish | Paid | `TINYFISH_API_KEY`; `after_date` (YYYY-MM-DD) |,| `jina` | Jina Reader | Paid (freemium) | `JINA_API_KEY`; Bearer; no time filter |,| `wechat` | WeChat (Sogou) | Free | Keyless HTML SERP; `/link` signatures are single-use and fall back to the original link; **off by default / explicit only** |,| `toutiao` | Toutiao | Free | Keyless HTML SERP; JSON-island forward+reverse scan for `article_url`; **off by default / explicit only** |,| `agy` | agy (local CLI) | Free (local) | Local CLI, no key; `commandOnPath` gate (`.exe` on win32); 150s timeout; skipped when missing; **not in the auto chain** |
 | `deepseek-tools` | DeepSeek Native Search API | Paid | Requires `DEEPSEEK_API_KEY` (same key as `deepseek-official`); hits `POST /v1/tools/search` directly with **no model in the loop** — ~0.3s vs ~5-6s for official on the same query; passes through `rerank_score`/`authority`; endpoint switchable to a self-hosted gateway via `deepseekToolsBaseUrl` (full URL or base both accepted) |
+| `deepseek-image` | DeepSeek Official Image Search | Paid | Requires `DEEPSEEK_API_KEY`; **explicit selection only**; `text_to_image` / `image_to_image` (URL or raw base64 + optional query / region); use via `image_search`; returns temporary image links valid for 7 days; $0.75 per 1,000 successful requests (≈ ¥0.005/call); not in auto fallback or the default image-slot chain |
 | `deepseek-official` | DeepSeek Official | Paid | Requires `DEEPSEEK_API_KEY`; official pricing: Search **$0.75 per 1,000 successful requests (≈ ¥0.005 per request)** (as of 2026-10; server-side tool calls through the DSH harness are free until 2026-11-01) — see "DeepSeek official pricing" below |
 | `you` | You.com | Paid | Requires `YOUCOM_API_KEY` (you.com/platform/api-keys, free tier on signup) |
 | `baidu` | Baidu Qianfan AI Search | Quota | Requires `BAIDU_API_KEY` (Qianfan AI Search, 50 free calls/day then pay-as-you-go); Chinese web-wide, supports time filtering |
@@ -1066,6 +1093,27 @@ Ask the agent to find videos: *"find some videos about X"*, *"any tutorials for 
 
 Both sources are tried by default with mutual fallback, returning `url / title / snippet` (publisher, duration, etc.). **Keyless scraping — may break if the site changes its markup**; to search a specific site (YouTube / Vimeo / Bilibili) use `platform_search`.
 
+#### Image Search (`image_search`)
+
+Let the agent search images or reverse-search with an image through the DeepSeek official Search API. The underlying engine `deepseek-image` is **paid and explicit-selection-only** (requires `DEEPSEEK_API_KEY`, shares the key and billing family with `deepseek-tools` / `deepseek-official` — naming several in multi mode keeps only the first):
+
+| Mode | Trigger | Required | Optional |
+|---|---|---|---|
+| Text-to-image `text_to_image` | `query` only | `query` (non-empty) | `maxResults` (default 10, tool clamps 1–20; engine cap 50) |
+| Image-to-image `image_to_image` | `imageUrl` or `imageBase64` | `imageUrl` (http/https, ≤8192 chars, no credentials) **or** `imageBase64` (raw base64, no `data:` prefix, ≤32MiB decoded) — exactly one | `query` (refinement), `region`, `maxResults` |
+
+- `region`: four numbers in `[0,1]` as `xMin,yMin,xMax,yMax` with `xMax > xMin` and `yMax > yMin`; image-to-image only, mapped to the API's `{x_min,y_min,x_max,y_max}`. Passing `region` to text-to-image is rejected.
+- Returns `{provider: "deepseek-image", sources}`: each item carries page `url` plus optional `title` / `snippet` / `publishedAt` / `score` / `authority` and optional `image { url, thumbnailUrl, alt, originUrl }`. `image.url` is a **temporary display link valid for 7 days** (410 after expiry) — never persist it.
+- Validation happens before any network call: missing key, empty query, both/neither url & base64, invalid URL, `data:` prefix, invalid base64, decoded >32MiB, out-of-range or inverted region all throw and **no fetch is issued**.
+- Billing: same as text search — **$0.75 per 1,000 successful requests (≈ ¥0.005/call)**; only HTTP 200 with non-empty results is billed. **Explicit selection only**: never in the automatic fallback chain, `FREE_ENGINES`, the default fallback order, or `PREFERRED_SOURCES`. The default `image` slot chain stays `so360-image → baidu_image_browser` (cn) / `google_image_browser` (global) and does **not** include `deepseek-image` — only `advanced_search({engine:"deepseek-image"})` or `image_search` reaches it.
+- `image_search` calls `searchDeepSeekImage` directly, so `advanced_search`'s `slot`/`network` selectors do not apply; when `disabledEngines` contains `deepseek-image` it rejects with an explicit disabled error.
+
+```js
+image_search({ query: "Great Wall at sunset" })
+image_search({ imageUrl: "https://example.com/cat.jpg", query: "orange cat", region: "0,0,0.5,0.5" })
+image_search({ imageBase64: "<raw base64>", maxResults: 5 })
+```
+
 ### Local Engine Switcher (`tools/`)
 
 The `tools/` directory includes a lightweight, zero-dependency switcher:
@@ -1093,7 +1141,7 @@ Windows users: The desktop shortcut already includes this configuration (`set NO
 
 ### How It Works
 
-- `lib/index.js`: Host side. Implements `WebSearchProvider` (`id` / `available()` / `search()`), unified engine routing + auto-fallback (paid engines first, free as fallback); parses `timeRange` (fixed tiers / relative values / absolute dates) and forwards it to each engine; declares its editable config as volatile fields on the `web-search-free` composition entry and ships its own settings page (`plugins.row.config`); provides the `/api/dsh-union-search-settings` read/write bridge + `raw-search` debug endpoint; registers the `free_search_test`, `platform_search`, `video_search`, and `advanced_search` tools; dynamically injects the engine list into system prompts (auto-refreshes on settings change).
+- `lib/index.js`: Host side. Implements `WebSearchProvider` (`id` / `available()` / `search()`), unified engine routing + auto-fallback (paid engines first, free as fallback); parses `timeRange` (fixed tiers / relative values / absolute dates) and forwards it to each engine; declares its editable config as volatile fields on the `web-search-free` composition entry and ships its own settings page (`plugins.row.config`); provides the `/api/dsh-union-search-settings` read/write bridge + `raw-search` debug endpoint; registers the `free_search_test`, `platform_search`, `video_search`, `image_search`, `advanced_search`, and `multi_search` tools; dynamically injects the engine list into system prompts (auto-refreshes on settings change).
 - `lib/client.js`: Browser side. React configuration card (engine select, key inputs, connectivity test, and Chinese/English toggle), mounted into the official `plugins.row.config` component-row slot on the sidebar Plugins page; registers the `/union-search-engine` popup switch command (`commandUi` popupSelect, the same mechanism as `/model`).
 - `cordis.patch.yml`: Plugin loader configuration.
 
@@ -1200,6 +1248,7 @@ dsh-tui 不加载插件的 client 半边（面板/卡片/设置页），也调�
 | toutiao | no-browser | free | cn | mid |
 | agy | no-browser | free | global | none |
 | deepseek-tools | no-browser | paid | cn | none |
+| deepseek-image | no-browser | paid | cn | none |
 | deepseek-official | no-browser | paid | cn | none |
 | you | no-browser | freemium | global | none |
 | baidu | no-browser | freemium | cn | high |

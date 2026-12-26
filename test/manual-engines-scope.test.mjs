@@ -202,7 +202,7 @@ test("0.41.0 提示词：无 BAIDU_API_KEY 时 baidu 不出现，且指引去用
 // 回退链段），都会在这里变红。断言按独立 token 匹配，避免 so360 / so360-baike 误伤。
 const KEY_GATED_ENGINES = [
   "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso",
-  "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "openai",
+  "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-image", "deepseek-official", "you", "openai",
   "gemini", "claude", "grok", "brave_api", "serper", "outcrawl", "google", "yandex_api",
   "yuanbao", "specstream", "tapline", "tinyfish", "jina", "degoog", "agy",
 ];

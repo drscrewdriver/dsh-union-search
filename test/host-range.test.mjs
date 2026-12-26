@@ -105,7 +105,7 @@ test("枚举式 peer 已补 0.3.0-rc.2、未越到 0.4（见 CHANGELOG）", () =
 // 一旦有人给它补上 `, { when }`，就落进和 taskboard / workspace-lifecycle 同一个缺口
 // ——0.2.3-alpha.3 之后注册面换成 `register(tool)` + `include(registry)`，第二参会被静默忽略，
 // 收窄直接失效（fail-open 到全量可见）。这条断言让"加 when"在测试里立刻变红。
-test("6 个工具注册调用均为单参（无 when），0.3 线不依赖门控收窄", () => {
+test("7 个工具注册调用均为单参（无 when），0.3 线不依赖门控收窄", () => {
   const srcPath = path.join(here, "..", "src", "index.ts");
   const src = fs.readFileSync(srcPath, "utf8");
   const needle = "tools.register(";
@@ -130,7 +130,8 @@ test("6 个工具注册调用均为单参（无 when），0.3 线不依赖门控
     const line = src.slice(0, at).split("\n").length;
     calls.push({ line, args });
   }
-  assert.equal(calls.length, 6, `期望 6 处 tools.register(，实际 ${calls.length}`);
+  // 0.41.94：+ image_search → 7 处 tools.register(。
+  assert.equal(calls.length, 7, `期望 7 处 tools.register(，实际 ${calls.length}`);
   for (const { line, args } of calls) {
     // 深度 0 的逗号 = 真的传了第二个参数
     let depth = 0;

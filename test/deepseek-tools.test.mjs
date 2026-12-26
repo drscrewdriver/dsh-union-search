@@ -119,15 +119,21 @@ test("searchDeepSeekTools: 无 key 抛 requires DEEPSEEK_API_KEY", async () => {
   );
 });
 
-test("searchDeepSeekTools: max_results 钳制 1-20，端点随 baseUrl 解析", async () => {
+test("searchDeepSeekTools: 官方 count 钳制 1-20、不再发送 max_results，端点随 baseUrl 解析", async () => {
   const calls = stubFetch(() => jsonResponse(200, { results: [] }));
   try {
     await searchDeepSeekTools("q", 100, "k", undefined, "https://gw.example.com");
     await searchDeepSeekTools("q", 0, "k");
+    await searchDeepSeekTools("q", undefined, "k");
     const body1 = JSON.parse(calls[0].opts.body);
     const body2 = JSON.parse(calls[1].opts.body);
-    assert.equal(body1.max_results, 20);
-    assert.equal(body2.max_results, 1);
+    const body3 = JSON.parse(calls[2].opts.body);
+    assert.equal(body1.type, "text");
+    assert.equal(body1.count, 20);
+    assert.equal(body2.count, 1);
+    assert.equal(body3.count, 10);
+    assert.equal(body1.query, "q");
+    for (const b of [body1, body2, body3]) assert.ok(!("max_results" in b), "max_results 是无效字段，不得再发送");
     assert.equal(calls[0].url, "https://gw.example.com/v1/tools/search");
     assert.equal(calls[1].url, "https://api.deepseek.com/v1/tools/search");
     assert.equal(calls[0].opts.redirect, "error");

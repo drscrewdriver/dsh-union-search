@@ -75,6 +75,7 @@ export const ENGINE_TAGS: Record<string, EngineTags> = {
   serpbase: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "注册送 100 次" },
   serply: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "新账户 30 天内 2500 次" },
   "deepseek-tools": { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "DEEPSEEK_API_KEY 按次计费" },
+  "deepseek-image": { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", slot: "image", evidence: "DEEPSEEK_API_KEY；DeepSeek Search API text_to_image/image_to_image，按成功请求计费" },
   "deepseek-official": { browser: "no-browser", billing: "paid", network: "cn", captcha: "none", evidence: "DEEPSEEK_API_KEY 按次计费" },
   you: { browser: "no-browser", billing: "freemium", network: "global", captcha: "none", evidence: "注册送额度" },
   baidu: { browser: "no-browser", billing: "freemium", network: "cn", captcha: "high", evidence: "千帆每日赠 50 次；控制台登录带高风险验证" },

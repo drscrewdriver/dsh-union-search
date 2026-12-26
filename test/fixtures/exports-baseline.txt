@@ -182,6 +182,7 @@ searchCsdn
 searchDdgHtml
 searchDdgLite
 searchDdgVideos
+searchDeepSeekImage
 searchDeepSeekOfficial
 searchDeepSeekTools
 searchDoubao

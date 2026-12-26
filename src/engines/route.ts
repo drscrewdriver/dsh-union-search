@@ -43,7 +43,7 @@ export const BROWSER_TIER_ENGINES = ["baidu_browser", "so360_browser", "sogou_br
   // 0.41.90：+ 谷歌资讯（真机落盘 tbm=nws + resolveLinks，E1），顺序同 tags.ts 末尾。
   "google_video_browser", "google_shorts_browser", "google_image_browser", "google_news_browser"];
 export const isBrowserTierEngine = (engine) => BROWSER_TIER_ENGINES.includes(engine);
-export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES,
+export const ALL_ENGINES = ["ddg", "ddg-lite", "bing", "searxng", "anysearch", "exa", "tavily", "keenable", "firecrawl", "parallel", "perplexity", "serpbase", "serply", "deepseek-tools", "deepseek-image", "deepseek-official", "you", "baidu", "kimi", "aliyun", "doubao", "zhihu_global", "zhihu_site", "zhipu", "bocha", "metaso", "openai", "gemini", "claude", "grok", "so360", "so360-baike", "so360-image", "so360-news", ...BROWSER_TIER_ENGINES,
   // 0.25.0-0.38.0 阶梯：14 个新引擎（顺序 = 发布顺序，便于对照 tag）
   "degoog", "brave_api", "serper", "outcrawl", "google", "yandex_api", "yuanbao",
   "specstream", "tapline", "tinyfish", "jina", "wechat", "toutiao", "agy",
@@ -93,7 +93,9 @@ export const EXPLICIT_ONLY_ENGINES = ["openai", "gemini", "claude", "grok", "so3
   // 0.41.88（task_4.11）：谷歌视频 / 短视频垂直浏览器档——垂直结果不进普通 web 自动链，仅显式点名（或 slot+network 选择）。
   // 0.41.89：+ 谷歌图片垂直浏览器档（同上）。
   // 0.41.90：+ 谷歌资讯垂直浏览器档（同上）。
-  "google_video_browser", "google_shorts_browser", "google_image_browser", "google_news_browser"];
+  "google_video_browser", "google_shorts_browser", "google_image_browser", "google_news_browser",
+  // 0.41.94：DeepSeek 官方图片搜索（付费，按成功请求计费）不进普通 web 自动链，仅显式点名。
+  "deepseek-image"];
 
 // 0.41.4（改动 3c）：**接续档** —— 既不是「自动链成员」，也不是「显式专用档」。
 //
@@ -200,7 +202,7 @@ export function normalizeDisabledEngines(value) {
 
 // 同计费上游族（上游 #167）：同账号同 key 的引擎在 multi 模式同时点名会双计费，
 // 保留先点名的一路，其余跳过并在 note 里列 dedupedSameBilling。
-export const SAME_BILLING_FAMILY = { "deepseek-tools": "deepseek", "deepseek-official": "deepseek" };
+export const SAME_BILLING_FAMILY = { "deepseek-tools": "deepseek", "deepseek-official": "deepseek", "deepseek-image": "deepseek" };
 export function dedupeSameBilling(engines) {
   const firsts = new Map(); // family -> 首个点名引擎
   const kept = [];
