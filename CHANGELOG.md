@@ -1,3 +1,15 @@
+## 0.41.94 (2026-12-27)
+
+- 修复 `deepseek-tools` 文本搜索请求：按官方 Search API 发送 `{ type: "text", query, count }`（`count` 钳制 1–20、缺省 10），不再发送会被静默忽略的 `max_results`；抽出内部共享请求层（35s 超时 + 外部 signal、`redirect: "error"`、Bearer、统一 401/403 文案与带 detail 的非 2xx 错误），文本/图片两条路径复用。
+- 新增付费显式专用引擎 `deepseek-image`（DeepSeek 官方图片搜索）：
+  - 新增导出 `searchDeepSeekImage(input, apiKey, signal?, baseUrl?)`：文搜图 `text_to_image`（`query` 非空必填，带 `region` 拒绝）与图搜图 `image_to_image`（`imageUrl` 或裸 `imageBase64` 二选一，`query` 可选，`region` 映射 `{x_min,y_min,x_max,y_max}`）；`maxResults` 缺省 10、引擎上限 50。
+  - 输入校验全部在发请求前完成：缺 key、url/base64 同给/都空、URL 非 http(s)/无 host/带凭据/>8192 字符、base64 `data:` 前缀/非法/空/解码 >32MiB、region 四数 ∈[0,1] 且 `xMax>xMin`/`yMax>yMin`。
+  - 响应映射：页面 `url/title/snippet(summary 优先)/publishedAt(date)/score(rerank_score)/authority` + 可选 `image{url,thumbnailUrl,alt,originUrl}`；缺失字段省略、缺 url 行丢弃、按 url 去重并截断；401/403 走 key 无效文案，400 保留 detail（如 `Content Exists Risk`），402/429/5xx 可由既有 `classifyFailure` 分类；网络异常包装原始 message 与解析端点。
+  - 注册：`ALL_ENGINES` / `EXPLICIT_ONLY_ENGINES` / `SAME_BILLING_FAMILY`（deepseek 族）/ `ENGINE_TAGS`（no-browser、paid、cn、none、slot:image）/ `ENGINE_KEY_REQUIREMENTS`（`DEEPSEEK_API_KEY` / `deepseekApiKey`）/ 导出基线 + `searchDeepSeekImage`；不进 `FREE_ENGINES` / `DEFAULT_FALLBACK_ORDER` / `PREFERRED_SOURCES`，image 槽默认链不含它 → 不显式点名就不会静默计费；`provider.search` 分支与设置页「测试引擎」分支接线；客户端 `ENGINES` 卡片同步（80 → 81）。
+  - 新增工具 `image_search`（`video_search` 之后、`advanced_search` 之前）：扁平参数 `query/imageUrl/imageBase64/region/maxResults`（工具侧 maxResults 缺省 10、钳制 1–20；`region` 原样透传交由引擎校验）；严格输出 schema（`additionalProperties:false`）含可选 `image{url,thumbnailUrl,alt,originUrl}` 与 `score/authority`；render/finalizeContent 幂等且不输出 undefined；`disabledEngines` 含 `deepseek-image` 或缺 key 时拒绝且不发 fetch；提示词 toolBits 加 `image_search`（不进 `TOOL_TOPICS`/`HELP_TOPICS`；压缩常驻描述后总量 2142 ≤ 2300 字符）。
+  - 测试：新增 `test/deepseek-image.test.mjs`（21 项，登记 `package.json` `scripts.test`）覆盖请求/全部输入校验/响应映射/错误分类/同计费去重/桩 ctx 注册与严格 schema/`advanced_search({engine:"deepseek-image"})` 端到端桩；更新 `test/deepseek-tools.test.mjs`（type/count/无 max_results）、`test/engine-tags.test.mjs`（81、slot 清单与 image 过滤）、`test/manual-engines-scope.test.mjs`（`KEY_GATED_ENGINES`）、`test/fixtures/exports-baseline.txt`、`test/host-range.test.mjs`（工具注册调用 6 → 7）；README 中英同步（引擎表/计数/特性/tag 矩阵/`image_search` 用法、region 格式、计费与 7 天临时链接说明）。
+  - 验证：`pnpm run build` exit 0；`pnpm run typecheck` exit 0；全量 `pnpm test` **766 tests / 766 pass / 0 fail / 0 skipped**；`node scripts/star-version.mjs --check` exit 0；`git diff --exit-code -- lib` 为 0。发布走 npm dist-tag `next`（`latest` 保持 0.41.84 不动）。
+
 ## 0.41.93 (2026-12-23)
 
 - 修复 dsh-union-search#10：`multi_search` 的输出 schema 在 `sources.items` 上 `additionalProperties: false`，却未声明 `runMultiSearch` 会保留的 deepseek-tools 透传数字字段 `score`（`rerank_score`）与 `authority`，导致 DSH 严格 tool-result 校验报 `not a declared property`。现声明两者为可选 `number`（不加 required/min/max），其余 strict 约束不变；render/参数/行为不变。
