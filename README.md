@@ -311,6 +311,8 @@ Error: configured web provider "ddg" is not registered
 
 插件对 `@deepseek-ai/dsh-settings` 和 `@deepseek-ai/dsh-tools` 使用 `peerDependencies`，这是刻意的：DSH 运行时必须使用安装树中的唯一实例。请通过 `dsh plugin --profile <profile> add ...` 安装插件，不要把 DSH 核心包复制进 profile 的本地 `node_modules`；重复副本会导致工具调度器失效。
 
+> **DSH 0.4.0-alpha.2+ 的 `commandUi` 归属**：`/union-search-engine` 用到的 `ctx.commandUi` 服务从该线起由 `@deepseek-ai/dsh-client-commands` 提供（`@deepseek-ai/dsh-client-ui-commands` 是该服务的 UI 消费方）。本插件已把 `@deepseek-ai/dsh-client-commands` 声明为 optional peer（枚举 `0.4.0-alpha.1 || alpha.2 || alpha.3 || rc.1`）；标准 Web bundle 已内置该行，无需手工处理。**若你自行组合客户端行**，请确保 `@deepseek-ai/dsh-client-commands` 这一行排在 `@deepseek-ai/dsh-client-ui-commands` 之前（提供方先于消费方）；缺少 `client-commands` 时本插件的命令注册会被跳过，其余搜索功能不受影响。0.4.0-alpha.1 及更早宿主仍由 `ui-commands` 提供该服务，旧枚举保持不动。
+
 ### 使用
 
 #### 网页设置（推荐）
@@ -550,7 +552,7 @@ Windows 用户：桌面快捷方式已内置此配置（`set NODE_USE_ENV_PROXY=
 ### 工作原理
 
 - `lib/index.js`：host 端。实现 `WebSearchProvider`（`id` / `available()` / `search()`），统一引擎路由 + 自动回退（付费引擎优先，免费兜底）；解析 `timeRange`（固定档/相对值/绝对日期）并透传给各引擎；在 `web-search-free` 条目上声明可编辑配置（`.volatile()`）并自带设置页（`plugins.row.config`）；提供 `/api/dsh-union-search-settings` 读写桥 + `raw-search` 调试接口；注册 `free_search_test`、`platform_search`、`video_search`、`image_search`、`advanced_search`、`multi_search` 工具；动态注入引擎清单到系统提示词（设置变更时自动刷新）。
-- `lib/client.js`：浏览器端。React 配置卡片（引擎选择 + key 输入 + 连通测试 + 中英切换），挂载到左侧「插件」页的 `plugins.row.config` 行配置插槽；注册 `/union-search-engine` 弹出式切换命令（`commandUi` popupSelect，与 `/model` 同机制）。
+- `lib/client.js`：浏览器端。React 配置卡片（引擎选择 + key 输入 + 连通测试 + 中英切换），挂载到左侧「插件」页的 `plugins.row.config` 行配置插槽；注册 `/union-search-engine` 弹出式切换命令（`commandUi` popupSelect，与 `/model` 同机制；0.4.0-alpha.2+ 的 `commandUi` 服务提供方是 `@deepseek-ai/dsh-client-commands`，自定义组合时该行须排在 `@deepseek-ai/dsh-client-ui-commands` 之前）。
 - `cordis.patch.yml`：插件 loader 配置。
 
 ---

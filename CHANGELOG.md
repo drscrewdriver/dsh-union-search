@@ -1,3 +1,7 @@
+## 0.41.95-rc.1 (2026-12-27)
+
+- **DSH 0.4.0 适配（rc 预发布，不动 `latest`）**：`package.json` 增 optional peer `@deepseek-ai/dsh-client-commands`（`0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1`）；README 注明自定义组合时 `client-commands` 行须排在 `client-ui-commands` 之前；`engines.dsh` 与 `dsh-*` peer 上界抬到 `<0.5.0-0` 且枚举追加 0.4.0 线，`test/host-range.test.mjs` 同步；`npm test` 766/766。
+
 ## 0.41.94 (2026-12-27)
 
 - 修复 `deepseek-tools` 文本搜索请求：按官方 Search API 发送 `{ type: "text", query, count }`（`count` 钳制 1–20、缺省 10），不再发送会被静默忽略的 `max_results`；抽出内部共享请求层（35s 超时 + 外部 signal、`redirect: "error"`、Bearer、统一 401/403 文案与带 detail 的非 2xx 错误），文本/图片两条路径复用。
