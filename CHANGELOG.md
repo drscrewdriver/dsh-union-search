@@ -1,4 +1,6 @@
-## 0.41.95-rc.1 (2026-12-27)
+## 0.41.95 (2026-12-27)
+
+**正式版**：与 `0.41.95-rc.1` 同构建转正（代码一致，经 rc 通道验证）。
 
 - **DSH 0.4.0 适配（rc 预发布，不动 `latest`）**：`package.json` 增 optional peer `@deepseek-ai/dsh-client-commands`（`0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1`）；README 注明自定义组合时 `client-commands` 行须排在 `client-ui-commands` 之前；`engines.dsh` 与 `dsh-*` peer 上界抬到 `<0.5.0-0` 且枚举追加 0.4.0 线，`test/host-range.test.mjs` 同步；`npm test` 766/766。
 
