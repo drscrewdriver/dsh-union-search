@@ -1,3 +1,8 @@
+## 0.42.0 (2027-01-02)
+
+- **`dsh.dataDirs` 协议 v2 声明**：`package.json` 的 `dsh` 字段新增 `dsh-union-search-data`（`root: "dshHome"`、`path: "union-search"`、`role: "cache"`，排除 `captcha-evidence`），声明浏览器依赖探测报告/部署回执等可重建数据。仅静态元数据，不新增运行时依赖。
+- 验证：`dsh-data-dirs validate` ok（v2，1 area，0 error / 0 warning）；typecheck / test / build 全绿。
+
 ## 0.41.96 (2027-01-02)
 
 **正式版**：与 `0.41.96-rc.1` 同构建转正（代码一致，经 rc 通道验证）。
