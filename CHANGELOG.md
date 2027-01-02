@@ -1,3 +1,7 @@
+## 0.42.1 (2027-01-02)
+
+- **`dsh.dataDirs` 协议 v3 声明（strict 零警告）**：按统一数据目录协议声明 `union-search` 区域并补充凭据/日志类 `exclude`（见 package.json）；`dataDirsVersion` 升到 3。仅 manifest 元数据变更，无运行时行为改动。
+
 ## 0.42.0 (2027-01-02)
 
 - **`dsh.dataDirs` 协议 v2 声明**：`package.json` 的 `dsh` 字段新增 `dsh-union-search-data`（`root: "dshHome"`、`path: "union-search"`、`role: "cache"`，排除 `captcha-evidence`），声明浏览器依赖探测报告/部署回执等可重建数据。仅静态元数据，不新增运行时依赖。
