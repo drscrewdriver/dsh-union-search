@@ -2,6 +2,9 @@
 // AUTO-EXTRACT rc.5：正文自 src/index.js 逐字搬移，除加 export 外未改动。
 import { uniqueSources, PARALLEL_URL, PARALLEL_MCP_URL } from "../common";
 import { isoDaysAgo } from "../../util/time";
+import pkg from "../../../package.json" with { type: "json" };
+
+const PARALLEL_USER_AGENT = `dsh-union-search/${pkg.version}`;
 
 export async function searchParallel(query, maxResults, apiKey, timeRange, signal?) {
   if (!apiKey) throw new Error("Parallel search requires PARALLEL_API_KEY");
@@ -26,7 +29,7 @@ export async function searchParallel(query, maxResults, apiKey, timeRange, signa
     }
     response = await fetch(PARALLEL_URL, {
       method: "POST",
-      headers: { "x-api-key": apiKey, "content-type": "application/json", accept: "application/json" },
+      headers: { "user-agent": PARALLEL_USER_AGENT, "x-api-key": apiKey, "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify(body),
       signal: controller.signal,
       redirect: "error",
@@ -85,7 +88,7 @@ export async function searchParallelMCP(query, maxResults, timeRange, signal?) {
     const objective = after ? `${query} (prefer results published after ${after})` : query;
     response = await fetch(PARALLEL_MCP_URL, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      headers: { "user-agent": PARALLEL_USER_AGENT, "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: Date.now(),
