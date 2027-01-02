@@ -1,3 +1,8 @@
+## 0.41.96-rc.1 (2027-01-02)
+
+- 吸收 PR #12（@pengwow）：`applySearchTakeover` 在 `searchProvider` 已是本插件钉选（`ours`）时不再提前 return，继续走 fetch 对账——关掉 `fetchTakeover` 后残留的 `fetchProvider: union-search` 现会被清回 `http`，不再让宿主报 `configured web provider "union-search" is registered but unavailable`。仅在值真正变化时写 `searchProvider` op；仅对账 fetch 时不再打「taking over」日志；第三方 fetch 钉选（`FETCH_PIN_NEUTRAL`）与搜索被第三方接管时的边界不变。
+  - 新增 `test/fetch-pin-reconcile.test.mjs`（4 例 apply 级回归，已登记 `scripts.test`）；复验：`pnpm run typecheck` exit 0；`pnpm test` **770/770 pass / 0 fail / 0 skipped**；TDD 反证：还原 src 后新测试 2/4 失败。
+
 ## 0.41.95 (2026-12-27)
 
 **正式版**：与 `0.41.95-rc.1` 同构建转正（代码一致，经 rc 通道验证）。
